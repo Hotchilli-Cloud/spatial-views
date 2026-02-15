@@ -1,36 +1,203 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Spatial Views™
 
-## Getting Started
+**Visual architecture for AI-assisted development.**
 
-First, run the development server:
+Draw your system → Export context → AI understands → AI builds.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+![Spatial Views](https://img.shields.io/badge/status-beta-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+## What is this?
+
+Spatial Views lets you visually design system architecture that AI coding assistants can understand. Instead of describing your system in text, you draw it - and AI sees the connections, data flows, and boundaries.
+
+```
+┌─────────────┐      ┌─────────────┐      ┌─────────────┐
+│  Frontend   │──────│ API Gateway │──────│Auth Service │
+│   NextJS    │      │     Go      │      │   FastAPI   │
+└─────────────┘      └─────────────┘      └─────────────┘
+                            │
+                     ┌──────┴──────┐
+                     │             │
+              ┌──────▼────┐  ┌─────▼─────┐
+              │ Products  │  │  Orders   │
+              │  FastAPI  │  │  FastAPI  │
+              └───────────┘  └───────────┘
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+When you ask Cursor: *"Add error handling to Auth Service"*
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Cursor calls the MCP server, gets the context, and knows:
+- Auth Service is FastAPI
+- It connects to PostgreSQL for data
+- It sends tokens to Redis Cache
+- Errors should go to the Error Handler
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Quick Start
 
-## Learn More
+```bash
+# Clone and install
+git clone https://github.com/agiagent/spatial-views
+cd spatial-views
+npm install
 
-To learn more about Next.js, take a look at the following resources:
+# Start the app
+npm run dev
+# Open http://localhost:3000
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+# Start MCP server (for AI tools)
+cd mcp-server
+npm install
+npm start
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Connect to Cursor
 
-## Deploy on Vercel
+Add to your Cursor MCP settings:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```json
+{
+  "spatial-views": {
+    "command": "node",
+    "args": ["/path/to/spatial-views/mcp-server/index.js"]
+  }
+}
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Now Cursor can access your architecture context.
+
+## Key Features
+
+### Visual Architecture
+- Drag-and-drop modules from YAML-driven toolbox
+- Connect with labeled relationships
+- Multiple views (high-level, detailed)
+- Line types: solid (real path), dashed (functional), dotted (data)
+
+### MCP Server (AI Context)
+- `get_view_xml` - Architecture as AI-readable XML
+- `get_feature_context` - Scoped context for a feature
+- `find_path` - Trace connections between modules
+- `list_modules`, `get_module` - Module details
+- `create_feature` - Create features from modules
+
+### Features & Docs
+- Create features from lasso-selected modules
+- Tag docs to features
+- Feature Docs go to AI, guides stay human-only
+
+### Community Modules
+- Add custom toolbox items in `community/toolbox-modules/`
+- We never touch your community additions on upgrades
+- Build AWS, GCP, Kubernetes modules - share with others
+
+## Export Formats
+
+### XML (AI-optimized)
+```xml
+<View Name="Main" Type="normal">
+  <Module Name="Auth Service" Type="fastapi">
+    <NextModule>
+      <Condition Value="token" GoTo="Redis Cache" LineType="solid"/>
+      <Condition Value="error" GoTo="Error Handler" LineType="dashed"/>
+    </NextModule>
+  </Module>
+</View>
+```
+
+### JSON (full data)
+Complete project with positions, colors, all metadata.
+
+## Project Structure
+
+```
+spatial-views/
+├── src/                    # Next.js app
+│   ├── app/                # Pages and API routes
+│   ├── components/         # React components
+│   ├── config/             # Toolbox YAML, demo project
+│   └── types/              # TypeScript interfaces
+├── mcp-server/             # MCP server for AI tools
+├── community/              # Your custom modules (never touched)
+│   ├── toolbox-modules/    # Custom toolbox items
+│   ├── mcp-tools/          # Custom MCP extensions
+│   └── themes/             # Custom themes
+└── docs/                   # Documentation
+    ├── features/           # Feature docs (AI reads)
+    ├── guides/             # Human guides
+    └── reference/          # API reference
+```
+
+## Keyboard Shortcuts
+
+| Key | Action |
+|-----|--------|
+| Arrow keys | Move selected modules |
+| Shift + Arrow | Fine move (1px) |
+| Delete/Backspace | Delete selected |
+| Ctrl/Cmd + A | Select all |
+| Shift + Click (connection) | Add bend point |
+| Right-click (bend point) | Delete bend point |
+| Double-click module | Edit label |
+| Double-click connection | Edit result label |
+
+## Customizing the Toolbox
+
+Edit `src/config/toolbox.yaml` or add files to `community/toolbox-modules/`:
+
+```yaml
+categories:
+  - name: "Your Category"
+    icon: "Server"
+    modules:
+      - name: "Custom Module"
+        techType: "custom"
+        icon: "Box"
+        defaultColor: "#10b981"
+        properties:
+          - name: "endpoint"
+            type: "text"
+            label: "API Endpoint"
+```
+
+## MCP Tools Reference
+
+| Tool | Description |
+|------|-------------|
+| `get_project` | Full project structure |
+| `list_views` | All views with stats |
+| `get_view` | Single view JSON |
+| `get_view_xml` | View as AI-readable XML |
+| `list_modules` | Modules in a view |
+| `get_module` | Module details + connections |
+| `list_features` | All features |
+| `get_feature_context` | Feature-scoped XML context |
+| `get_architecture_summary` | High-level stats |
+| `create_feature` | Create feature from modules |
+| `get_module_connections` | In/out connections |
+| `find_path` | Path between modules |
+
+## Enterprise
+
+For agent orchestration, ticket workflows, squads, and closed-loop development:
+
+**[AGIAgent.bot](https://agiagent.bot)** - The full platform with:
+- AI agents that build features
+- Squad coordination
+- Ticket management
+- Closed-loop state updates (nonExist → Exist)
+- File pointer tracking
+
+## Trademark Notice
+
+**Spatial Views™** is a trademark of Anthony Turner / NodeMax Limited.
+
+You are free to use this open source software under the MIT License. However, you may not create a commercial product using "Spatial Views" as the product name. The name "Spatial Views" is reserved.
+
+## License
+
+MIT - Build whatever you want (except using our name).
+
+---
+
+Built by [Hotchilli.ai](https://hotchilli.ai) | Views, not Docs.
