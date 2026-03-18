@@ -1,0 +1,494 @@
+{
+  "id": "project-demo",
+  "name": "E-Commerce Platform",
+  "description": "Demo project showing a modern e-commerce architecture with microservices",
+  "activeViewId": "view-highlevel",
+  "views": [
+    {
+      "id": "view-highlevel",
+      "name": "System Overview",
+      "type": "highLevel",
+      "description": "High-level architecture showing all major components",
+      "modules": [
+        {
+          "id": "vm-frontend",
+          "name": "Frontend App",
+          "type": "viewModule",
+          "linkedViewId": "view-frontend",
+          "x": 400,
+          "y": 80,
+          "width": 160,
+          "height": 80,
+          "color": "#3b82f6",
+          "icon": "monitor",
+          "properties": {
+            "label": "Frontend App",
+            "description": "Next.js React application with SSR",
+            "tech": "Next.js, React, TailwindCSS"
+          }
+        },
+        {
+          "id": "vm-gateway",
+          "name": "API Gateway",
+          "type": "viewModule",
+          "linkedViewId": "view-gateway",
+          "x": 400,
+          "y": 220,
+          "width": 160,
+          "height": 80,
+          "color": "#8b5cf6",
+          "icon": "router",
+          "properties": {
+            "label": "API Gateway",
+            "description": "Central routing, auth validation, rate limiting",
+            "tech": "FastAPI, Redis"
+          }
+        },
+        {
+          "id": "vm-auth",
+          "name": "Auth Service",
+          "type": "viewModule",
+          "linkedViewId": "view-auth",
+          "x": 150,
+          "y": 360,
+          "width": 140,
+          "height": 70,
+          "color": "#ef4444",
+          "icon": "shield",
+          "properties": {
+            "label": "Auth Service",
+            "description": "Authentication and authorization",
+            "tech": "JWT, OAuth2, PostgreSQL"
+          }
+        },
+        {
+          "id": "vm-products",
+          "name": "Product Service",
+          "type": "viewModule",
+          "linkedViewId": "view-products",
+          "x": 350,
+          "y": 360,
+          "width": 140,
+          "height": 70,
+          "color": "#10b981",
+          "icon": "package",
+          "properties": {
+            "label": "Product Service",
+            "description": "Product catalog and inventory",
+            "tech": "Python, Elasticsearch"
+          }
+        },
+        {
+          "id": "vm-orders",
+          "name": "Order Service",
+          "type": "viewModule",
+          "linkedViewId": "view-orders",
+          "x": 550,
+          "y": 360,
+          "width": 140,
+          "height": 70,
+          "color": "#f59e0b",
+          "icon": "shopping-cart",
+          "properties": {
+            "label": "Order Service",
+            "description": "Order processing and fulfillment",
+            "tech": "Python, RabbitMQ"
+          }
+        },
+        {
+          "id": "vm-payments",
+          "name": "Payment Service",
+          "type": "viewModule",
+          "linkedViewId": "view-payments",
+          "x": 750,
+          "y": 360,
+          "width": 140,
+          "height": 70,
+          "color": "#06b6d4",
+          "icon": "credit-card",
+          "properties": {
+            "label": "Payment Service",
+            "description": "Payment processing with Stripe",
+            "tech": "Node.js, Stripe API"
+          }
+        },
+        {
+          "id": "vm-database",
+          "name": "Database Layer",
+          "type": "viewModule",
+          "linkedViewId": "view-database",
+          "x": 400,
+          "y": 500,
+          "width": 160,
+          "height": 80,
+          "color": "#64748b",
+          "icon": "database",
+          "properties": {
+            "label": "Database Layer",
+            "description": "PostgreSQL with read replicas",
+            "tech": "PostgreSQL, Redis Cache"
+          }
+        }
+      ],
+      "connections": [
+        {"id": "c1", "sourceModuleId": "vm-frontend", "targetModuleId": "vm-gateway", "label": "REST/GraphQL", "lineType": "solid"},
+        {"id": "c2", "sourceModuleId": "vm-gateway", "targetModuleId": "vm-auth", "label": "validate", "lineType": "dashed"},
+        {"id": "c3", "sourceModuleId": "vm-gateway", "targetModuleId": "vm-products", "label": "route", "lineType": "solid"},
+        {"id": "c4", "sourceModuleId": "vm-gateway", "targetModuleId": "vm-orders", "label": "route", "lineType": "solid"},
+        {"id": "c5", "sourceModuleId": "vm-gateway", "targetModuleId": "vm-payments", "label": "route", "lineType": "solid"},
+        {"id": "c6", "sourceModuleId": "vm-auth", "targetModuleId": "vm-database", "label": "users", "lineType": "dotted"},
+        {"id": "c7", "sourceModuleId": "vm-products", "targetModuleId": "vm-database", "label": "products", "lineType": "dotted"},
+        {"id": "c8", "sourceModuleId": "vm-orders", "targetModuleId": "vm-database", "label": "orders", "lineType": "dotted"},
+        {"id": "c9", "sourceModuleId": "vm-orders", "targetModuleId": "vm-payments", "label": "process", "lineType": "dashed"}
+      ]
+    },
+    {
+      "id": "view-frontend",
+      "name": "Frontend App",
+      "type": "normal",
+      "description": "Next.js React application architecture",
+      "modules": [
+        {"id": "fe-app", "name": "App Shell", "type": "component", "x": 300, "y": 50, "width": 120, "height": 50, "color": "#3b82f6", "properties": {"label": "App Shell", "description": "Main application wrapper with layout"}},
+        {"id": "fe-header", "name": "Header", "type": "component", "x": 150, "y": 130, "width": 100, "height": 45, "color": "#60a5fa", "properties": {"label": "Header", "description": "Navigation and user menu"}},
+        {"id": "fe-sidebar", "name": "Sidebar", "type": "component", "x": 300, "y": 130, "width": 100, "height": 45, "color": "#60a5fa", "properties": {"label": "Sidebar", "description": "Category navigation"}},
+        {"id": "fe-main", "name": "Main Content", "type": "component", "x": 450, "y": 130, "width": 100, "height": 45, "color": "#60a5fa", "properties": {"label": "Main Content", "description": "Page content area"}},
+        {"id": "fe-products", "name": "Product List", "type": "page", "x": 150, "y": 220, "width": 110, "height": 50, "color": "#10b981", "properties": {"label": "Product List", "description": "Product grid with filters"}},
+        {"id": "fe-detail", "name": "Product Detail", "type": "page", "x": 300, "y": 220, "width": 110, "height": 50, "color": "#10b981", "properties": {"label": "Product Detail", "description": "Single product view"}},
+        {"id": "fe-cart", "name": "Shopping Cart", "type": "page", "x": 450, "y": 220, "width": 110, "height": 50, "color": "#f59e0b", "properties": {"label": "Shopping Cart", "description": "Cart management"}},
+        {"id": "fe-checkout", "name": "Checkout", "type": "page", "x": 600, "y": 220, "width": 110, "height": 50, "color": "#ef4444", "properties": {"label": "Checkout", "description": "Multi-step checkout flow"}},
+        {"id": "fe-state", "name": "State Store", "type": "service", "x": 300, "y": 320, "width": 120, "height": 50, "color": "#8b5cf6", "properties": {"label": "State Store", "description": "Zustand global state"}},
+        {"id": "fe-api", "name": "API Client", "type": "service", "x": 480, "y": 320, "width": 120, "height": 50, "color": "#8b5cf6", "properties": {"label": "API Client", "description": "Axios with interceptors"}}
+      ],
+      "connections": [
+        {"id": "fc1", "sourceModuleId": "fe-app", "targetModuleId": "fe-header", "lineType": "solid"},
+        {"id": "fc2", "sourceModuleId": "fe-app", "targetModuleId": "fe-sidebar", "lineType": "solid"},
+        {"id": "fc3", "sourceModuleId": "fe-app", "targetModuleId": "fe-main", "lineType": "solid"},
+        {"id": "fc4", "sourceModuleId": "fe-main", "targetModuleId": "fe-products", "label": "/products", "lineType": "solid"},
+        {"id": "fc5", "sourceModuleId": "fe-main", "targetModuleId": "fe-detail", "label": "/products/:id", "lineType": "solid"},
+        {"id": "fc6", "sourceModuleId": "fe-main", "targetModuleId": "fe-cart", "label": "/cart", "lineType": "solid"},
+        {"id": "fc7", "sourceModuleId": "fe-main", "targetModuleId": "fe-checkout", "label": "/checkout", "lineType": "solid"},
+        {"id": "fc8", "sourceModuleId": "fe-products", "targetModuleId": "fe-state", "label": "read", "lineType": "dashed"},
+        {"id": "fc9", "sourceModuleId": "fe-cart", "targetModuleId": "fe-state", "label": "read/write", "lineType": "dashed"},
+        {"id": "fc10", "sourceModuleId": "fe-state", "targetModuleId": "fe-api", "label": "fetch", "lineType": "dotted"}
+      ]
+    },
+    {
+      "id": "view-gateway",
+      "name": "API Gateway",
+      "type": "normal",
+      "description": "Central API gateway routing and middleware",
+      "modules": [
+        {"id": "gw-entry", "name": "Entry Point", "type": "endpoint", "x": 300, "y": 50, "width": 120, "height": 50, "color": "#8b5cf6", "properties": {"label": "Entry Point", "description": "HTTPS termination"}},
+        {"id": "gw-ratelimit", "name": "Rate Limiter", "type": "middleware", "x": 150, "y": 140, "width": 110, "height": 45, "color": "#f59e0b", "properties": {"label": "Rate Limiter", "description": "Redis-based rate limiting"}},
+        {"id": "gw-auth", "name": "Auth Check", "type": "middleware", "x": 300, "y": 140, "width": 110, "height": 45, "color": "#ef4444", "properties": {"label": "Auth Check", "description": "JWT validation"}},
+        {"id": "gw-logging", "name": "Logger", "type": "middleware", "x": 450, "y": 140, "width": 110, "height": 45, "color": "#64748b", "properties": {"label": "Logger", "description": "Request/response logging"}},
+        {"id": "gw-router", "name": "Router", "type": "router", "x": 300, "y": 230, "width": 120, "height": 50, "color": "#3b82f6", "properties": {"label": "Router", "description": "Path-based routing"}},
+        {"id": "gw-auth-svc", "name": "→ Auth", "type": "upstream", "x": 100, "y": 320, "width": 100, "height": 45, "color": "#ef4444", "properties": {"label": "Auth Service"}},
+        {"id": "gw-prod-svc", "name": "→ Products", "type": "upstream", "x": 230, "y": 320, "width": 100, "height": 45, "color": "#10b981", "properties": {"label": "Product Service"}},
+        {"id": "gw-order-svc", "name": "→ Orders", "type": "upstream", "x": 360, "y": 320, "width": 100, "height": 45, "color": "#f59e0b", "properties": {"label": "Order Service"}},
+        {"id": "gw-pay-svc", "name": "→ Payments", "type": "upstream", "x": 490, "y": 320, "width": 100, "height": 45, "color": "#06b6d4", "properties": {"label": "Payment Service"}}
+      ],
+      "connections": [
+        {"id": "gc1", "sourceModuleId": "gw-entry", "targetModuleId": "gw-ratelimit", "lineType": "solid"},
+        {"id": "gc2", "sourceModuleId": "gw-ratelimit", "targetModuleId": "gw-auth", "lineType": "solid"},
+        {"id": "gc3", "sourceModuleId": "gw-auth", "targetModuleId": "gw-logging", "lineType": "solid"},
+        {"id": "gc4", "sourceModuleId": "gw-logging", "targetModuleId": "gw-router", "lineType": "solid"},
+        {"id": "gc5", "sourceModuleId": "gw-router", "targetModuleId": "gw-auth-svc", "label": "/auth/*", "lineType": "dashed"},
+        {"id": "gc6", "sourceModuleId": "gw-router", "targetModuleId": "gw-prod-svc", "label": "/products/*", "lineType": "dashed"},
+        {"id": "gc7", "sourceModuleId": "gw-router", "targetModuleId": "gw-order-svc", "label": "/orders/*", "lineType": "dashed"},
+        {"id": "gc8", "sourceModuleId": "gw-router", "targetModuleId": "gw-pay-svc", "label": "/payments/*", "lineType": "dashed"}
+      ]
+    },
+    {
+      "id": "view-auth",
+      "name": "Auth Service",
+      "type": "normal",
+      "description": "Authentication and authorization service",
+      "modules": [
+        {"id": "auth-login", "name": "Login", "type": "endpoint", "x": 150, "y": 80, "width": 100, "height": 50, "color": "#ef4444", "properties": {"label": "POST /login"}},
+        {"id": "auth-register", "name": "Register", "type": "endpoint", "x": 280, "y": 80, "width": 100, "height": 50, "color": "#ef4444", "properties": {"label": "POST /register"}},
+        {"id": "auth-refresh", "name": "Refresh", "type": "endpoint", "x": 410, "y": 80, "width": 100, "height": 50, "color": "#ef4444", "properties": {"label": "POST /refresh"}},
+        {"id": "auth-validate", "name": "Validate", "type": "endpoint", "x": 540, "y": 80, "width": 100, "height": 50, "color": "#f59e0b", "properties": {"label": "GET /validate"}},
+        {"id": "auth-handler", "name": "Auth Handler", "type": "service", "x": 300, "y": 180, "width": 130, "height": 55, "color": "#8b5cf6", "properties": {"label": "Auth Handler", "description": "Business logic"}},
+        {"id": "auth-jwt", "name": "JWT Service", "type": "service", "x": 150, "y": 280, "width": 110, "height": 50, "color": "#3b82f6", "properties": {"label": "JWT Service", "description": "Token generation/validation"}},
+        {"id": "auth-hash", "name": "Password Hash", "type": "service", "x": 300, "y": 280, "width": 110, "height": 50, "color": "#3b82f6", "properties": {"label": "Password Hash", "description": "bcrypt hashing"}},
+        {"id": "auth-db", "name": "Users DB", "type": "database", "x": 450, "y": 280, "width": 110, "height": 50, "color": "#64748b", "properties": {"label": "Users DB", "description": "PostgreSQL users table"}}
+      ],
+      "connections": [
+        {"id": "ac1", "sourceModuleId": "auth-login", "targetModuleId": "auth-handler", "lineType": "solid"},
+        {"id": "ac2", "sourceModuleId": "auth-register", "targetModuleId": "auth-handler", "lineType": "solid"},
+        {"id": "ac3", "sourceModuleId": "auth-refresh", "targetModuleId": "auth-handler", "lineType": "solid"},
+        {"id": "ac4", "sourceModuleId": "auth-validate", "targetModuleId": "auth-jwt", "label": "verify", "lineType": "dashed"},
+        {"id": "ac5", "sourceModuleId": "auth-handler", "targetModuleId": "auth-jwt", "label": "generate", "lineType": "dashed"},
+        {"id": "ac6", "sourceModuleId": "auth-handler", "targetModuleId": "auth-hash", "label": "compare", "lineType": "dashed"},
+        {"id": "ac7", "sourceModuleId": "auth-handler", "targetModuleId": "auth-db", "label": "query", "lineType": "dotted"}
+      ]
+    },
+    {
+      "id": "view-products",
+      "name": "Product Service",
+      "type": "normal",
+      "description": "Product catalog and inventory management",
+      "modules": [
+        {"id": "prod-list", "name": "List Products", "type": "endpoint", "x": 100, "y": 80, "width": 110, "height": 50, "color": "#10b981", "properties": {"label": "GET /products"}},
+        {"id": "prod-search", "name": "Search", "type": "endpoint", "x": 240, "y": 80, "width": 100, "height": 50, "color": "#10b981", "properties": {"label": "GET /search"}},
+        {"id": "prod-detail", "name": "Get Product", "type": "endpoint", "x": 370, "y": 80, "width": 110, "height": 50, "color": "#10b981", "properties": {"label": "GET /:id"}},
+        {"id": "prod-stock", "name": "Check Stock", "type": "endpoint", "x": 510, "y": 80, "width": 110, "height": 50, "color": "#f59e0b", "properties": {"label": "GET /:id/stock"}},
+        {"id": "prod-handler", "name": "Product Handler", "type": "service", "x": 250, "y": 180, "width": 140, "height": 55, "color": "#8b5cf6", "properties": {"label": "Product Handler"}},
+        {"id": "prod-cache", "name": "Redis Cache", "type": "cache", "x": 100, "y": 280, "width": 110, "height": 50, "color": "#ef4444", "properties": {"label": "Redis Cache", "description": "Product cache"}},
+        {"id": "prod-elastic", "name": "Elasticsearch", "type": "search", "x": 250, "y": 280, "width": 120, "height": 50, "color": "#f59e0b", "properties": {"label": "Elasticsearch", "description": "Full-text search"}},
+        {"id": "prod-db", "name": "Products DB", "type": "database", "x": 410, "y": 280, "width": 110, "height": 50, "color": "#64748b", "properties": {"label": "Products DB"}}
+      ],
+      "connections": [
+        {"id": "pc1", "sourceModuleId": "prod-list", "targetModuleId": "prod-handler", "lineType": "solid"},
+        {"id": "pc2", "sourceModuleId": "prod-search", "targetModuleId": "prod-handler", "lineType": "solid"},
+        {"id": "pc3", "sourceModuleId": "prod-detail", "targetModuleId": "prod-handler", "lineType": "solid"},
+        {"id": "pc4", "sourceModuleId": "prod-stock", "targetModuleId": "prod-handler", "lineType": "solid"},
+        {"id": "pc5", "sourceModuleId": "prod-handler", "targetModuleId": "prod-cache", "label": "check", "lineType": "dashed"},
+        {"id": "pc6", "sourceModuleId": "prod-handler", "targetModuleId": "prod-elastic", "label": "search", "lineType": "dashed"},
+        {"id": "pc7", "sourceModuleId": "prod-handler", "targetModuleId": "prod-db", "label": "query", "lineType": "dotted"}
+      ]
+    },
+    {
+      "id": "view-orders",
+      "name": "Order Service",
+      "type": "normal",
+      "description": "Order processing and fulfillment",
+      "modules": [
+        {"id": "ord-create", "name": "Create Order", "type": "endpoint", "x": 150, "y": 80, "width": 110, "height": 50, "color": "#f59e0b", "properties": {"label": "POST /orders"}},
+        {"id": "ord-get", "name": "Get Order", "type": "endpoint", "x": 290, "y": 80, "width": 100, "height": 50, "color": "#f59e0b", "properties": {"label": "GET /:id"}},
+        {"id": "ord-list", "name": "List Orders", "type": "endpoint", "x": 420, "y": 80, "width": 110, "height": 50, "color": "#f59e0b", "properties": {"label": "GET /orders"}},
+        {"id": "ord-handler", "name": "Order Handler", "type": "service", "x": 250, "y": 170, "width": 130, "height": 55, "color": "#8b5cf6", "properties": {"label": "Order Handler"}},
+        {"id": "ord-validator", "name": "Validator", "type": "service", "x": 100, "y": 260, "width": 100, "height": 45, "color": "#3b82f6", "properties": {"label": "Validator"}},
+        {"id": "ord-queue", "name": "RabbitMQ", "type": "queue", "x": 240, "y": 260, "width": 110, "height": 50, "color": "#ef4444", "properties": {"label": "Order Queue"}},
+        {"id": "ord-db", "name": "Orders DB", "type": "database", "x": 390, "y": 260, "width": 110, "height": 50, "color": "#64748b", "properties": {"label": "Orders DB"}},
+        {"id": "ord-worker", "name": "Order Worker", "type": "worker", "x": 240, "y": 350, "width": 120, "height": 50, "color": "#10b981", "properties": {"label": "Order Worker", "description": "Async processing"}}
+      ],
+      "connections": [
+        {"id": "oc1", "sourceModuleId": "ord-create", "targetModuleId": "ord-handler", "lineType": "solid"},
+        {"id": "oc2", "sourceModuleId": "ord-get", "targetModuleId": "ord-handler", "lineType": "solid"},
+        {"id": "oc3", "sourceModuleId": "ord-list", "targetModuleId": "ord-handler", "lineType": "solid"},
+        {"id": "oc4", "sourceModuleId": "ord-handler", "targetModuleId": "ord-validator", "label": "validate", "lineType": "dashed"},
+        {"id": "oc5", "sourceModuleId": "ord-handler", "targetModuleId": "ord-queue", "label": "publish", "lineType": "dashed"},
+        {"id": "oc6", "sourceModuleId": "ord-handler", "targetModuleId": "ord-db", "label": "save", "lineType": "dotted"},
+        {"id": "oc7", "sourceModuleId": "ord-queue", "targetModuleId": "ord-worker", "label": "consume", "lineType": "dashed"}
+      ]
+    },
+    {
+      "id": "view-payments",
+      "name": "Payment Service",
+      "type": "normal",
+      "description": "Payment processing with Stripe integration",
+      "modules": [
+        {"id": "pay-intent", "name": "Create Intent", "type": "endpoint", "x": 150, "y": 80, "width": 120, "height": 50, "color": "#06b6d4", "properties": {"label": "POST /intent"}},
+        {"id": "pay-confirm", "name": "Confirm", "type": "endpoint", "x": 300, "y": 80, "width": 100, "height": 50, "color": "#06b6d4", "properties": {"label": "POST /confirm"}},
+        {"id": "pay-webhook", "name": "Webhook", "type": "endpoint", "x": 430, "y": 80, "width": 100, "height": 50, "color": "#f59e0b", "properties": {"label": "POST /webhook"}},
+        {"id": "pay-handler", "name": "Payment Handler", "type": "service", "x": 250, "y": 170, "width": 140, "height": 55, "color": "#8b5cf6", "properties": {"label": "Payment Handler"}},
+        {"id": "pay-stripe", "name": "Stripe SDK", "type": "external", "x": 100, "y": 270, "width": 110, "height": 50, "color": "#6366f1", "properties": {"label": "Stripe SDK"}},
+        {"id": "pay-db", "name": "Payments DB", "type": "database", "x": 250, "y": 270, "width": 110, "height": 50, "color": "#64748b", "properties": {"label": "Payments DB"}},
+        {"id": "pay-notify", "name": "Notifications", "type": "service", "x": 400, "y": 270, "width": 110, "height": 50, "color": "#10b981", "properties": {"label": "Notify Service", "description": "Email/SMS"}}
+      ],
+      "connections": [
+        {"id": "pyc1", "sourceModuleId": "pay-intent", "targetModuleId": "pay-handler", "lineType": "solid"},
+        {"id": "pyc2", "sourceModuleId": "pay-confirm", "targetModuleId": "pay-handler", "lineType": "solid"},
+        {"id": "pyc3", "sourceModuleId": "pay-webhook", "targetModuleId": "pay-handler", "label": "async", "lineType": "dashed"},
+        {"id": "pyc4", "sourceModuleId": "pay-handler", "targetModuleId": "pay-stripe", "label": "API call", "lineType": "dashed"},
+        {"id": "pyc5", "sourceModuleId": "pay-handler", "targetModuleId": "pay-db", "label": "record", "lineType": "dotted"},
+        {"id": "pyc6", "sourceModuleId": "pay-handler", "targetModuleId": "pay-notify", "label": "send", "lineType": "dashed"}
+      ]
+    },
+    {
+      "id": "view-database",
+      "name": "Database Layer",
+      "type": "normal",
+      "description": "PostgreSQL database architecture with caching",
+      "modules": [
+        {"id": "db-primary", "name": "Primary DB", "type": "database", "x": 250, "y": 80, "width": 130, "height": 60, "color": "#3b82f6", "properties": {"label": "Primary DB", "description": "PostgreSQL primary"}},
+        {"id": "db-replica1", "name": "Read Replica 1", "type": "database", "x": 100, "y": 200, "width": 120, "height": 50, "color": "#60a5fa", "properties": {"label": "Read Replica 1"}},
+        {"id": "db-replica2", "name": "Read Replica 2", "type": "database", "x": 260, "y": 200, "width": 120, "height": 50, "color": "#60a5fa", "properties": {"label": "Read Replica 2"}},
+        {"id": "db-redis", "name": "Redis Cache", "type": "cache", "x": 420, "y": 200, "width": 120, "height": 50, "color": "#ef4444", "properties": {"label": "Redis Cache", "description": "Query cache"}},
+        {"id": "db-pooler", "name": "PgBouncer", "type": "service", "x": 180, "y": 300, "width": 120, "height": 50, "color": "#8b5cf6", "properties": {"label": "PgBouncer", "description": "Connection pooler"}},
+        {"id": "db-backup", "name": "Backup Service", "type": "service", "x": 350, "y": 300, "width": 120, "height": 50, "color": "#64748b", "properties": {"label": "Backup Service", "description": "Daily snapshots"}}
+      ],
+      "connections": [
+        {"id": "dbc1", "sourceModuleId": "db-primary", "targetModuleId": "db-replica1", "label": "replicate", "lineType": "dotted"},
+        {"id": "dbc2", "sourceModuleId": "db-primary", "targetModuleId": "db-replica2", "label": "replicate", "lineType": "dotted"},
+        {"id": "dbc3", "sourceModuleId": "db-pooler", "targetModuleId": "db-primary", "label": "write", "lineType": "solid"},
+        {"id": "dbc4", "sourceModuleId": "db-pooler", "targetModuleId": "db-replica1", "label": "read", "lineType": "dashed"},
+        {"id": "dbc5", "sourceModuleId": "db-pooler", "targetModuleId": "db-replica2", "label": "read", "lineType": "dashed"},
+        {"id": "dbc6", "sourceModuleId": "db-primary", "targetModuleId": "db-backup", "label": "snapshot", "lineType": "dotted"},
+        {"id": "dbc7", "sourceModuleId": "db-redis", "targetModuleId": "db-pooler", "label": "cache miss", "lineType": "dashed"}
+      ]
+    }
+  ],
+  "features": [
+    {
+      "id": "feature-checkout",
+      "name": "Checkout Flow",
+      "description": "Complete checkout process from cart to payment confirmation",
+      "status": "done",
+      "viewId": "view-highlevel",
+      "modules": ["vm-frontend", "vm-gateway", "vm-orders", "vm-payments"],
+      "createdAt": "2024-01-15T10:00:00Z",
+      "updatedAt": "2024-01-20T14:30:00Z"
+    },
+    {
+      "id": "feature-search",
+      "name": "Product Search",
+      "description": "Elasticsearch-powered product search with filters",
+      "status": "done",
+      "viewId": "view-products",
+      "modules": ["prod-search", "prod-handler", "prod-elastic"],
+      "createdAt": "2024-01-10T09:00:00Z",
+      "updatedAt": "2024-01-18T11:00:00Z"
+    },
+    {
+      "id": "feature-auth",
+      "name": "User Authentication",
+      "description": "JWT-based authentication with refresh tokens",
+      "status": "done",
+      "viewId": "view-auth",
+      "modules": ["auth-login", "auth-register", "auth-handler", "auth-jwt"],
+      "createdAt": "2024-01-05T08:00:00Z",
+      "updatedAt": "2024-01-12T16:00:00Z"
+    },
+    {
+      "id": "feature-wishlist",
+      "name": "Wishlist Feature",
+      "description": "Allow users to save products to a wishlist",
+      "status": "planned",
+      "viewId": "view-frontend",
+      "modules": ["fe-products", "fe-state"],
+      "createdAt": "2024-01-22T09:00:00Z",
+      "updatedAt": "2024-01-22T09:00:00Z"
+    },
+    {
+      "id": "feature-inventory",
+      "name": "Real-time Inventory",
+      "description": "Live stock updates using WebSockets",
+      "status": "in-progress",
+      "viewId": "view-products",
+      "modules": ["prod-stock", "prod-handler", "prod-cache"],
+      "createdAt": "2024-01-20T11:00:00Z",
+      "updatedAt": "2024-01-25T16:00:00Z"
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap-1",
+      "text": "Need to add rate limiting per user, not just per IP",
+      "type": "gap",
+      "status": "approved",
+      "priority": "high",
+      "createdAt": "2024-01-18T10:00:00Z"
+    },
+    {
+      "id": "gap-2",
+      "text": "Product images should be served from CDN",
+      "type": "idea",
+      "status": "approved",
+      "priority": "medium",
+      "createdAt": "2024-01-19T14:30:00Z"
+    },
+    {
+      "id": "gap-3",
+      "text": "Order confirmation emails sometimes delayed",
+      "type": "bug",
+      "status": "pending",
+      "priority": "high",
+      "createdAt": "2024-01-21T09:00:00Z"
+    },
+    {
+      "id": "gap-4",
+      "text": "Add support for guest checkout without account",
+      "type": "idea",
+      "status": "pending",
+      "priority": "medium",
+      "createdAt": "2024-01-22T11:00:00Z"
+    },
+    {
+      "id": "gap-5",
+      "text": "Payment retry logic needs improvement",
+      "type": "gap",
+      "status": "approved",
+      "priority": "high",
+      "createdAt": "2024-01-23T15:00:00Z"
+    }
+  ],
+  "tickets": [
+    {
+      "id": "ticket-1",
+      "title": "Implement user rate limiting middleware",
+      "description": "Add Redis-based rate limiting that tracks by user ID for authenticated requests",
+      "status": "in-progress",
+      "priority": "high",
+      "featureId": "feature-auth",
+      "moduleIds": ["gw-ratelimit", "gw-auth"],
+      "createdAt": "2024-01-18T10:30:00Z",
+      "updatedAt": "2024-01-24T09:00:00Z"
+    },
+    {
+      "id": "ticket-2",
+      "title": "Setup CloudFront CDN for product images",
+      "description": "Configure CloudFront distribution and update image URLs",
+      "status": "todo",
+      "priority": "medium",
+      "moduleIds": ["prod-handler"],
+      "createdAt": "2024-01-19T15:00:00Z",
+      "updatedAt": "2024-01-19T15:00:00Z"
+    },
+    {
+      "id": "ticket-3",
+      "title": "Add WebSocket connection for inventory updates",
+      "description": "Implement real-time stock level updates on product pages",
+      "status": "in-progress",
+      "priority": "medium",
+      "featureId": "feature-inventory",
+      "moduleIds": ["prod-stock", "fe-detail"],
+      "createdAt": "2024-01-20T11:30:00Z",
+      "updatedAt": "2024-01-25T14:00:00Z"
+    },
+    {
+      "id": "ticket-4",
+      "title": "Fix email notification queue processing",
+      "description": "Investigate and fix delayed order confirmation emails",
+      "status": "todo",
+      "priority": "high",
+      "moduleIds": ["pay-notify", "ord-queue"],
+      "createdAt": "2024-01-21T09:30:00Z",
+      "updatedAt": "2024-01-21T09:30:00Z"
+    },
+    {
+      "id": "ticket-5",
+      "title": "Add retry logic to Stripe payment handler",
+      "description": "Implement exponential backoff for failed payment attempts",
+      "status": "backlog",
+      "priority": "medium",
+      "featureId": "feature-checkout",
+      "moduleIds": ["pay-handler", "pay-stripe"],
+      "createdAt": "2024-01-23T15:30:00Z",
+      "updatedAt": "2024-01-23T15:30:00Z"
+    },
+    {
+      "id": "ticket-6",
+      "title": "Create wishlist database schema",
+      "description": "Design and implement wishlist tables in PostgreSQL",
+      "status": "backlog",
+      "priority": "low",
+      "featureId": "feature-wishlist",
+      "createdAt": "2024-01-22T09:30:00Z",
+      "updatedAt": "2024-01-22T09:30:00Z"
+    },
+    {
+      "id": "ticket-7",
+      "title": "Update product search to include ratings",
+      "description": "Add product ratings to Elasticsearch index and search results",
+      "status": "done",
+      "priority": "medium",
+      "featureId": "feature-search",
+      "moduleIds": ["prod-elastic", "prod-search"],
+      "createdAt": "2024-01-15T10:00:00Z",
+      "updatedAt": "2024-01-18T16:00:00Z"
+    }
+  ]
+}

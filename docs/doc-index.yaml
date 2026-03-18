@@ -1,0 +1,58 @@
+# Spatial Views Doc Index
+# Tags docs to features and controls AI context inclusion
+
+version: "1.0"
+
+# Doc types:
+# - feature-doc: Tagged to a feature (AI reads)
+# - guide: How-to for humans (AI ignores)
+# - reference: Technical reference (AI reads if relevant)
+# - legacy: Old docs (use to create feature docs, not for AI)
+
+docs:
+  # Feature Docs
+  - path: "features/example-feature.md"
+    type: "feature-doc"
+    feature_id: "example-feature"
+    ai_context: true
+    description: "Example feature documentation"
+
+  # Guides
+  - path: "guides/getting-started.md"
+    type: "guide"
+    ai_context: false
+    description: "Getting started with Spatial Views"
+
+  - path: "guides/cursor-integration.md"
+    type: "guide"
+    ai_context: false
+    description: "Connecting Spatial Views to Cursor"
+
+  - path: "guides/creating-views.md"
+    type: "guide"
+    ai_context: false
+    description: "How to create and manage views"
+
+  # Reference
+  - path: "reference/mcp-tools.md"
+    type: "reference"
+    ai_context: true
+    description: "MCP Server tool reference"
+
+  - path: "reference/xml-format.md"
+    type: "reference"
+    ai_context: true
+    description: "XML export format specification"
+
+  - path: "reference/toolbox-schema.md"
+    type: "reference"
+    ai_context: false
+    description: "Toolbox YAML schema"
+
+# Feature to doc mapping (quick lookup)
+features:
+  example-feature:
+    docs:
+      - "features/example-feature.md"
+    modules:
+      - "Example Module"
