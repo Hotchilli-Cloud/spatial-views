@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/gap.schema.json",
+  "title": "Spatial Views: a Gap (.spatial/gaps/<id>.json)",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "intent": {
+      "default": "",
+      "type": "string"
+    },
+    "view_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "module_ids": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "state": {
+      "default": "open",
+      "type": "string",
+      "enum": [
+        "open",
+        "building",
+        "done",
+        "cancelled"
+      ]
+    },
+    "openspec_change": {
+      "type": "string"
+    },
+    "milestone": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "view_id"
+  ]
+}
