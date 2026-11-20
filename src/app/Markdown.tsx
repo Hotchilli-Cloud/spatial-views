@@ -8,7 +8,8 @@ let seq = 0;
 /** Mermaid is large, so it loads the first time a doc has a diagram. */
 function loadMermaid() {
   mermaidReady ??= import("mermaid").then(({ default: mermaid }) => {
-    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "default" });
+    // dagre, not ELK: ELK is left out of the bundle (see vite.config.ts).
+    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "default", layout: "dagre" });
     return mermaid;
   });
   return mermaidReady;

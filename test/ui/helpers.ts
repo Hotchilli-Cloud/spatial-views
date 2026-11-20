@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
 /** Read and write a View file on disk, out of process, the way the MCP server does. */
@@ -55,4 +55,40 @@ export async function savedLink(page: Page, moduleId: string): Promise<string | 
     modules: { id: string; linked_view_id?: string }[];
   };
   return v.modules.find((m) => m.id === moduleId)?.linked_view_id;
+}
+
+const repo = (rel: string) => join(process.env.SV_UI_ROOT!, rel);
+export const repoFile = (rel: string) => readFileSync(repo(rel), "utf8");
+export const repoHas = (rel: string) => existsSync(repo(rel));
+export function writeRepoFile(rel: string, body: string) {
+  mkdirSync(dirname(repo(rel)), { recursive: true });
+  writeFileSync(repo(rel), body);
+}
+
+/** Draw a free-hand lasso through these page points (Lasso must be on). */
+export async function drawLasso(page: Page, pts: { x: number; y: number }[]) {
+  await page.mouse.move(pts[0]!.x, pts[0]!.y);
+  await page.mouse.down();
+  for (const p of [...pts.slice(1), pts[0]!]) await page.mouse.move(p.x, p.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+export async function box(page: Page, name: string) {
+  const b = await module(page, name).boundingBox();
+  if (!b) throw new Error(`no box for ${name}`);
+  return { l: b.x, t: b.y, r: b.x + b.width, b: b.y + b.height };
+}
+
+/** A loop round Web App, API Gateway and Auth Service that leaves Orders (under Auth) out. */
+export async function lassoTopThree(page: Page) {
+  const [web, api, auth] = [await box(page, "Web App"), await box(page, "API Gateway"), await box(page, "Auth Service")];
+  await page.getByRole("button", { name: "Lasso" }).click();
+  await drawLasso(page, [
+    { x: web.l - 12, y: auth.t - 12 },
+    { x: auth.r + 12, y: auth.t - 12 },
+    { x: auth.r + 12, y: auth.b + 3 },
+    { x: api.r + 6, y: auth.b + 3 },
+    { x: api.r + 6, y: api.b + 12 },
+    { x: web.l - 12, y: api.b + 12 },
+  ]);
 }
