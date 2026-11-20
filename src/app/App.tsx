@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Background, Controls, ReactFlow, useNodesState, type Edge } from "@xyflow/react";
+import { Background, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
 import { addFeature } from "../core/edit.js";
 import { UndoStack } from "../core/history.js";
 import { linkModule, linkState, newSubView, unlinkModule } from "../core/links.js";
@@ -47,6 +47,7 @@ export function App() {
   const [activeGap, setActiveGap] = useState<string | null>(null);
   const undo = useRef(new UndoStack<View>());
   const canvasRef = useRef<HTMLElement>(null);
+  const flow = useRef<ReactFlowInstance<ModuleNodeType> | null>(null);
 
   const refreshViews = useCallback(async () => {
     const list = await api.list();
@@ -146,6 +147,16 @@ export function App() {
   const onBadge = useCallback((moduleId: string, _kind: BadgeKind) => openPanel({ kind: "module", moduleId }, true), [openPanel]);
 
   const changes = useMemo(() => docs?.openspec?.changes ?? [], [docs]);
+
+  // The side panel takes width from the canvas: refit when it opens or closes.
+  const panelOpen = panel.length > 0;
+  const wasOpen = useRef(panelOpen);
+  useEffect(() => {
+    if (wasOpen.current === panelOpen) return;
+    wasOpen.current = panelOpen;
+    const t = setTimeout(() => void flow.current?.fitView({ duration: 150 }), 30);
+    return () => clearTimeout(t);
+  }, [panelOpen]);
 
   useEffect(() => {
     if (!view) return setNodes([]);
@@ -394,6 +405,7 @@ export function App() {
               setMenu({ moduleId: node.id, x: e.clientX, y: e.clientY });
             }}
             onNodeDoubleClick={(_e, node) => drill(node.id)}
+            onInit={(i) => (flow.current = i)}
             onPaneClick={() => (setMenu(null), setHighlight(new Set()), setActiveGap(null))}
             fitView
           >
