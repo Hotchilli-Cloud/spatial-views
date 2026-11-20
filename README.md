@@ -36,19 +36,13 @@ Cursor calls the MCP server, gets the context, and knows:
 ## Quick Start
 
 ```bash
-# Clone and install
-git clone https://github.com/agiagent/spatial-views
+git clone https://github.com/Hotchilli-Cloud/spatial-views
 cd spatial-views
 npm install
+npm run build
 
-# Start the app
-npm run dev
-# Open http://localhost:3000
-
-# Start MCP server (for AI tools)
-cd mcp-server
-npm install
-npm start
+npm start          # canvas on http://127.0.0.1:4317 (or: npm run dev)
+npm run mcp        # MCP server on stdio, for Cursor / Claude Code
 ```
 
 ## Connect to Cursor
@@ -59,7 +53,7 @@ Add to your Cursor MCP settings:
 {
   "spatial-views": {
     "command": "node",
-    "args": ["/path/to/spatial-views/mcp-server/index.js"]
+    "args": ["/path/to/spatial-views/dist/cli/index.js", "mcp"]
   }
 }
 ```
@@ -112,12 +106,12 @@ Complete project with positions, colors, all metadata.
 
 ```
 spatial-views/
-├── src/                    # Next.js app
-│   ├── app/                # Pages and API routes
-│   ├── components/         # React components
-│   ├── config/             # Toolbox YAML, demo project
-│   └── types/              # TypeScript interfaces
-├── mcp-server/             # MCP server for AI tools
+├── src/
+│   ├── app/                # React Flow canvas (Vite + React)
+│   ├── cli/                # `spatial-views` and `spatial-views mcp`
+│   ├── core/               # Schema and .spatial/ storage (shared)
+│   └── mcp/                # MCP server (official TypeScript SDK)
+├── test/                   # vitest
 ├── community/              # Your custom modules (never touched)
 │   ├── toolbox-modules/    # Custom toolbox items
 │   ├── mcp-tools/          # Custom MCP extensions
