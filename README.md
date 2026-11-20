@@ -1,197 +1,64 @@
-# Spatial Views™
+# Spatial Views
 
-**Visual architecture for AI-assisted development.**
+**The picture for spec-driven development.**
 
-Draw your system → Export context → AI understands → AI builds.
+Specs tell the AI *what* to build. A Spatial View shows *where* it sits in the system and what it touches. Spatial Views is a canvas of your architecture that people and AI edit live. OpenSpec specs and changes, any `.md` doc, and Gaps are pinned to the modules they touch, and the AI reads all of it through MCP.
 
-![Spatial Views](https://img.shields.io/badge/status-beta-blue)
-![License](https://img.shields.io/badge/license-MIT-green)
+It comes from the [Spatial Context paper](https://spatialthinking.ai/spatial-context-paper.pdf) (January 2025) at [spatialthinking.ai](https://spatialthinking.ai): the Big Picture plus the Little Picture, so the AI stops guessing.
 
-## What is this?
-
-Spatial Views lets you visually design system architecture that AI coding assistants can understand. Instead of describing your system in text, you draw it - and AI sees the connections, data flows, and boundaries.
-
-```
-┌─────────────┐      ┌─────────────┐      ┌─────────────┐
-│  Frontend   │──────│ API Gateway │──────│Auth Service │
-│   NextJS    │      │     Go      │      │   FastAPI   │
-└─────────────┘      └─────────────┘      └─────────────┘
-                            │
-                     ┌──────┴──────┐
-                     │             │
-              ┌──────▼────┐  ┌─────▼─────┐
-              │ Products  │  │  Orders   │
-              │  FastAPI  │  │  FastAPI  │
-              └───────────┘  └───────────┘
-```
-
-When you ask Cursor: *"Add error handling to Auth Service"*
-
-Cursor calls the MCP server, gets the context, and knows:
-- Auth Service is FastAPI
-- It connects to PostgreSQL for data
-- It sends tokens to Redis Cache
-- Errors should go to the Error Handler
-
-## Quick Start
+## Quick start
 
 ```bash
-git clone https://github.com/Hotchilli-Cloud/spatial-views
-cd spatial-views
+cd your-repo
+npx spatial-views init   # Skills + MCP config for Cursor, Claude Code and Windsurf
+npx spatial-views        # the canvas on http://127.0.0.1:4317
+```
+
+The exact MCP config for each editor is in [docs/install.md](docs/install.md). To try it on a small system that uses OpenSpec, see [examples/shop](examples/shop).
+
+## How it works
+
+1. **Draw**: the AI draws the system as Views (High Level, then Repo, Sub-view and Feature), and pins your existing specs and docs to it. Double-click a module to drill down; the breadcrumbs take you back up.
+2. **Scope**: lasso the modules a change touches, then **Make Gap**. If the repo uses OpenSpec, this also creates the OpenSpec change.
+3. **Build**: `get_context(gap)` gives the AI only what that Gap needs: the Big Picture, the Gap's modules, their connections and files, and the pinned specs and docs. It comes as XML, with a token count.
+4. **Close**: archive the change. The Gap closes, and the module's history keeps the change.
+
+Badges on each module show its specs (S), docs (D), open Gaps (G) and history (H). Click one to read it beside the canvas, with Mermaid diagrams drawn. A Mermaid flowchart in any doc becomes a draft View in one click.
+
+## Data
+
+Everything lives in `.spatial/` in your repo, as plain JSON that diffs cleanly:
+
+- `views/<id>.json`: one file per View.
+- `gaps/<id>.json`: one file per Gap.
+- `pins.json`: maps doc paths to Views, modules, Features and Gaps. Your docs are never rewritten.
+
+JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `format=json` for JSON.
+
+## MCP tools
+
+- **Read and show:** `list_views`, `get_view`, `open_view`.
+- **Draw:** `create_view`, `add_module`, `connect`, `move_module`, `update_module`, `remove`, `link_module`, `unlink_module`, `add_file_pointer`.
+- **Gaps:** `create_gap`, `list_gaps`, `update_gap`.
+- **Pins and context:** `pin`, `list_pins`, `get_context`, `import_docs`.
+
+The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), [`gap-from-view`](skills/claude/gap-from-view/SKILL.md) and [`build-gap`](skills/claude/build-gap/SKILL.md) ship as Claude Code skills, Cursor rules and a Windsurf rules file. They are designed to work alongside OpenSpec's own commands.
+
+## Develop
+
+```bash
 npm install
-npm run build
-
-npm start          # canvas on http://127.0.0.1:4317 (or: npm run dev)
-npm run mcp        # MCP server on stdio, for Cursor / Claude Code
+npm run build      # the canvas (Vite) and the CLI / MCP server (tsc)
+npm test           # unit tests (vitest)
+npm run test:ui    # Playwright, including the end-to-end flow on examples/shop
 ```
 
-## Connect to Cursor
+## Credits
 
-Add to your Cursor MCP settings:
-
-```json
-{
-  "spatial-views": {
-    "command": "node",
-    "args": ["/path/to/spatial-views/dist/cli/index.js", "mcp"]
-  }
-}
-```
-
-Now Cursor can access your architecture context.
-
-## Key Features
-
-### Visual Architecture
-- Drag-and-drop modules from YAML-driven toolbox
-- Connect with labeled relationships
-- Multiple views (high-level, detailed)
-- Line types: solid (real path), dashed (functional), dotted (data)
-
-### MCP Server (AI Context)
-- `get_view_xml` - Architecture as AI-readable XML
-- `get_feature_context` - Scoped context for a feature
-- `find_path` - Trace connections between modules
-- `list_modules`, `get_module` - Module details
-- `create_feature` - Create features from modules
-
-### Features & Docs
-- Create features from lasso-selected modules
-- Tag docs to features
-- Feature Docs go to AI, guides stay human-only
-
-### Community Modules
-- Add custom toolbox items in `community/toolbox-modules/`
-- We never touch your community additions on upgrades
-- Build AWS, GCP, Kubernetes modules - share with others
-
-## Export Formats
-
-### XML (AI-optimized)
-```xml
-<View Name="Main" Type="normal">
-  <Module Name="Auth Service" Type="fastapi">
-    <NextModule>
-      <Condition Value="token" GoTo="Redis Cache" LineType="solid"/>
-      <Condition Value="error" GoTo="Error Handler" LineType="dashed"/>
-    </NextModule>
-  </Module>
-</View>
-```
-
-### JSON (full data)
-Complete project with positions, colors, all metadata.
-
-## Project Structure
-
-```
-spatial-views/
-├── src/
-│   ├── app/                # React Flow canvas (Vite + React)
-│   ├── cli/                # `spatial-views` and `spatial-views mcp`
-│   ├── core/               # Schema and .spatial/ storage (shared)
-│   └── mcp/                # MCP server (official TypeScript SDK)
-├── test/                   # vitest
-├── community/              # Your custom modules (never touched)
-│   ├── toolbox-modules/    # Custom toolbox items
-│   ├── mcp-tools/          # Custom MCP extensions
-│   └── themes/             # Custom themes
-└── docs/                   # Documentation
-    ├── features/           # Feature docs (AI reads)
-    ├── guides/             # Human guides
-    └── reference/          # API reference
-```
-
-## Keyboard Shortcuts
-
-| Key | Action |
-|-----|--------|
-| Arrow keys | Move selected modules |
-| Shift + Arrow | Fine move (1px) |
-| Delete/Backspace | Delete selected |
-| Ctrl/Cmd + A | Select all |
-| Shift + Click (connection) | Add bend point |
-| Right-click (bend point) | Delete bend point |
-| Double-click module | Edit label |
-| Double-click connection | Edit result label |
-
-## Customizing the Toolbox
-
-Edit `src/config/toolbox.yaml` or add files to `community/toolbox-modules/`:
-
-```yaml
-categories:
-  - name: "Your Category"
-    icon: "Server"
-    modules:
-      - name: "Custom Module"
-        techType: "custom"
-        icon: "Box"
-        defaultColor: "#10b981"
-        properties:
-          - name: "endpoint"
-            type: "text"
-            label: "API Endpoint"
-```
-
-## MCP Tools Reference
-
-| Tool | Description |
-|------|-------------|
-| `get_project` | Full project structure |
-| `list_views` | All views with stats |
-| `get_view` | Single view JSON |
-| `get_view_xml` | View as AI-readable XML |
-| `list_modules` | Modules in a view |
-| `get_module` | Module details + connections |
-| `list_features` | All features |
-| `get_feature_context` | Feature-scoped XML context |
-| `get_architecture_summary` | High-level stats |
-| `create_feature` | Create feature from modules |
-| `get_module_connections` | In/out connections |
-| `find_path` | Path between modules |
-
-## Enterprise
-
-For agent orchestration, ticket workflows, squads, and closed-loop development:
-
-**[AGIAgent.bot](https://agiagent.bot)** - The full platform with:
-- AI agents that build features
-- Squad coordination
-- Ticket management
-- Closed-loop state updates (nonExist → Exist)
-- File pointer tracking
-
-## Trademark Notice
-
-**Spatial Views™** is a trademark of Anthony Turner / NodeMax Limited.
-
-You are free to use this open source software under the MIT License. However, you may not create a commercial product using "Spatial Views" as the product name. The name "Spatial Views" is reserved.
+- The [Spatial Context paper](https://spatialthinking.ai/spatial-context-paper.pdf), [spatialthinking.ai](https://spatialthinking.ai).
+- [OpenSpec](https://github.com/Fission-AI/OpenSpec), read as an external tool and not bundled.
+- [React Flow](https://reactflow.dev) (MIT), [Mermaid](https://mermaid.js.org) (MIT), [marked](https://marked.js.org) (MIT), [DOMPurify](https://github.com/cure53/DOMPurify) (Apache-2.0 or MPL-2.0), and the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) (MIT).
 
 ## License
 
-MIT - Build whatever you want (except using our name).
-
----
-
-Built by [Hotchilli.ai](https://hotchilli.ai) | Views, not Docs.
+MIT. "Spatial Views" is a trademark of Anthony Turner / NodeMax Limited. Use the code freely, but please don't name a product "Spatial Views".
