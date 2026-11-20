@@ -7,6 +7,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createServer } from "../mcp/server.js";
 import { createApiHandler } from "../core/api.js";
 import { ViewStore } from "../core/storage.js";
+import { ViewWatcher } from "../core/watch.js";
 import { VERSION } from "../core/version.js";
 
 const HELP = `spatial-views ${VERSION}
@@ -34,7 +35,7 @@ async function runMcp(root: string): Promise<void> {
 
 function runApp(port: number, root: string): void {
   const appDir = fileURLToPath(new URL("../app/", import.meta.url));
-  const api = createApiHandler(new ViewStore(root));
+  const api = createApiHandler(new ViewStore(root), ViewWatcher.forRepo(root));
   const server = createHttpServer(async (req, res) => {
     if (await api(req, res)) return;
     const urlPath = decodeURIComponent((req.url ?? "/").split("?")[0] ?? "/");

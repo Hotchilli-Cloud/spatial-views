@@ -55,6 +55,35 @@ export function App() {
     });
   }, [refreshViews, goTo]);
 
+  // Live: the server streams a `view` event whenever a View file changes (MCP,
+  // git, an editor). Refresh the list, and reload the open View if it changed.
+  const viewRef = useRef<View | null>(null);
+  viewRef.current = view;
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return;
+    const es = new EventSource(api.eventsUrl);
+    es.addEventListener("view", (msg) => {
+      const e = JSON.parse((msg as MessageEvent<string>).data) as { id: string; removed: boolean };
+      void (async () => {
+        const list = await refreshViews().catch(() => null);
+        const open = viewRef.current;
+        if (!open) {
+          // Nothing on screen yet: open the first View that turns up.
+          const root = list?.find((v) => v.type === "high-level") ?? list?.[0];
+          if (root) await goTo([root.id]);
+          return;
+        }
+        if (e.id !== open.id) return;
+        if (e.removed) return show("This view was removed from .spatial/");
+        const fresh = await api.get(e.id).catch(() => null);
+        if (fresh && viewRef.current?.id === fresh.id && JSON.stringify(fresh) !== JSON.stringify(viewRef.current)) {
+          setView(fresh);
+        }
+      })();
+    });
+    return () => es.close();
+  }, [refreshViews, goTo, show]);
+
   useEffect(() => {
     if (!view) return setNodes([]);
     setNodes(

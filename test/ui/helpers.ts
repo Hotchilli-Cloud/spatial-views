@@ -1,4 +1,16 @@
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+
+/** Read and write a View file on disk, out of process, the way the MCP server does. */
+const viewFile = (id: string) => join(process.env.SV_UI_ROOT!, ".spatial", "views", `${id}.json`);
+export const readViewFile = (id: string) => JSON.parse(readFileSync(viewFile(id), "utf8"));
+export function writeViewFile(view: { id: string }) {
+  const tmp = `${viewFile(view.id)}.test.tmp`;
+  writeFileSync(tmp, JSON.stringify(view, null, 2));
+  renameSync(tmp, viewFile(view.id));
+}
+export const removeViewFile = (id: string) => rmSync(viewFile(id), { force: true });
 
 export const HIGH_LEVEL = {
   id: "high-level",
