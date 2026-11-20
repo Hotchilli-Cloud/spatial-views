@@ -9,6 +9,8 @@ export const api = {
   /** Server-Sent Events: `view` events when a View file changes on disk. */
   eventsUrl: "/api/events",
   list: () => fetch("/api/views").then((r) => json<ViewSummary[]>(r)),
+  /** The View open_view asked for, with the breadcrumb trail down to it. */
+  open: () => fetch("/api/open").then((r) => json<{ view_id: string; trail: string[] }>(r)),
   get: (id: string) => fetch(`/api/views/${encodeURIComponent(id)}`).then((r) => json<View>(r)),
   save: (view: View) =>
     fetch(`/api/views/${encodeURIComponent(view.id)}`, {

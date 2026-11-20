@@ -81,6 +81,16 @@ export function App() {
         }
       })();
     });
+    // open_view (MCP): show the View it asked for, with breadcrumbs down to it.
+    es.addEventListener("open_view", () => {
+      void api
+        .open()
+        .then(async (o) => {
+          await refreshViews();
+          await goTo(o.trail.length ? o.trail : [o.view_id]);
+        })
+        .catch(() => undefined);
+    });
     return () => es.close();
   }, [refreshViews, goTo, show]);
 
