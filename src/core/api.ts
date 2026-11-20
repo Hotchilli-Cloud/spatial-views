@@ -9,8 +9,9 @@ import type { ViewWatcher } from "./watch.js";
  *   GET  /api/views         summaries
  *   GET  /api/views/:id     one View (JSON)
  *   PUT  /api/views/:id     save a View
- *   GET  /api/events        Server-Sent Events: `view` events ({id, removed})
- *                           whenever a View file changes, from MCP or anyone
+ *   GET  /api/events        Server-Sent Events, one per change in .spatial/, from
+ *                           MCP or anyone: `view` and `gap` ({id, removed}),
+ *                           `pins`, and `open` (open_view asked to show a View)
  * Returns false for any other path, so the caller can serve the app.
  */
 export function createApiHandler(store: ViewStore, watcher?: ViewWatcher) {
@@ -28,7 +29,7 @@ export function createApiHandler(store: ViewStore, watcher?: ViewWatcher) {
         connection: "keep-alive",
       });
       res.write("retry: 1000\n: connected\n\n");
-      const off = watcher.subscribe((e) => res.write(`event: view\ndata: ${JSON.stringify(e)}\n\n`));
+      const off = watcher.subscribe((e) => res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
       const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
       req.on("close", () => (off(), clearInterval(ping)));
       return true;

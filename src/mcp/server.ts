@@ -1,10 +1,27 @@
+import { stat } from "node:fs/promises";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { z } from "zod";
-import { VERSION } from "../core/version.js";
-import { LinkError, linkModule, unlinkModule } from "../core/links.js";
+import { z, ZodError } from "zod";
+import { buildContext, contextToJson, contextToXml } from "../core/context.js";
+import { importDocs } from "../core/docs.js";
+import {
+  addFilePointer,
+  addModule,
+  connect,
+  findModule,
+  moveModule,
+  removeConnection,
+  removeModule,
+  updateModule,
+} from "../core/edit.js";
+import { UserError } from "../core/errors.js";
+import { createGap, listGaps, resolveGap, updateGap } from "../core/gaps.js";
+import { linkModule, slugId, unlinkModule } from "../core/links.js";
+import { resolveChangePath } from "../core/openspec.js";
+import { absPath, repoPath } from "../core/paths.js";
 import { resolveModule, resolveView } from "../core/resolve.js";
-import { summarize } from "../core/schema.js";
-import { NotFoundError, ViewStore } from "../core/storage.js";
+import { GapStateSchema, summarize, ViewTypeSchema, type Pin, type View } from "../core/schema.js";
+import { Spatial } from "../core/storage.js";
+import { VERSION } from "../core/version.js";
 import { viewToXml } from "../core/xml.js";
 
 export interface ServerOptions {
@@ -12,7 +29,31 @@ export interface ServerOptions {
   root?: string;
 }
 
+/** Every tool the server registers (PRD §7, plus link_module / unlink_module). */
+export const TOOL_NAMES = [
+  "list_views",
+  "get_view",
+  "open_view",
+  "create_view",
+  "add_module",
+  "connect",
+  "move_module",
+  "update_module",
+  "remove",
+  "link_module",
+  "unlink_module",
+  "create_gap",
+  "list_gaps",
+  "update_gap",
+  "pin",
+  "list_pins",
+  "get_context",
+  "add_file_pointer",
+  "import_docs",
+] as const;
+
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
+const json = (data: unknown) => text(JSON.stringify(data, null, 2));
 const fail = (t: string) => ({ content: [{ type: "text" as const, text: t }], isError: true });
 
 /** Known errors go back to the AI as tool errors; anything else is a bug and throws. */
@@ -20,23 +61,37 @@ async function guard<T>(fn: () => Promise<T>) {
   try {
     return await fn();
   } catch (err) {
-    if (err instanceof LinkError || err instanceof NotFoundError) return fail(err.message);
+    if (err instanceof UserError) return fail(err.message);
+    if (err instanceof ZodError) return fail(`invalid data: ${err.issues.map((i) => i.message).join("; ")}`);
     throw err;
   }
 }
 
-/**
- * The Spatial Views MCP server. More tools (create_view, add_module, gaps,
- * pins, get_context, ...) are registered here as the M0 tasks land.
- */
+const Ref = {
+  view: z.string().describe("View id or name"),
+  module: z.string().describe("module id or name"),
+  in_view: z.string().optional().describe("the View the module is in, when its name is not unique"),
+  format: z.enum(["xml", "json"]).optional().describe("xml (default) or json"),
+};
+
+/** The Spatial Views MCP server: the AI draws Views, makes Gaps and pins docs in .spatial/. */
 export function createServer(opts: ServerOptions = {}): McpServer {
-  const store = new ViewStore(opts.root ?? process.cwd());
+  const spatial = new Spatial(opts.root ?? process.cwd());
+  const { views } = spatial;
   const server = new McpServer({ name: "spatial-views", version: VERSION });
+
+  /** Load a View by ref, change it, save it. */
+  const editView = async (ref: string, change: (v: View) => View) => {
+    const v = resolveView(await views.listViews(), ref);
+    return views.save(change(v));
+  };
+
+  // ---- Read and show ------------------------------------------------------
 
   server.registerTool(
     "list_views",
     { description: "List the Views in .spatial/ (id, name, type, module count)." },
-    async () => text(JSON.stringify(await store.list(), null, 2)),
+    async () => json(await views.list()),
   );
 
   server.registerTool(
@@ -45,14 +100,171 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       description:
         "Read one View, as XML by default or format=json. A linked module carries its sub-view " +
         "(LinkedView / LinkedViewName in XML, linked_view_id in JSON); a link to a missing View says Missing.",
-      inputSchema: { view: z.string().describe("View id or name"), format: z.enum(["xml", "json"]).optional() },
+      inputSchema: { view: Ref.view, format: Ref.format },
     },
     async ({ view, format }) =>
       guard(async () => {
-        const views = await store.listViews();
-        const v = resolveView(views, view);
-        if (format === "json") return text(JSON.stringify(v, null, 2));
-        return text(viewToXml(v, views.map(summarize)));
+        const all = await views.listViews();
+        const v = resolveView(all, view);
+        if (format === "json") return json(v);
+        return text(viewToXml(v, all.map(summarize)));
+      }),
+  );
+
+  server.registerTool(
+    "open_view",
+    {
+      description: "Show a View on the canvas (npx spatial-views must be running for this repo).",
+      inputSchema: { view: Ref.view },
+    },
+    async ({ view }) =>
+      guard(async () => {
+        const v = resolveView(await views.listViews(), view);
+        await spatial.requestOpen(v.id);
+        return text(`asked the canvas to open ${v.name} (${v.id})`);
+      }),
+  );
+
+  // ---- Draw ----------------------------------------------------------------
+
+  server.registerTool(
+    "create_view",
+    {
+      description:
+        "Create an empty View. Give from_module (and in_view) to link that module to it, so it becomes " +
+        "the module's sub-view (double-click drills into it).",
+      inputSchema: {
+        name: z.string().min(1),
+        type: ViewTypeSchema.optional().describe("high-level, repo, sub-view (default) or feature"),
+        id: z.string().optional().describe("a file-safe id; made from the name if left out"),
+        from_module: z.string().optional().describe("a module to link to the new View"),
+        in_view: Ref.in_view,
+      },
+    },
+    async ({ name, type, id, from_module, in_view }) =>
+      guard(async () => {
+        const all = await views.listViews();
+        const newId = id ?? slugId(name, all.map((v) => v.id));
+        if (all.some((v) => v.id === newId)) throw new UserError(`a View ${newId} already exists`);
+        const parent = from_module ? resolveModule(all, from_module, in_view) : null;
+        const v = await views.save({ id: newId, name, type: type ?? "sub-view", modules: [], connections: [] });
+        if (parent) await views.save(linkModule(parent.view, parent.module.id, v.id));
+        return text(
+          `created ${v.type} View ${v.name} (${v.id})` +
+            (parent ? `, linked from ${parent.module.name} (${parent.view.id})` : ""),
+        );
+      }),
+  );
+
+  server.registerTool(
+    "add_module",
+    {
+      description: "Add a module to a View. Without x/y it goes in the next free slot.",
+      inputSchema: {
+        view: Ref.view,
+        name: z.string().min(1),
+        id: z.string().optional(),
+        description: z.string().optional(),
+        x: z.number().optional(),
+        y: z.number().optional(),
+      },
+    },
+    async ({ view, ...input }) =>
+      guard(async () => {
+        let added = "";
+        const v = await editView(view, (cur) => {
+          const r = addModule(cur, input);
+          added = `${r.module.name} (${r.module.id})`;
+          return r.view;
+        });
+        return text(`added ${added} to ${v.id}`);
+      }),
+  );
+
+  server.registerTool(
+    "connect",
+    {
+      description: "Connect two modules on a View (from -> to), with an optional label.",
+      inputSchema: {
+        view: Ref.view,
+        from: z.string().describe("module id or name"),
+        to: z.string().describe("module id or name"),
+        label: z.string().optional(),
+      },
+    },
+    async ({ view, from, to, label }) =>
+      guard(async () => {
+        let id = "";
+        const v = await editView(view, (cur) => {
+          const r = connect(cur, from, to, label);
+          id = r.connection.id;
+          return r.view;
+        });
+        return text(`connected ${from} -> ${to} on ${v.id} (${id})`);
+      }),
+  );
+
+  server.registerTool(
+    "move_module",
+    {
+      description: "Move a module to x, y on its View.",
+      inputSchema: { module: Ref.module, in_view: Ref.in_view, x: z.number(), y: z.number() },
+    },
+    async ({ module, in_view, x, y }) =>
+      guard(async () => {
+        const hit = resolveModule(await views.listViews(), module, in_view);
+        await views.save(moveModule(hit.view, hit.module.id, x, y));
+        return text(`moved ${hit.module.name} to ${Math.round(x)}, ${Math.round(y)}`);
+      }),
+  );
+
+  server.registerTool(
+    "update_module",
+    {
+      description: "Rename a module or set its description (an empty description clears it).",
+      inputSchema: {
+        module: Ref.module,
+        in_view: Ref.in_view,
+        name: z.string().optional(),
+        description: z.string().optional(),
+      },
+    },
+    async ({ module, in_view, name, description }) =>
+      guard(async () => {
+        const hit = resolveModule(await views.listViews(), module, in_view);
+        await views.save(updateModule(hit.view, hit.module.id, { name, description }));
+        return text(`updated ${hit.module.id} on ${hit.view.id}`);
+      }),
+  );
+
+  server.registerTool(
+    "remove",
+    {
+      description:
+        "Remove a module (with its connections), a connection (by id), or, with neither, the whole View. " +
+        "Removing a View needs confirm_view set to its id.",
+      inputSchema: {
+        view: Ref.view,
+        module: z.string().optional().describe("module id or name"),
+        connection: z.string().optional().describe("connection id"),
+        confirm_view: z.string().optional(),
+      },
+    },
+    async ({ view, module, connection, confirm_view }) =>
+      guard(async () => {
+        const v = resolveView(await views.listViews(), view);
+        if (module) {
+          const m = findModule(v, module);
+          await views.save(removeModule(v, m.id));
+          return text(`removed ${m.name} (${m.id}) from ${v.id}`);
+        }
+        if (connection) {
+          await views.save(removeConnection(v, connection));
+          return text(`removed connection ${connection} from ${v.id}`);
+        }
+        if (confirm_view !== v.id) throw new UserError(`to remove the View itself, pass confirm_view: "${v.id}"`);
+        await views.remove(v.id);
+        return text(`removed View ${v.name} (${v.id})`);
       }),
   );
 
@@ -62,18 +274,14 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       description:
         "Link a module to a sub-view, so double-clicking it on the canvas drills into that View. " +
         "Linking an already linked module changes its link.",
-      inputSchema: {
-        module: z.string().describe("module id or name"),
-        view: z.string().describe("the target View, id or name"),
-        in_view: z.string().optional().describe("the View the module is in, when its name is not unique"),
-      },
+      inputSchema: { module: Ref.module, view: z.string().describe("the target View, id or name"), in_view: Ref.in_view },
     },
     async ({ module, view, in_view }) =>
       guard(async () => {
-        const views = await store.listViews();
-        const target = resolveView(views, view);
-        const hit = resolveModule(views, module, in_view);
-        await store.save(linkModule(hit.view, hit.module.id, target.id));
+        const all = await views.listViews();
+        const target = resolveView(all, view);
+        const hit = resolveModule(all, module, in_view);
+        await views.save(linkModule(hit.view, hit.module.id, target.id));
         return text(`linked ${hit.module.name} (${hit.view.id}) to ${target.name} (${target.id})`);
       }),
   );
@@ -82,18 +290,200 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     "unlink_module",
     {
       description: "Remove a module's link to its sub-view. The sub-view itself is kept.",
-      inputSchema: {
-        module: z.string().describe("module id or name"),
-        in_view: z.string().optional().describe("the View the module is in, when its name is not unique"),
-      },
+      inputSchema: { module: Ref.module, in_view: Ref.in_view },
     },
     async ({ module, in_view }) =>
       guard(async () => {
-        const hit = resolveModule(await store.listViews(), module, in_view);
+        const hit = resolveModule(await views.listViews(), module, in_view);
         if (!hit.module.linked_view_id) return text(`${hit.module.name} has no link`);
-        await store.save(unlinkModule(hit.view, hit.module.id));
+        await views.save(unlinkModule(hit.view, hit.module.id));
         return text(`removed the link from ${hit.module.name} (${hit.view.id})`);
       }),
+  );
+
+  server.registerTool(
+    "add_file_pointer",
+    {
+      description: "Record a source file (repo-relative) on a module, so get_context can point at it.",
+      inputSchema: { module: Ref.module, in_view: Ref.in_view, path: z.string().min(1) },
+    },
+    async ({ module, in_view, path }) =>
+      guard(async () => {
+        const rel = repoPath(spatial.root, path);
+        const hit = resolveModule(await views.listViews(), module, in_view);
+        await views.save(addFilePointer(hit.view, hit.module.id, rel));
+        return text(`${rel} is on ${hit.module.name} (${hit.view.id})`);
+      }),
+  );
+
+  // ---- Gaps ----------------------------------------------------------------
+
+  server.registerTool(
+    "create_gap",
+    {
+      description:
+        "Create a Gap from selected modules on a View. When the repo uses OpenSpec, this also creates the " +
+        "change (openspec/changes/<id>/ with proposal.md and tasks.md) and pins it to the Gap; the Gap then " +
+        "follows the change (proposed: open, applied: building, archived: done).",
+      inputSchema: {
+        title: z.string().min(1),
+        intent: z.string().optional().describe("why: the outcome wanted"),
+        view: Ref.view,
+        modules: z.array(z.string()).min(1).describe("module ids or names on that View"),
+        milestone: z.string().optional(),
+        openspec: z.boolean().optional().describe("force the OpenSpec change on or off"),
+      },
+    },
+    async (input) => guard(async () => json(await createGap(spatial, input))),
+  );
+
+  server.registerTool(
+    "list_gaps",
+    {
+      description: "List Gaps (JSON), optionally for one View, state or milestone. States follow their OpenSpec change.",
+      inputSchema: { view: Ref.view.optional(), state: GapStateSchema.optional(), milestone: z.string().optional() },
+    },
+    async (filter) => guard(async () => json(await listGaps(spatial, filter))),
+  );
+
+  server.registerTool(
+    "update_gap",
+    {
+      description:
+        "Change a Gap: title, intent, state (open, building, done, cancelled), milestone or modules. " +
+        "A Gap with an OpenSpec change is done once the change is archived.",
+      inputSchema: {
+        gap: z.string().describe("Gap id or title"),
+        title: z.string().optional(),
+        intent: z.string().optional(),
+        state: GapStateSchema.optional(),
+        milestone: z.string().optional().describe("empty clears it"),
+        modules: z.array(z.string()).optional(),
+      },
+    },
+    async ({ gap, ...patch }) => guard(async () => json(await updateGap(spatial, gap, patch))),
+  );
+
+  server.registerTool(
+    "get_context",
+    {
+      description:
+        "Everything one Gap needs, and nothing else: the Big Picture (top View), the path down to the Gap's " +
+        "View, its modules with connections and files, and the specs, changes and docs pinned to them " +
+        "(their text included). XML by default, or format=json. Tokens is an estimate.",
+      inputSchema: { gap: z.string().describe("Gap id or title"), format: Ref.format },
+    },
+    async ({ gap, format }) =>
+      guard(async () => {
+        const ctx = await buildContext(spatial, gap);
+        if (format === "json") return text(contextToJson(ctx));
+        return text(contextToXml(ctx, await views.list()));
+      }),
+  );
+
+  // ---- Pins and docs --------------------------------------------------------
+
+  server.registerTool(
+    "pin",
+    {
+      description:
+        "Pin a spec, change folder or doc (repo path) to a View, a module, a Feature or a Gap. Pins go in " +
+        ".spatial/pins.json; the doc is never rewritten. unpin: true removes the pin.",
+      inputSchema: {
+        path: z.string().min(1).describe("e.g. openspec/specs/auth/spec.md, openspec/changes/add-x, docs/prd.md"),
+        view: Ref.view.optional().describe("the View (alone: pin to the View; with module/feature: where they are)"),
+        module: z.string().optional(),
+        feature: z.string().optional().describe("Feature id or name"),
+        gap: z.string().optional().describe("Gap id or title"),
+        unpin: z.boolean().optional(),
+      },
+    },
+    async ({ path, view, module, feature, gap, unpin }) =>
+      guard(async () => {
+        const rel = repoPath(spatial.root, path);
+        if (!unpin && !(await stat(absPath(spatial.root, await resolveChangePath(spatial.root, rel))).catch(() => null)))
+          throw new UserError(`${rel} does not exist`);
+        const all = await views.listViews();
+        let pin: Pin;
+        let label: string;
+        if (gap) {
+          const g = resolveGap(await spatial.gaps.all(), gap);
+          pin = { path: rel, kind: "gap", gap_id: g.id };
+          label = `Gap ${g.title}`;
+        } else if (module) {
+          const hit = resolveModule(all, module, view);
+          pin = { path: rel, kind: "module", view_id: hit.view.id, module_id: hit.module.id };
+          label = `${hit.module.name} (${hit.view.id})`;
+        } else if (feature) {
+          const scope = view ? [resolveView(all, view)] : all;
+          const hits = scope.flatMap((v) =>
+            (v.features ?? [])
+              .filter((f) => f.id === feature || f.name.toLowerCase() === feature.toLowerCase())
+              .map((f) => ({ v, f })),
+          );
+          if (hits.length !== 1)
+            throw new UserError(hits.length ? `Feature "${feature}" is on more than one View; pass view` : `no Feature "${feature}"`);
+          pin = { path: rel, kind: "feature", view_id: hits[0]!.v.id, feature_id: hits[0]!.f.id };
+          label = `Feature ${hits[0]!.f.name}`;
+        } else if (view) {
+          const v = resolveView(all, view);
+          pin = { path: rel, kind: "view", view_id: v.id };
+          label = `View ${v.name}`;
+        } else throw new UserError("say what to pin to: view, module, feature or gap");
+        if (unpin) {
+          const n = await spatial.pins.remove(pin);
+          return text(n ? `unpinned ${rel} from ${label}` : `${rel} was not pinned to ${label}`);
+        }
+        const added = await spatial.pins.add(pin);
+        return text(added ? `pinned ${rel} to ${label}` : `${rel} is already pinned to ${label}`);
+      }),
+  );
+
+  server.registerTool(
+    "list_pins",
+    {
+      description: "List pins (JSON), optionally only those on one View, module, Gap or path.",
+      inputSchema: {
+        view: Ref.view.optional(),
+        module: z.string().optional(),
+        gap: z.string().optional(),
+        path: z.string().optional(),
+      },
+    },
+    async ({ view, module, gap, path }) =>
+      guard(async () => {
+        let pins = await spatial.pins.list();
+        const all = await views.listViews();
+        if (view && !module) {
+          const v = resolveView(all, view);
+          pins = pins.filter((p) => "view_id" in p && p.view_id === v.id);
+        }
+        if (module) {
+          const hit = resolveModule(all, module, view);
+          pins = pins.filter((p) => p.kind === "module" && p.view_id === hit.view.id && p.module_id === hit.module.id);
+        }
+        if (gap) {
+          const g = resolveGap(await spatial.gaps.all(), gap);
+          pins = pins.filter((p) => p.kind === "gap" && p.gap_id === g.id);
+        }
+        if (path) {
+          const rel = repoPath(spatial.root, path);
+          pins = pins.filter((p) => p.path === rel || p.path.startsWith(`${rel}/`));
+        }
+        return json(pins);
+      }),
+  );
+
+  server.registerTool(
+    "import_docs",
+    {
+      description:
+        "Import an existing docs/ or openspec/ folder (any repo folder): it is read as-is and shown beside " +
+        "the canvas. Reports the docs, OpenSpec specs and changes, and Mermaid flowcharts found. With " +
+        "draft_views, each flowchart becomes a draft View.",
+      inputSchema: { path: z.string().min(1), draft_views: z.boolean().optional() },
+    },
+    async ({ path, draft_views }) => guard(async () => json(await importDocs(spatial, path, draft_views === true))),
   );
 
   return server;

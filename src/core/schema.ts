@@ -1,9 +1,12 @@
 import { z } from "zod";
 
 /**
- * A View as stored in `.spatial/views/<id>.json`. React Flow reads the
- * modules and connections directly; the AI is served the same data as XML.
+ * The data in `.spatial/`, one JSON file per View and per Gap, plus pins.json.
+ * React Flow reads the modules and connections directly; the AI is served the
+ * same data as XML. `npm run schema` writes these as JSON Schema to schema/.
  */
+const Id = z.string().regex(/^[A-Za-z0-9_-]+$/, "an id is letters, digits, - and _");
+
 export const ViewTypeSchema = z.enum(["high-level", "repo", "sub-view", "feature"]);
 
 export const ModuleSchema = z.object({
@@ -11,8 +14,11 @@ export const ModuleSchema = z.object({
   name: z.string(),
   x: z.number().default(0),
   y: z.number().default(0),
+  description: z.string().optional(),
   /** The sub-view this module drills into (the View hierarchy). */
   linked_view_id: z.string().min(1).optional(),
+  /** Source files on the module, repo-relative. */
+  files: z.array(z.string().min(1)).optional(),
 });
 
 export const ConnectionSchema = z.object({
@@ -22,18 +28,75 @@ export const ConnectionSchema = z.object({
   label: z.string().optional(),
 });
 
+/** A Feature: a named group of modules on one View (made with the lasso). */
+export const FeatureSchema = z.object({
+  id: Id,
+  name: z.string().min(1),
+  module_ids: z.array(z.string().min(1)).default([]),
+});
+
 export const ViewSchema = z.object({
-  id: z.string().regex(/^[A-Za-z0-9_-]+$/, "a View id is letters, digits, - and _"),
+  id: Id,
   name: z.string(),
   type: ViewTypeSchema.default("sub-view"),
   modules: z.array(ModuleSchema).default([]),
   connections: z.array(ConnectionSchema).default([]),
+  features: z.array(FeatureSchema).optional(),
+  /** A View drafted by import (from a Mermaid flowchart), not yet reviewed. */
+  draft: z.boolean().optional(),
+  /** Where a drafted View came from: `<path>#<n>` (the n-th Mermaid block). */
+  source: z.string().optional(),
+});
+
+export const GapStateSchema = z.enum(["open", "building", "done", "cancelled"]);
+
+/** A Gap, one per file in `.spatial/gaps/<id>.json`. */
+export const GapSchema = z.object({
+  id: Id,
+  title: z.string().min(1),
+  intent: z.string().default(""),
+  view_id: z.string().min(1),
+  module_ids: z.array(z.string().min(1)).default([]),
+  state: GapStateSchema.default("open"),
+  /** The OpenSpec change (openspec/changes/<id>/) this Gap follows. */
+  openspec_change: z.string().optional(),
+  milestone: z.string().optional(),
+});
+
+/** A pin maps a repo path (a spec, a change folder, any .md) to a part of the picture. */
+export const PinSchema = z.discriminatedUnion("kind", [
+  z.object({ path: z.string().min(1), kind: z.literal("view"), view_id: z.string().min(1) }),
+  z.object({
+    path: z.string().min(1),
+    kind: z.literal("module"),
+    view_id: z.string().min(1),
+    module_id: z.string().min(1),
+  }),
+  z.object({
+    path: z.string().min(1),
+    kind: z.literal("feature"),
+    view_id: z.string().min(1),
+    feature_id: z.string().min(1),
+  }),
+  z.object({ path: z.string().min(1), kind: z.literal("gap"), gap_id: z.string().min(1) }),
+]);
+
+/** `.spatial/pins.json`. The docs themselves are never rewritten to hold pins. */
+export const PinsFileSchema = z.object({
+  /** Extra doc folders added by import_docs (docs/ and openspec/ are always read). */
+  sources: z.array(z.string().min(1)).default([]),
+  pins: z.array(PinSchema).default([]),
 });
 
 export type ViewType = z.infer<typeof ViewTypeSchema>;
 export type Module = z.infer<typeof ModuleSchema>;
 export type Connection = z.infer<typeof ConnectionSchema>;
+export type Feature = z.infer<typeof FeatureSchema>;
 export type View = z.infer<typeof ViewSchema>;
+export type GapState = z.infer<typeof GapStateSchema>;
+export type Gap = z.infer<typeof GapSchema>;
+export type Pin = z.infer<typeof PinSchema>;
+export type PinsFile = z.infer<typeof PinsFileSchema>;
 
 /** The short form used by list_views and the canvas's View picker. */
 export interface ViewSummary {
@@ -41,8 +104,29 @@ export interface ViewSummary {
   name: string;
   type: ViewType;
   modules: number;
+  draft?: boolean;
 }
 
 export function summarize(view: View): ViewSummary {
-  return { id: view.id, name: view.name, type: view.type, modules: view.modules.length };
+  const s: ViewSummary = { id: view.id, name: view.name, type: view.type, modules: view.modules.length };
+  if (view.draft) s.draft = true;
+  return s;
+}
+
+/** Where the published JSON Schemas live (schema/*.schema.json in the repo). */
+export const SCHEMA_BASE = "https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/";
+
+/** The JSON Schemas for the three file kinds in `.spatial/`. */
+export function jsonSchemas(): Record<string, object> {
+  const one = (name: string, title: string, schema: z.ZodType) => ({
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $id: `${SCHEMA_BASE}${name}.schema.json`,
+    title,
+    ...(z.toJSONSchema(schema, { io: "input", target: "draft-2020-12" }) as Record<string, unknown>),
+  });
+  return {
+    view: one("view", "Spatial Views: a View (.spatial/views/<id>.json)", ViewSchema),
+    gap: one("gap", "Spatial Views: a Gap (.spatial/gaps/<id>.json)", GapSchema),
+    pins: one("pins", "Spatial Views: the pin map (.spatial/pins.json)", PinsFileSchema),
+  };
 }

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createServer } from "../src/mcp/server.js";
+import { createServer, TOOL_NAMES } from "../src/mcp/server.js";
 import { ViewStore } from "../src/core/storage.js";
 
 let root: string;
@@ -46,9 +46,10 @@ afterEach(async () => {
 });
 
 describe("MCP link_module / unlink_module / get_view", () => {
-  it("lists the four tools", async () => {
+  it("lists every PRD §7 tool, link_module and unlink_module included", async () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(["get_view", "link_module", "list_views", "unlink_module"]);
+    expect(names).toEqual([...TOOL_NAMES].sort());
+    expect(names).toEqual(expect.arrayContaining(["link_module", "unlink_module"]));
   });
 
   it("link_module writes linked_view_id into the View JSON, and get_view returns it", async () => {
