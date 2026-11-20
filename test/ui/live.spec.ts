@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { module, readViewFile, removeViewFile, reset, writeViewFile } from "./helpers";
+import { HIGH_LEVEL, module, readViewFile, removeViewFile, requestOpen, reset, writeViewFile } from "./helpers";
 
 // PRD §4 "Live": what the AI does through MCP shows on the canvas straight away.
 // The MCP server is a separate process that writes .spatial/views/*.json, so
@@ -38,4 +38,13 @@ test.describe("Live updates", () => {
   });
 
   test.afterAll(() => removeViewFile("payments")); // other specs count the picker's options
+});
+
+test.describe("open_view", () => {
+  test("the canvas opens the View that open_view asked for, with breadcrumbs", async ({ page }) => {
+    await reset(page, (v: typeof HIGH_LEVEL) => ((v.modules[2]!.linked_view_id = "auth-service"), v));
+    requestOpen("auth-service");
+    await expect(page.getByTestId("sv-crumbs")).toHaveText("High Level›Auth Service internals", { timeout: 5000 });
+    await expect(module(page, "Login handler")).toBeVisible();
+  });
 });

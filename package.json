@@ -13,7 +13,8 @@
     "spatial-views": "dist/cli/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "schema"
   ],
   "engines": {
     "node": ">=20"
@@ -23,6 +24,7 @@
     "build": "vite build && tsc -p tsconfig.node.json",
     "start": "node dist/cli/index.js",
     "mcp": "node dist/cli/index.js mcp",
+    "schema": "tsc -p tsconfig.node.json && node dist/cli/index.js schema --out schema",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
     "test:ui": "npm run build && playwright test"

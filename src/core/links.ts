@@ -1,3 +1,4 @@
+import { UserError } from "./errors.js";
 import type { Module, View, ViewSummary } from "./schema.js";
 
 /**
@@ -6,7 +7,7 @@ import type { Module, View, ViewSummary } from "./schema.js";
  * the canvas can keep the previous View for undo.
  */
 
-export class LinkError extends Error {}
+export class LinkError extends UserError {}
 
 export type LinkState =
   | { kind: "none" }

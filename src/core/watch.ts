@@ -2,22 +2,38 @@ import { watch, type FSWatcher } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-export type ViewEvent = { type: "view"; id: string; removed: boolean };
-type Listener = (e: ViewEvent) => void;
+/**
+ * What changed in `.spatial/`: a View or Gap file (by id), the pin map, or an
+ * open_view request from MCP (`.spatial-local/open.json`).
+ */
+export type SpatialEvent = { type: "view" | "gap" | "pins" | "open"; id: string; removed: boolean };
+/** @deprecated the old name, kept for callers that only watch Views. */
+export type ViewEvent = SpatialEvent;
+type Listener = (e: SpatialEvent) => void;
+
+interface Channel {
+  type: SpatialEvent["type"];
+  dir: string;
+  /** The id for a file name in `dir`, or null to ignore it. */
+  match: (file: string) => string | null;
+  fsw?: FSWatcher | null;
+}
+
+const jsonId = (f: string) => (f.endsWith(".json") ? f.slice(0, -5) : null);
+const only = (name: string, id: string) => (f: string) => (f === name ? id : null);
 
 /**
- * Watches `<repo>/.spatial/views/` and reports which Views changed, so the
- * canvas can show what the AI does through MCP (a separate process) live.
+ * Watches `.spatial/` and reports what changed, so the canvas can show what
+ * the AI does through MCP (a separate process) live.
  *
  * fs.watch triggers a rescan straight away; a slow poll is the fallback where
- * fs.watch is unreliable (WSL /mnt drives, network file systems) or the folder
- * does not exist yet. A View counts as changed when its file's mtime, size or
- * inode changes (the store saves by rename, so every save is a new inode).
+ * fs.watch is unreliable (WSL /mnt drives, network file systems) or a folder
+ * does not exist yet. A file counts as changed when its mtime, size or inode
+ * changes (the stores save by rename, so every save is a new inode).
  */
 export class ViewWatcher {
   private seen = new Map<string, string>();
   private listeners = new Set<Listener>();
-  private fsw: FSWatcher | null = null;
   private timer: NodeJS.Timeout | null = null;
   private debounce: NodeJS.Timeout | null = null;
   private scanning: Promise<void> | null = null;
@@ -25,7 +41,7 @@ export class ViewWatcher {
   private ready: Promise<void>;
 
   constructor(
-    readonly dir: string,
+    private readonly channels: Channel[],
     private pollMs = 1000,
   ) {
     this.ready = this.scan(false);
@@ -34,7 +50,16 @@ export class ViewWatcher {
   }
 
   static forRepo(repoRoot: string, pollMs?: number): ViewWatcher {
-    return new ViewWatcher(join(repoRoot, ".spatial", "views"), pollMs);
+    const spatial = join(repoRoot, ".spatial");
+    return new ViewWatcher(
+      [
+        { type: "view", dir: join(spatial, "views"), match: jsonId },
+        { type: "gap", dir: join(spatial, "gaps"), match: jsonId },
+        { type: "pins", dir: spatial, match: only("pins.json", "pins") },
+        { type: "open", dir: join(repoRoot, ".spatial-local"), match: only("open.json", "open") },
+      ],
+      pollMs,
+    );
   }
 
   /** Resolves once the first scan (the baseline, which emits nothing) is done. */
@@ -50,8 +75,8 @@ export class ViewWatcher {
   close(): void {
     if (this.timer) clearInterval(this.timer);
     if (this.debounce) clearTimeout(this.debounce);
-    this.fsw?.close();
-    this.timer = this.debounce = this.fsw = null;
+    for (const c of this.channels) (c.fsw?.close(), (c.fsw = null));
+    this.timer = this.debounce = null;
     this.listeners.clear();
   }
 
@@ -71,43 +96,53 @@ export class ViewWatcher {
     return this.scanning;
   }
 
-  private ensureFsWatch(): void {
-    if (this.fsw || !this.timer) return;
+  private ensureFsWatch(c: Channel): void {
+    if (c.fsw || !this.timer) return;
     try {
-      this.fsw = watch(this.dir, () => {
+      c.fsw = watch(c.dir, () => {
         if (this.debounce) clearTimeout(this.debounce);
         this.debounce = setTimeout(() => void this.rescan(), 30);
       });
-      this.fsw.on("error", () => {
-        this.fsw?.close();
-        this.fsw = null; // the poll carries on, and the next scan tries again
+      c.fsw.on("error", () => {
+        c.fsw?.close();
+        c.fsw = null; // the poll carries on, and the next scan tries again
       });
     } catch {
-      this.fsw = null;
+      c.fsw = null;
     }
   }
 
   private async scan(emit: boolean): Promise<void> {
     const now = new Map<string, string>();
-    let files: string[] = [];
-    try {
-      files = await readdir(this.dir);
-      this.ensureFsWatch();
-    } catch {
-      // No .spatial/views yet: every View we knew of is gone.
-    }
-    for (const f of files) {
-      if (!f.endsWith(".json")) continue;
+    const meta = new Map<string, { type: SpatialEvent["type"]; id: string }>();
+    for (const c of this.channels) {
+      let files: string[] = [];
       try {
-        const s = await stat(join(this.dir, f));
-        now.set(f.slice(0, -5), `${s.mtimeMs}:${s.size}:${s.ino}`);
+        files = await readdir(c.dir);
+        this.ensureFsWatch(c);
       } catch {
-        // Removed between readdir and stat; the next scan settles it.
+        // The folder isn't there (yet): everything we knew in it is gone.
+      }
+      for (const f of files) {
+        const id = c.match(f);
+        if (id === null) continue;
+        try {
+          const s = await stat(join(c.dir, f));
+          const key = `${c.type}:${id}`;
+          now.set(key, `${s.mtimeMs}:${s.size}:${s.ino}`);
+          meta.set(key, { type: c.type, id });
+        } catch {
+          // Removed between readdir and stat; the next scan settles it.
+        }
       }
     }
-    const events: ViewEvent[] = [];
-    for (const [id, sig] of now) if (this.seen.get(id) !== sig) events.push({ type: "view", id, removed: false });
-    for (const id of this.seen.keys()) if (!now.has(id)) events.push({ type: "view", id, removed: true });
+    const events: SpatialEvent[] = [];
+    for (const [key, sig] of now) if (this.seen.get(key) !== sig) events.push({ ...meta.get(key)!, removed: false });
+    for (const key of this.seen.keys()) {
+      if (now.has(key)) continue;
+      const at = key.indexOf(":");
+      events.push({ type: key.slice(0, at) as SpatialEvent["type"], id: key.slice(at + 1), removed: true });
+    }
     this.seen = now;
     if (!emit) return;
     for (const e of events) for (const fn of this.listeners) fn(e);

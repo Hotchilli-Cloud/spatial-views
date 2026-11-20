@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
@@ -9,6 +9,13 @@ export function writeViewFile(view: { id: string }) {
   const tmp = `${viewFile(view.id)}.test.tmp`;
   writeFileSync(tmp, JSON.stringify(view, null, 2));
   renameSync(tmp, viewFile(view.id));
+}
+/** What open_view (MCP) does: write the hand-off file the canvas follows. */
+export function requestOpen(viewId: string) {
+  const dir = join(process.env.SV_UI_ROOT!, ".spatial-local");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "open.json.tmp"), JSON.stringify({ view_id: viewId, at: new Date().toISOString() }));
+  renameSync(join(dir, "open.json.tmp"), join(dir, "open.json"));
 }
 export const removeViewFile = (id: string) => rmSync(viewFile(id), { force: true });
 

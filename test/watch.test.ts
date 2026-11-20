@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createApiHandler } from "../src/core/api.js";
-import { ViewStore } from "../src/core/storage.js";
+import { Spatial, ViewStore } from "../src/core/storage.js";
 import { ViewWatcher, type ViewEvent } from "../src/core/watch.js";
 import { createServer as createMcp } from "../src/mcp/server.js";
 
@@ -86,6 +86,25 @@ describe("ViewWatcher", () => {
   });
 });
 
+describe("Gap, pin and open_view events", () => {
+  it("reports Gap files, pins.json and the open_view hand-off", async () => {
+    const sp = new Spatial(root);
+    watcher = ViewWatcher.forRepo(root, 100);
+    await watcher.whenReady();
+    const got = until(watcher, (s) => ["gap", "pins", "open"].every((t) => s.some((e) => e.type === t)));
+    await sp.gaps.save({ id: "g1", title: "G", intent: "", view_id: "v", module_ids: [], state: "open" });
+    await sp.pins.add({ path: "a.md", kind: "view", view_id: "v" });
+    await sp.requestOpen("v");
+    expect(await got).toEqual(
+      expect.arrayContaining([
+        { type: "gap", id: "g1", removed: false },
+        { type: "pins", id: "pins", removed: false },
+        { type: "open", id: "open", removed: false },
+      ]),
+    );
+  });
+});
+
 describe("GET /api/events", () => {
   let http: Server;
   afterEach(() => new Promise<void>((r) => (http ? http.close(() => r()) : r())));
@@ -93,7 +112,7 @@ describe("GET /api/events", () => {
   it("streams a view event when a View file changes", async () => {
     watcher = ViewWatcher.forRepo(root, 100);
     await watcher.whenReady();
-    const api = createApiHandler(store, watcher);
+    const api = createApiHandler(new Spatial(root), watcher);
     http = createServer(async (req, res) => {
       if (!(await api(req, res))) res.writeHead(404).end();
     });
@@ -112,5 +131,21 @@ describe("GET /api/events", () => {
     expect(buf).toContain("event: view\ndata: ");
     ctrl.abort();
     http.closeAllConnections();
+  });
+
+  it("GET /api/open returns the View open_view asked for, with the trail down to it", async () => {
+    const sp = new Spatial(root);
+    await sp.views.save({ ...view("top", "Top"), type: "high-level", modules: [{ id: "m", name: "M", x: 0, y: 0, linked_view_id: "child" }] });
+    await sp.views.save(view("child"));
+    const api = createApiHandler(sp);
+    http = createServer(async (req, res) => {
+      if (!(await api(req, res))) res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => http.listen(0, "127.0.0.1", () => r()));
+    const { port } = http.address() as AddressInfo;
+    expect((await fetch(`http://127.0.0.1:${port}/api/open`)).status).toBe(404);
+    await sp.requestOpen("child");
+    const body = await (await fetch(`http://127.0.0.1:${port}/api/open`)).json();
+    expect(body).toMatchObject({ view_id: "child", trail: ["top", "child"] });
   });
 });

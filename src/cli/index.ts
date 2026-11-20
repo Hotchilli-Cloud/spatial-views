@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 import { createServer as createHttpServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "../mcp/server.js";
 import { createApiHandler } from "../core/api.js";
-import { ViewStore } from "../core/storage.js";
+import { Spatial } from "../core/storage.js";
 import { ViewWatcher } from "../core/watch.js";
 import { VERSION } from "../core/version.js";
+import { jsonSchemas } from "../core/schema.js";
 
 const HELP = `spatial-views ${VERSION}
 
 Usage:
   npx spatial-views            open the canvas on http://127.0.0.1:4317 for the current repo
-  npx spatial-views mcp        run the MCP server on stdio (for Cursor / Claude Code)
+  npx spatial-views mcp        run the MCP server on stdio (for Cursor, Claude Code, Windsurf)
+  npx spatial-views schema     write the JSON Schemas for .spatial/ files to ./schema
 
 Options:
   --port <n>                   canvas port (default 4317)
@@ -29,13 +31,22 @@ const TYPES: Record<string, string> = {
   ".json": "application/json",
 };
 
+async function writeSchemas(outDir: string): Promise<void> {
+  await mkdir(outDir, { recursive: true });
+  for (const [name, schema] of Object.entries(jsonSchemas())) {
+    const file = join(outDir, `${name}.schema.json`);
+    await writeFile(file, JSON.stringify(schema, null, 2) + "\n", "utf8");
+    console.log(`wrote ${file}`);
+  }
+}
+
 async function runMcp(root: string): Promise<void> {
   await createServer({ root }).connect(new StdioServerTransport());
 }
 
 function runApp(port: number, root: string): void {
   const appDir = fileURLToPath(new URL("../app/", import.meta.url));
-  const api = createApiHandler(new ViewStore(root), ViewWatcher.forRepo(root));
+  const api = createApiHandler(new Spatial(root), ViewWatcher.forRepo(root));
   const server = createHttpServer(async (req, res) => {
     if (await api(req, res)) return;
     const urlPath = decodeURIComponent((req.url ?? "/").split("?")[0] ?? "/");
@@ -64,6 +75,9 @@ if (args.includes("--help") || args.includes("-h")) {
   console.log(HELP);
 } else if (args.includes("--version")) {
   console.log(VERSION);
+} else if (args[0] === "schema") {
+  const o = args.indexOf("--out");
+  await writeSchemas(resolve(o >= 0 && args[o + 1] ? args[o + 1]! : "schema"));
 } else if (args[0] === "mcp") {
   await runMcp(root);
 } else {
