@@ -1,0 +1,45 @@
+{
+  "name": "spatial-views",
+  "version": "0.1.0",
+  "description": "Spatial Views: the picture for spec-driven development. A React Flow canvas and an MCP server for Cursor and Claude Code.",
+  "license": "MIT",
+  "author": "NODEMAX LIMITED",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hotchilli-Cloud/spatial-views.git"
+  },
+  "bin": {
+    "spatial-views": "dist/cli/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && tsc -p tsconfig.node.json",
+    "start": "node dist/cli/index.js",
+    "mcp": "node dist/cli/index.js mcp",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@xyflow/react": "^13.0.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^4.1.12"
+  }
+}
