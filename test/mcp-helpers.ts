@@ -1,0 +1,89 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createServer } from "../src/mcp/server.js";
+import { Spatial } from "../src/core/storage.js";
+
+export interface Harness {
+  root: string;
+  spatial: Spatial;
+  call: (name: string, args?: Record<string, unknown>) => Promise<{ text: string; isError: boolean }>;
+  /** Call a tool that answers JSON, and parse it (fails the test on a tool error). */
+  data: <T = any>(name: string, args?: Record<string, unknown>) => Promise<T>;
+  write: (rel: string, body: string) => Promise<void>;
+  close: () => Promise<void>;
+}
+
+/** A temp repo with a small system drawn, and an MCP client on the server for it. */
+export async function harness(opts: { openspec?: boolean } = {}): Promise<Harness> {
+  const root = await mkdtemp(join(tmpdir(), "sv-mcp-"));
+  const spatial = new Spatial(root);
+  await spatial.views.save({
+    id: "high-level",
+    name: "High Level",
+    type: "high-level",
+    modules: [
+      { id: "web", name: "Web App", x: 0, y: 0 },
+      { id: "api", name: "API Gateway", x: 240, y: 0, linked_view_id: "api-internals" },
+      { id: "db", name: "Database", x: 480, y: 0 },
+    ],
+    connections: [
+      { id: "c1", from: "web", to: "api", label: "https" },
+      { id: "c2", from: "api", to: "db" },
+    ],
+  });
+  await spatial.views.save({
+    id: "api-internals",
+    name: "API internals",
+    type: "sub-view",
+    modules: [
+      { id: "router", name: "Router", x: 0, y: 0 },
+      { id: "limiter", name: "Limiter", x: 240, y: 0 },
+      { id: "handlers", name: "Handlers", x: 480, y: 0 },
+      { id: "cache", name: "Cache", x: 480, y: 140 },
+    ],
+    connections: [
+      { id: "c1", from: "router", to: "limiter" },
+      { id: "c2", from: "limiter", to: "handlers" },
+      { id: "c3", from: "handlers", to: "cache", label: "read" },
+    ],
+  });
+  const write = async (rel: string, body: string) => {
+    await mkdir(dirname(join(root, rel)), { recursive: true });
+    await writeFile(join(root, rel), body, "utf8");
+  };
+  if (opts.openspec) {
+    await write("openspec/project.md", "# Project\n");
+    await write("openspec/specs/routing/spec.md", "# Routing\n\n### Requirement: Route requests\nThe router SHALL route.\n");
+    await write("openspec/specs/caching/spec.md", "# Caching\n");
+  }
+  const [c, s] = InMemoryTransport.createLinkedPair();
+  await createServer({ root }).connect(s);
+  const client = new Client({ name: "test", version: "0.0.0" });
+  await client.connect(c);
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const res = (await client.callTool({ name, arguments: args })) as {
+      content: { type: string; text: string }[];
+      isError?: boolean;
+    };
+    return { text: res.content.map((x) => x.text).join("\n"), isError: res.isError === true };
+  };
+  const data = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await call(name, args);
+    if (r.isError) throw new Error(`${name} failed: ${r.text}`);
+    return JSON.parse(r.text);
+  };
+  return {
+    root,
+    spatial,
+    call,
+    data,
+    write,
+    close: async () => {
+      await client.close();
+      await rm(root, { recursive: true, force: true });
+    },
+  };
+}
