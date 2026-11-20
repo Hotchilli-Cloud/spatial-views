@@ -43,6 +43,8 @@ export async function reset(page: Page, patch: (v: typeof HIGH_LEVEL) => typeof 
   expect(res.ok()).toBe(true);
   await page.goto("/");
   await expect(module(page, "Web App")).toBeVisible();
+  // Pins and Gaps load just after the View; wait for their badges so clicks don't race a re-render.
+  await expect(module(page, "Web App").getByTestId("sv-badge-doc")).toBeVisible();
 }
 
 export const module = (page: Page, name: string) =>
