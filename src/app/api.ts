@@ -6,6 +6,8 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 export const api = {
+  /** Server-Sent Events: `view` events when a View file changes on disk. */
+  eventsUrl: "/api/events",
   list: () => fetch("/api/views").then((r) => json<ViewSummary[]>(r)),
   get: (id: string) => fetch(`/api/views/${encodeURIComponent(id)}`).then((r) => json<View>(r)),
   save: (view: View) =>

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 
-const root = mkdtempSync(join(tmpdir(), "sv-ui-"));
+// playwright.config.ts sets SV_UI_ROOT so the specs can write View files directly.
+const root = process.env.SV_UI_ROOT ?? mkdtempSync(join(tmpdir(), "sv-ui-"));
 const dir = join(root, ".spatial", "views");
 mkdirSync(dir, { recursive: true });
 const views = [

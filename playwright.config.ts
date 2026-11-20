@@ -1,4 +1,10 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+
+// One temp repo for the run: serve.mjs opens it, and specs can write to its .spatial/.
+process.env.SV_UI_ROOT ??= mkdtempSync(join(tmpdir(), "sv-ui-"));
 
 // Run `npm run build` first (npm run test:ui does both).
 export default defineConfig({

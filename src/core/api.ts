@@ -2,15 +2,18 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ZodError } from "zod";
 import { ViewSchema } from "./schema.js";
 import { NotFoundError, type ViewStore } from "./storage.js";
+import type { ViewWatcher } from "./watch.js";
 
 /**
  * The canvas's local HTTP API over `.spatial/` (127.0.0.1 only):
  *   GET  /api/views         summaries
  *   GET  /api/views/:id     one View (JSON)
  *   PUT  /api/views/:id     save a View
+ *   GET  /api/events        Server-Sent Events: `view` events ({id, removed})
+ *                           whenever a View file changes, from MCP or anyone
  * Returns false for any other path, so the caller can serve the app.
  */
-export function createApiHandler(store: ViewStore) {
+export function createApiHandler(store: ViewStore, watcher?: ViewWatcher) {
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const path = (req.url ?? "/").split("?")[0] ?? "/";
     if (!path.startsWith("/api/")) return false;
@@ -18,6 +21,18 @@ export function createApiHandler(store: ViewStore) {
       res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
       res.end(JSON.stringify(body));
     };
+    if (path === "/api/events" && req.method === "GET" && watcher) {
+      res.writeHead(200, {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache",
+        connection: "keep-alive",
+      });
+      res.write("retry: 1000\n: connected\n\n");
+      const off = watcher.subscribe((e) => res.write(`event: view\ndata: ${JSON.stringify(e)}\n\n`));
+      const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
+      req.on("close", () => (off(), clearInterval(ping)));
+      return true;
+    }
     try {
       const m = /^\/api\/views(?:\/([^/]+))?$/.exec(path);
       if (!m) return send(404, { error: "not found" }), true;
