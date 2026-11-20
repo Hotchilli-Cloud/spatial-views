@@ -1,8 +1,24 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import type { LinkState } from "../core/links.js";
 
-export type ModuleNodeData = { name: string; link: LinkState };
+export type BadgeKind = "spec" | "doc" | "gap" | "history";
+export type Badges = Record<BadgeKind, number>;
+
+export type ModuleNodeData = {
+  name: string;
+  link: LinkState;
+  badges?: Badges;
+  highlight?: boolean;
+  onBadge?: (moduleId: string, kind: BadgeKind) => void;
+};
 export type ModuleNodeType = Node<ModuleNodeData, "module">;
+
+const BADGE: Record<BadgeKind, { label: string; one: string; many: string }> = {
+  spec: { label: "S", one: "spec", many: "specs" },
+  doc: { label: "D", one: "doc", many: "docs" },
+  gap: { label: "G", one: "open Gap", many: "open Gaps" },
+  history: { label: "H", one: "archived change", many: "archived changes" },
+};
 
 function LinkIcon() {
   return (
@@ -13,10 +29,16 @@ function LinkIcon() {
   );
 }
 
-export function ModuleNode({ data }: NodeProps<ModuleNodeType>) {
-  const { link } = data;
+export function ModuleNode({ id, data, selected }: NodeProps<ModuleNodeType>) {
+  const { link, badges } = data;
+  const shown = (Object.keys(BADGE) as BadgeKind[]).filter((k) => (badges?.[k] ?? 0) > 0);
   return (
-    <div className="sv-module" data-testid="sv-module" data-linked={link.kind}>
+    <div
+      className={`sv-module${data.highlight ? " is-highlight" : ""}${selected ? " is-selected" : ""}`}
+      data-testid="sv-module"
+      data-linked={link.kind}
+      data-highlight={data.highlight ? "true" : undefined}
+    >
       <Handle type="target" position={Position.Left} />
       <span className="sv-module-name">{data.name}</span>
       {link.kind === "linked" && (
@@ -32,6 +54,28 @@ export function ModuleNode({ data }: NodeProps<ModuleNodeType>) {
           aria-label="Linked view not found"
         >
           <LinkIcon />
+        </span>
+      )}
+      {shown.length > 0 && (
+        <span className="sv-badges">
+          {shown.map((k) => {
+            const n = badges![k];
+            const name = `${n} ${n === 1 ? BADGE[k].one : BADGE[k].many}`;
+            return (
+              <button
+                key={k}
+                type="button"
+                className={`sv-badge sv-badge-${k} nodrag`}
+                data-testid={`sv-badge-${k}`}
+                aria-label={name}
+                title={name}
+                onClick={(e) => (e.stopPropagation(), data.onBadge?.(id, k))}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                {BADGE[k].label} {n}
+              </button>
+            );
+          })}
         </span>
       )}
       <Handle type="source" position={Position.Right} />

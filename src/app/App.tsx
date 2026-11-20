@@ -1,16 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Background, Controls, ReactFlow, useNodesState, type Edge } from "@xyflow/react";
+import { addFeature } from "../core/edit.js";
 import { UndoStack } from "../core/history.js";
 import { linkModule, linkState, newSubView, unlinkModule } from "../core/links.js";
-import type { View, ViewSummary } from "../core/schema.js";
-import { api } from "./api.js";
+import type { Gap, Pin, View, ViewSummary } from "../core/schema.js";
+import { api, type DocsIndex } from "./api.js";
+import { FeatureDialog, GapDialog } from "./Dialogs.js";
+import { Lasso } from "./Lasso.js";
 import { LinkPicker } from "./LinkPicker.js";
-import { ModuleNode, type ModuleNodeType } from "./ModuleNode.js";
+import { ModuleNode, type BadgeKind, type ModuleNodeType } from "./ModuleNode.js";
+import { ChangeView, DocsPanel, DocView, GapsPanel, ModulePanel, moduleInfo, type PanelState } from "./Panel.js";
 
 const nodeTypes = { module: ModuleNode };
 
 type Menu = { moduleId: string; x: number; y: number };
 type Toast = { text: string; canUndo: boolean };
+
+/** The breadcrumb trail lives in the URL hash (#/high-level/auth-service), so a reload keeps the place. */
+const readHash = () =>
+  location.hash
+    .replace(/^#\/?/, "")
+    .split("/")
+    .filter(Boolean)
+    .map(decodeURIComponent);
+const writeHash = (trail: string[]) => {
+  const h = `#/${trail.map(encodeURIComponent).join("/")}`;
+  if (location.hash !== h) history.replaceState(null, "", h);
+};
 
 export function App() {
   const [views, setViews] = useState<ViewSummary[]>([]);
@@ -21,7 +37,16 @@ export function App() {
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [gaps, setGaps] = useState<Gap[]>([]);
+  const [pins, setPins] = useState<Pin[]>([]);
+  const [docs, setDocs] = useState<DocsIndex | null>(null);
+  const [panel, setPanel] = useState<PanelState[]>([]);
+  const [lasso, setLasso] = useState(false);
+  const [dialog, setDialog] = useState<"feature" | "gap" | null>(null);
+  const [highlight, setHighlight] = useState<Set<string>>(new Set());
+  const [activeGap, setActiveGap] = useState<string | null>(null);
   const undo = useRef(new UndoStack<View>());
+  const canvasRef = useRef<HTMLElement>(null);
 
   const refreshViews = useCallback(async () => {
     const list = await api.list();
@@ -29,16 +54,25 @@ export function App() {
     return list;
   }, []);
 
+  const refreshSide = useCallback(async () => {
+    const [g, p, d] = await Promise.all([api.gaps(), api.pins(), api.docs()]);
+    setGaps(g);
+    setPins(p.pins);
+    setDocs(d);
+  }, []);
+
   const show = useCallback((text: string, canUndo = false) => setToast({ text, canUndo }), []);
 
   const goTo = useCallback(
-    async (nextTrail: string[]) => {
+    async (nextTrail: string[], keepHighlight = false) => {
       const id = nextTrail[nextTrail.length - 1];
       if (!id) return;
       try {
         setView(await api.get(id));
         setTrail(nextTrail);
+        writeHash(nextTrail);
         setMenu(null);
+        if (!keepHighlight) (setHighlight(new Set()), setActiveGap(null));
       } catch {
         show("Linked view not found");
       }
@@ -46,17 +80,19 @@ export function App() {
     [show],
   );
 
-  // Open on the High Level View (or the first View there is).
+  // Open where the URL says, else on the High Level View (or the first View there is).
   useEffect(() => {
+    void refreshSide().catch(() => undefined);
     void refreshViews().then(async (list) => {
+      const fromHash = readHash().filter((id) => list.some((v) => v.id === id));
       const root = list.find((v) => v.type === "high-level") ?? list[0];
-      if (root) await goTo([root.id]);
+      if (fromHash.length) await goTo(fromHash);
+      else if (root) await goTo([root.id]);
       setLoaded(true);
     });
-  }, [refreshViews, goTo]);
+  }, [refreshViews, refreshSide, goTo]);
 
-  // Live: the server streams a `view` event whenever a View file changes (MCP,
-  // git, an editor). Refresh the list, and reload the open View if it changed.
+  // Live: the server streams events whenever .spatial/ changes (MCP, git, an editor).
   const viewRef = useRef<View | null>(null);
   viewRef.current = view;
   useEffect(() => {
@@ -81,6 +117,9 @@ export function App() {
         }
       })();
     });
+    const side = () => void refreshSide().catch(() => undefined);
+    es.addEventListener("gap", side);
+    es.addEventListener("pins", side);
     // open_view (MCP): show the View it asked for, with breadcrumbs down to it.
     es.addEventListener("open_view", () => {
       void api
@@ -92,24 +131,55 @@ export function App() {
         .catch(() => undefined);
     });
     return () => es.close();
-  }, [refreshViews, goTo, show]);
+  }, [refreshViews, refreshSide, goTo, show]);
+
+  const openPanel = useCallback((p: PanelState, replace = false) => {
+    setPanel((stack) => {
+      const top = stack[stack.length - 1];
+      if (replace || (top && top.kind === p.kind && (p.kind === "gaps" || p.kind === "docs"))) return [p];
+      return [...stack, p];
+    });
+  }, []);
+  const togglePanel = (kind: "gaps" | "docs") =>
+    setPanel((stack) => (stack.length === 1 && stack[0]!.kind === kind ? [] : [{ kind }]));
+
+  const onBadge = useCallback((moduleId: string, _kind: BadgeKind) => openPanel({ kind: "module", moduleId }, true), [openPanel]);
+
+  const changes = useMemo(() => docs?.openspec?.changes ?? [], [docs]);
 
   useEffect(() => {
     if (!view) return setNodes([]);
-    setNodes(
-      view.modules.map((m) => ({
-        id: m.id,
-        type: "module",
-        position: { x: m.x, y: m.y },
-        data: { name: m.name, link: linkState(m, views) },
-      })),
-    );
-  }, [view, views]);
+    setNodes((prev) => {
+      const selected = new Set(prev.filter((n) => n.selected).map((n) => n.id));
+      return view.modules.map((m) => {
+        const info = moduleInfo(view, m, pins, gaps, changes);
+        return {
+          id: m.id,
+          type: "module",
+          position: { x: m.x, y: m.y },
+          selected: selected.has(m.id),
+          data: {
+            name: m.name,
+            link: linkState(m, views),
+            highlight: highlight.has(m.id),
+            badges: { spec: info.specs.length, doc: info.docs.length, gap: info.gaps.length, history: info.history.length },
+            onBadge,
+          },
+        };
+      });
+    });
+  }, [view, views, pins, gaps, changes, highlight, onBadge]);
 
   const edges: Edge[] = useMemo(
     () => (view?.connections ?? []).map((c) => ({ id: c.id, source: c.from, target: c.to, label: c.label })),
     [view],
   );
+
+  const selectedIds = nodes.filter((n) => n.selected).map((n) => n.id);
+  const select = (ids: string[]) => {
+    const want = new Set(ids);
+    setNodes((ns) => ns.map((n) => ({ ...n, selected: want.has(n.id) })));
+  };
 
   /** Save a change to the current View, keeping the old one for undo. */
   const commit = useCallback(
@@ -140,7 +210,7 @@ export function App() {
         e.preventDefault();
         void runUndo();
       }
-      if (e.key === "Escape") setMenu(null);
+      if (e.key === "Escape") (setMenu(null), setLasso(false));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -181,7 +251,75 @@ export function App() {
     void goTo([...trail, mod.linked_view_id]);
   };
 
+  const focusGap = async (g: Gap) => {
+    if (g.view_id !== view?.id) await goTo(await api.trail(g.view_id).catch(() => [g.view_id]), true);
+    setHighlight(new Set(g.module_ids));
+    setActiveGap(g.id);
+  };
+
+  const makeFeature = async (name: string) => {
+    if (!view) return;
+    setDialog(null);
+    const { view: next, feature } = addFeature(view, name, selectedIds);
+    await commit(next, `Feature “${feature.name}” made`);
+    select([]);
+  };
+
+  const makeGap = async (g: { title: string; intent: string; milestone: string }) => {
+    if (!view) return;
+    setDialog(null);
+    try {
+      const gap = await api.createGap({ ...g, milestone: g.milestone || undefined, view: view.id, modules: selectedIds });
+      await refreshSide();
+      select([]);
+      setHighlight(new Set(gap.module_ids));
+      setActiveGap(gap.id);
+      openPanel({ kind: "gaps" }, true);
+      show(`Gap “${gap.title}” made${gap.openspec_change ? `, with OpenSpec change ${gap.openspec_change}` : ""}`);
+    } catch (e) {
+      show((e as Error).message);
+    }
+  };
+
+  const draft = useCallback(
+    async (path: string, index: number) => {
+      try {
+        const v = await api.draftView(path, index);
+        await refreshViews();
+        await goTo([v.id]);
+        show(`Draft View “${v.name}”`);
+      } catch (e) {
+        show((e as Error).message);
+      }
+    },
+    [refreshViews, goTo, show],
+  );
+
+  const importFolder = async (path: string) => {
+    try {
+      const r = await api.importDocs(path);
+      await refreshSide();
+      show(`Imported ${r.docs.length} docs from ${r.source}/`);
+    } catch (e) {
+      show((e as Error).message);
+    }
+  };
+
   const nameOf = (id: string) => views.find((v) => v.id === id)?.name ?? id;
+  const milestones = [...new Set(gaps.map((g) => g.milestone).filter((m): m is string => !!m))].sort();
+  const top = panel[panel.length - 1];
+  const panelTitle =
+    top?.kind === "gaps"
+      ? "Gaps"
+      : top?.kind === "docs"
+        ? "Docs"
+        : top?.kind === "doc"
+          ? top.path.split("/").pop()
+          : top?.kind === "change"
+            ? top.id
+            : top?.kind === "module"
+              ? (moduleOf(top.moduleId)?.name ?? "Module")
+              : "";
 
   return (
     <div className="sv-app">
@@ -201,39 +339,127 @@ export function App() {
             </span>
           ))}
         </nav>
+        {view?.draft && <span className="sv-chip sv-chip-draft">draft</span>}
+        <div className="sv-tools">
+          <button
+            type="button"
+            className={`sv-tool${lasso ? " is-on" : ""}`}
+            aria-pressed={lasso}
+            onClick={() => setLasso((l) => !l)}
+            disabled={!view}
+          >
+            Lasso
+          </button>
+          <button
+            type="button"
+            className={`sv-tool${top?.kind === "gaps" ? " is-on" : ""}`}
+            aria-pressed={top?.kind === "gaps"}
+            onClick={() => togglePanel("gaps")}
+          >
+            Gaps
+          </button>
+          <button
+            type="button"
+            className={`sv-tool${top?.kind === "docs" ? " is-on" : ""}`}
+            aria-pressed={top?.kind === "docs"}
+            onClick={() => togglePanel("docs")}
+          >
+            Docs
+          </button>
+        </div>
       </header>
-      <main className="sv-canvas" onContextMenu={(e) => e.preventDefault()}>
-        {loaded && !view && <div className="sv-empty">No views in .spatial/ yet.</div>}
-        <ReactFlow
-          key={view?.id ?? "none"}
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          zoomOnDoubleClick={false}
-          onNodesChange={onNodesChange}
-          onNodeDragStop={(_e, _n, dragged) => {
-            if (!view) return;
-            const pos = new Map(dragged.map((n) => [n.id, n.position]));
-            void commit({
-              ...view,
-              modules: view.modules.map((m) => {
-                const p = pos.get(m.id);
-                return p ? { ...m, x: Math.round(p.x), y: Math.round(p.y) } : m;
-              }),
-            });
-          }}
-          onNodeContextMenu={(e, node) => {
-            e.preventDefault();
-            setMenu({ moduleId: node.id, x: e.clientX, y: e.clientY });
-          }}
-          onNodeDoubleClick={(_e, node) => drill(node.id)}
-          onPaneClick={() => setMenu(null)}
-          fitView
-        >
-          <Background />
-          <Controls />
-        </ReactFlow>
-      </main>
+      <div className="sv-body">
+        <main className="sv-canvas" ref={canvasRef} onContextMenu={(e) => e.preventDefault()}>
+          {loaded && !view && <div className="sv-empty">No views in .spatial/ yet.</div>}
+          <ReactFlow
+            key={view?.id ?? "none"}
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            zoomOnDoubleClick={false}
+            onNodesChange={onNodesChange}
+            onNodeDragStop={(_e, _n, dragged) => {
+              if (!view) return;
+              const pos = new Map(dragged.map((n) => [n.id, n.position]));
+              void commit({
+                ...view,
+                modules: view.modules.map((m) => {
+                  const p = pos.get(m.id);
+                  return p ? { ...m, x: Math.round(p.x), y: Math.round(p.y) } : m;
+                }),
+              });
+            }}
+            onNodeContextMenu={(e, node) => {
+              e.preventDefault();
+              setMenu({ moduleId: node.id, x: e.clientX, y: e.clientY });
+            }}
+            onNodeDoubleClick={(_e, node) => drill(node.id)}
+            onPaneClick={() => (setMenu(null), setHighlight(new Set()), setActiveGap(null))}
+            fitView
+          >
+            <Background />
+            <Controls />
+          </ReactFlow>
+          {lasso && (
+            <Lasso
+              container={canvasRef.current}
+              onSelect={(ids) => (select(ids), setLasso(false))}
+              onCancel={() => setLasso(false)}
+            />
+          )}
+          {selectedIds.length > 0 && !lasso && !dialog && (
+            <div className="sv-selbar" role="toolbar" aria-label="Selection" data-testid="sv-selbar">
+              <span>{selectedIds.length} selected</span>
+              <button type="button" className="sv-btn" onClick={() => setDialog("feature")}>
+                Make Feature
+              </button>
+              <button type="button" className="sv-btn sv-btn-primary" onClick={() => setDialog("gap")}>
+                Make Gap
+              </button>
+              <button type="button" className="sv-btn" aria-label="Clear selection" onClick={() => select([])}>
+                ×
+              </button>
+            </div>
+          )}
+        </main>
+        {top && (
+          <aside className="sv-panel" aria-label={panelTitle} data-testid="sv-panel">
+            <div className="sv-panel-head">
+              {panel.length > 1 && (
+                <button type="button" className="sv-icon-btn" aria-label="Back" onClick={() => setPanel((s) => s.slice(0, -1))}>
+                  ‹
+                </button>
+              )}
+              <h2>{panelTitle}</h2>
+              <button type="button" className="sv-icon-btn" aria-label="Close panel" onClick={() => setPanel([])}>
+                ×
+              </button>
+            </div>
+            <div className="sv-panel-body">
+              {top.kind === "gaps" && (
+                <GapsPanel
+                  gaps={gaps}
+                  view={view}
+                  nameOf={nameOf}
+                  activeGap={activeGap}
+                  onGap={(g) => void focusGap(g)}
+                  onFeature={(ids) => (setHighlight(new Set(ids)), setActiveGap(null))}
+                />
+              )}
+              {top.kind === "docs" && <DocsPanel index={docs} onOpen={(p) => openPanel(p)} onImport={importFolder} />}
+              {top.kind === "doc" && <DocView path={top.path} onDraft={(p, i) => void draft(p, i)} />}
+              {top.kind === "change" && <ChangeView id={top.id} />}
+              {top.kind === "module" && view && moduleOf(top.moduleId) && (
+                <ModulePanel
+                  info={moduleInfo(view, moduleOf(top.moduleId)!, pins, gaps, changes)}
+                  onOpen={(p) => openPanel(p)}
+                  onGap={(g) => void focusGap(g)}
+                />
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
 
       {menu && menuModule && menuLink && (
         <ul className="sv-menu" role="menu" style={{ left: menu.x, top: menu.y }} data-testid="sv-menu">
@@ -266,6 +492,18 @@ export function App() {
           onPick={(id) => void link(pickerModule.id, id)}
           onNew={() => void newSub(pickerModule.id)}
           onClose={() => setPickerFor(null)}
+        />
+      )}
+
+      {dialog === "feature" && (
+        <FeatureDialog count={selectedIds.length} onClose={() => setDialog(null)} onCreate={(n) => void makeFeature(n)} />
+      )}
+      {dialog === "gap" && (
+        <GapDialog
+          count={selectedIds.length}
+          milestones={milestones}
+          onClose={() => setDialog(null)}
+          onCreate={(g) => void makeGap(g)}
         />
       )}
 

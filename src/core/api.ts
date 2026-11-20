@@ -18,6 +18,7 @@ import type { SpatialEvent, ViewWatcher } from "./watch.js";
  *   GET  /api/views/:id          one View (JSON)
  *   PUT  /api/views/:id          save a View
  *   GET  /api/open               the View open_view asked for, with its breadcrumb trail
+ *   GET  /api/trail?view=        the breadcrumb trail from the top View down to a View
  *   GET  /api/gaps               every Gap (states follow their OpenSpec change)
  *   POST /api/gaps               create a Gap from modules (and its OpenSpec change)
  *   PATCH /api/gaps/:id          change a Gap
@@ -75,6 +76,15 @@ export function createApiHandler(spatial: Spatial, watcher?: ViewWatcher) {
         const root = rootView(views);
         const steps = root ? pathTo(views, root.id, want.view_id) : [];
         return send(200, { view_id: want.view_id, at: want.at, trail: [...steps.map((s) => s.view_id), want.view_id] }), true;
+      }
+
+      if (route === "GET /api/trail") {
+        const target = url.searchParams.get("view") ?? "";
+        if (!(await store.has(target))) throw new NotFoundError(`no View ${target}`);
+        const views = await store.listViews();
+        const root = rootView(views);
+        const steps = root ? pathTo(views, root.id, target) : [];
+        return send(200, [...steps.map((s) => s.view_id), target]), true;
       }
 
       // ---- Gaps
