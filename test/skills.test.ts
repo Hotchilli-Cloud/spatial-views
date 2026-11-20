@@ -1,0 +1,67 @@
+import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { generated, init, readSkills, SKILL_NAMES } from "../src/core/skills.js";
+import { TOOL_NAMES } from "../src/mcp/server.js";
+
+const skillsDir = join(__dirname, "..", "skills");
+
+describe("the three Skills", () => {
+  it("are Claude Code skills with a name and a description", async () => {
+    const skills = await readSkills(skillsDir);
+    expect(skills.map((s) => s.name)).toEqual([...SKILL_NAMES]);
+    for (const s of skills) expect(s.description.length).toBeGreaterThan(40);
+  });
+
+  it("only name MCP tools that exist", async () => {
+    const params = new Set(["from_module", "in_view", "draft_views", "confirm_view"]);
+    for (const s of await readSkills(skillsDir)) {
+      const named = [...s.body.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]!).filter((n) => /^[a-z]+_[a-z_]+$/.test(n) && !params.has(n));
+      for (const n of named) expect(TOOL_NAMES as readonly string[], `${s.name} names ${n}`).toContain(n);
+    }
+  });
+
+  it("the Cursor rules and the Windsurf file match skills/claude (run `npm run skills` after a change)", async () => {
+    for (const [rel, body] of Object.entries(generated(await readSkills(skillsDir))))
+      expect(await readFile(join(skillsDir, rel), "utf8"), `skills/${rel} is stale`).toBe(body);
+  });
+});
+
+describe("spatial-views init", () => {
+  let root: string;
+  beforeEach(async () => (root = await mkdtemp(join(tmpdir(), "sv-init-"))));
+  afterEach(() => rm(root, { recursive: true, force: true }));
+
+  const launch = ["npx", "-y", "spatial-views"];
+  const all = { cursor: true, claude: true, windsurf: true };
+
+  it("writes the skills, rules and MCP config, keeping other servers", async () => {
+    await mkdir(join(root, ".cursor"), { recursive: true });
+    await writeFile(join(root, ".cursor/mcp.json"), JSON.stringify({ mcpServers: { other: { command: "x" } } }));
+    const log = await init({ root, skillsDir, launch, targets: all });
+    expect(log.some((l) => l.includes("mcp_config.json"))).toBe(true);
+    const cursor = JSON.parse(await readFile(join(root, ".cursor/mcp.json"), "utf8"));
+    expect(cursor.mcpServers).toEqual({
+      other: { command: "x" },
+      "spatial-views": { command: "npx", args: ["-y", "spatial-views", "mcp", "--dir", "${workspaceFolder}"] },
+    });
+    const claude = JSON.parse(await readFile(join(root, ".mcp.json"), "utf8"));
+    expect(claude.mcpServers["spatial-views"]).toEqual({ command: "npx", args: ["-y", "spatial-views", "mcp"] });
+    for (const n of SKILL_NAMES) {
+      expect(await readFile(join(root, `.claude/skills/${n}/SKILL.md`), "utf8")).toContain(`name: ${n}`);
+      expect(await readFile(join(root, `.cursor/rules/${n}.mdc`), "utf8")).toContain("alwaysApply: false");
+    }
+    expect(await readFile(join(root, ".windsurf/rules/spatial-views.md"), "utf8")).toMatch(/^---\ntrigger: model_decision\n/);
+  });
+
+  it("keeps files that are there unless --force, and only does the targets asked for", async () => {
+    await mkdir(join(root, ".cursor/rules"), { recursive: true });
+    await writeFile(join(root, ".cursor/rules/build-gap.mdc"), "mine");
+    await init({ root, skillsDir, launch, targets: { cursor: true, claude: false, windsurf: false } });
+    expect(await readFile(join(root, ".cursor/rules/build-gap.mdc"), "utf8")).toBe("mine");
+    await expect(readFile(join(root, ".mcp.json"), "utf8")).rejects.toThrow();
+    await init({ root, skillsDir, launch, targets: { cursor: true, claude: false, windsurf: false }, force: true });
+    expect(await readFile(join(root, ".cursor/rules/build-gap.mdc"), "utf8")).not.toBe("mine");
+  });
+});

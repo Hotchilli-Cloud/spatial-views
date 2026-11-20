@@ -10,12 +10,15 @@ import { Spatial } from "../core/storage.js";
 import { ViewWatcher } from "../core/watch.js";
 import { VERSION } from "../core/version.js";
 import { jsonSchemas } from "../core/schema.js";
+import { init, writeGenerated } from "../core/skills.js";
 
 const HELP = `spatial-views ${VERSION}
 
 Usage:
   npx spatial-views            open the canvas on http://127.0.0.1:4317 for the current repo
   npx spatial-views mcp        run the MCP server on stdio (for Cursor, Claude Code, Windsurf)
+  npx spatial-views init       add the Skills and MCP config for Cursor, Claude Code and Windsurf
+                               to this repo (--cursor / --claude / --windsurf for one; --force)
   npx spatial-views schema     write the JSON Schemas for .spatial/ files to ./schema
 
 Options:
@@ -75,6 +78,23 @@ if (args.includes("--help") || args.includes("-h")) {
   console.log(HELP);
 } else if (args.includes("--version")) {
   console.log(VERSION);
+} else if (args[0] === "init") {
+  const pick = ["--cursor", "--claude", "--windsurf"].filter((f) => args.includes(f));
+  const all = pick.length === 0;
+  const self = fileURLToPath(import.meta.url);
+  // Run through npx: write npx into the config. Run from a clone: write this file's path.
+  const launch = /[\\/](_npx|node_modules)[\\/]/.test(self) ? ["npx", "-y", "spatial-views"] : ["node", self];
+  const log = await init({
+    root,
+    skillsDir: fileURLToPath(new URL("../../skills/", import.meta.url)),
+    launch,
+    targets: { cursor: all || pick.includes("--cursor"), claude: all || pick.includes("--claude"), windsurf: all || pick.includes("--windsurf") },
+    force: args.includes("--force"),
+  });
+  console.log(log.join("\n"));
+} else if (args[0] === "skills") {
+  // For this repo: rebuild skills/cursor and skills/windsurf from skills/claude.
+  for (const f of await writeGenerated(fileURLToPath(new URL("../../skills/", import.meta.url)))) console.log(`wrote skills/${f}`);
 } else if (args[0] === "schema") {
   const o = args.indexOf("--out");
   await writeSchemas(resolve(o >= 0 && args[o + 1] ? args[o + 1]! : "schema"));
