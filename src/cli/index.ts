@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { createServer as createHttpServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize, sep } from "node:path";
+import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "../mcp/server.js";
+import { createApiHandler } from "../core/api.js";
+import { ViewStore } from "../core/storage.js";
 import { VERSION } from "../core/version.js";
 
 const HELP = `spatial-views ${VERSION}
@@ -15,6 +17,7 @@ Usage:
 
 Options:
   --port <n>                   canvas port (default 4317)
+  --dir <path>                 the repo to open (default: the current directory)
   --help, --version`;
 
 const TYPES: Record<string, string> = {
@@ -25,13 +28,15 @@ const TYPES: Record<string, string> = {
   ".json": "application/json",
 };
 
-async function runMcp(): Promise<void> {
-  await createServer().connect(new StdioServerTransport());
+async function runMcp(root: string): Promise<void> {
+  await createServer({ root }).connect(new StdioServerTransport());
 }
 
-function runApp(port: number): void {
+function runApp(port: number, root: string): void {
   const appDir = fileURLToPath(new URL("../app/", import.meta.url));
+  const api = createApiHandler(new ViewStore(root));
   const server = createHttpServer(async (req, res) => {
+    if (await api(req, res)) return;
     const urlPath = decodeURIComponent((req.url ?? "/").split("?")[0] ?? "/");
     const file = normalize(join(appDir, urlPath === "/" ? "index.html" : urlPath));
     if (!file.startsWith(appDir.endsWith(sep) ? appDir : appDir + sep)) {
@@ -47,19 +52,21 @@ function runApp(port: number): void {
     }
   });
   server.listen(port, "127.0.0.1", () => {
-    console.log(`Spatial Views on http://127.0.0.1:${port} (repo: ${process.cwd()})`);
+    console.log(`Spatial Views on http://127.0.0.1:${port} (repo: ${root})`);
   });
 }
 
 const args = process.argv.slice(2);
+const dirAt = args.indexOf("--dir");
+const root = resolve(dirAt >= 0 && args[dirAt + 1] ? args[dirAt + 1]! : process.cwd());
 if (args.includes("--help") || args.includes("-h")) {
   console.log(HELP);
 } else if (args.includes("--version")) {
   console.log(VERSION);
 } else if (args[0] === "mcp") {
-  await runMcp();
+  await runMcp(root);
 } else {
   const i = args.indexOf("--port");
   const port = i >= 0 ? Number(args[i + 1]) : 4317;
-  runApp(Number.isInteger(port) && port > 0 ? port : 4317);
+  runApp(Number.isInteger(port) && port > 0 ? port : 4317, root);
 }
