@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z, ZodError } from "zod";
 import { buildContext, contextToJson, contextToXml } from "../core/context.js";
@@ -34,6 +37,34 @@ import { Session } from "../core/home.js";
 import { VERSION } from "../core/version.js";
 import { viewToXml } from "../core/xml.js";
 import { PROJECT_TOOL_NAMES, registerProjectTools } from "./project-tools.js";
+import { parseSkill, SKILL_NAMES } from "../core/skills.js";
+
+/**
+ * The Skills, served as MCP prompts, so a global install needs no per-repo
+ * rule files: Cursor, Claude Code and Windsurf list them from the server.
+ */
+function registerSkillPrompts(server: McpServer): void {
+  const dir = fileURLToPath(new URL("../../skills/claude/", import.meta.url));
+  for (const name of SKILL_NAMES) {
+    let skill;
+    try {
+      skill = parseSkill(readFileSync(join(dir, name, "SKILL.md"), "utf8"));
+    } catch {
+      continue; // not bundled (a partial install): the tools still work
+    }
+    const body = skill.body;
+    server.registerPrompt(
+      name,
+      {
+        description: skill.description,
+        argsSchema: { args: z.string().optional().describe("e.g. the project name and paths: shop c:\\git\\api c:\\git\\web") },
+      },
+      ({ args }) => ({
+        messages: [{ role: "user", content: { type: "text", text: `${body}\n\n---\nRun: ${name}${args ? ` ${args}` : ""}` } }],
+      }),
+    );
+  }
+}
 
 export interface ServerOptions {
   /** A single-repo project: the repo whose `.spatial/` this server reads and writes (default: cwd). */
@@ -606,6 +637,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   // ---- Projects (M1) ----------------------------------------------------------
 
   registerProjectTools(server, session, guard, json, text);
+  registerSkillPrompts(server);
 
   return server;
 }

@@ -1,0 +1,98 @@
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { configPath, mcpEntry, setup, wslPath } from "../src/core/setup.js";
+import { SKILL_NAMES } from "../src/core/skills.js";
+import { createServer } from "../src/mcp/server.js";
+
+const skillsDir = join(__dirname, "..", "skills");
+const launch = ["npx", "-y", "spatial-views"];
+const read = async (f: string) => JSON.parse(await readFile(f, "utf8"));
+let home: string;
+let win: string;
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "sv-setup-home-"));
+  win = await mkdtemp(join(tmpdir(), "sv-setup-win-"));
+});
+afterEach(async () => {
+  await rm(home, { recursive: true, force: true });
+  await rm(win, { recursive: true, force: true });
+});
+
+describe("npx spatial-views setup", () => {
+  it("adds one global entry per IDE (mcp --global), keeping what else is there, and the Claude Code Skills", async () => {
+    await writeFile(join(home, ".claude.json"), JSON.stringify({ numStartups: 3, mcpServers: { other: { command: "x" } } }));
+    await setup({ launch, ides: ["cursor", "claude", "windsurf"], home, skillsDir });
+    const plain = { command: "npx", args: ["-y", "spatial-views", "mcp", "--global"] };
+    expect((await read(join(home, ".cursor/mcp.json"))).mcpServers["spatial-views"]).toEqual(plain);
+    expect((await read(join(home, ".codeium/windsurf/mcp_config.json"))).mcpServers["spatial-views"]).toEqual(plain);
+    const claude = await read(join(home, ".claude.json"));
+    expect(claude).toEqual({ numStartups: 3, mcpServers: { other: { command: "x" }, "spatial-views": plain } });
+    expect((await readdir(join(home, ".claude/skills"))).sort()).toEqual([...SKILL_NAMES].sort());
+    // Nothing per-repo: only the IDE config files and the Skills.
+    expect((await readdir(home)).sort()).toEqual([".claude", ".claude.json", ".codeium", ".cursor"]);
+  });
+
+  it("in WSL, Cursor and Windsurf go in the Windows profile through wsl bash -lc; Claude Code stays plain", async () => {
+    const log = await setup({ launch, ides: ["cursor", "claude", "windsurf"], home, windowsHome: win, wsl: true });
+    const viaWsl = { command: "wsl", args: ["bash", "-lc", "npx -y spatial-views mcp --global"] };
+    expect((await read(configPath("cursor", win))).mcpServers["spatial-views"]).toEqual(viaWsl);
+    expect((await read(configPath("windsurf", win))).mcpServers["spatial-views"]).toEqual(viaWsl);
+    expect((await read(configPath("claude", home))).mcpServers["spatial-views"].command).toBe("npx");
+    expect(log[0]).toMatch(/^WSL found/);
+  });
+
+  it("in WSL with no Windows profile found, says what to add by hand and writes nothing for that IDE", async () => {
+    const log = await setup({ launch, ides: ["cursor"], home, windowsHome: null, wsl: true });
+    expect(log.join("\n")).toMatch(/skipped  cursor: the Windows profile was not found .*SPATIAL_VIEWS_WIN_HOME/);
+    expect(await readdir(home)).toEqual([]);
+  });
+
+  it("runs twice cleanly, keeps someone else's entry unless --force, and --dry-run writes nothing", async () => {
+    await setup({ launch, ides: ["cursor"], home });
+    expect((await setup({ launch, ides: ["cursor"], home }))[0]).toMatch(/^ok .*already set up/);
+    const f = join(home, ".cursor/mcp.json");
+    await writeFile(f, JSON.stringify({ mcpServers: { "spatial-views": { command: "node", args: ["old", "mcp", "--dir", "/r"] } } }));
+    expect((await setup({ launch, ides: ["cursor"], home }))[0]).toMatch(/^kept/);
+    expect((await read(f)).mcpServers["spatial-views"].command).toBe("node");
+    const before = await readFile(f, "utf8");
+    expect((await setup({ launch, ides: ["cursor"], home, force: true, dryRun: true }))[0]).toMatch(/^would replace/);
+    expect(await readFile(f, "utf8")).toBe(before);
+    await setup({ launch, ides: ["cursor"], home, force: true });
+    expect((await read(f)).mcpServers["spatial-views"].args).toContain("--global");
+  });
+
+  it("leaves a config that is not valid JSON alone", async () => {
+    await mkdir(join(home, ".cursor"));
+    await writeFile(join(home, ".cursor/mcp.json"), "{ nope");
+    expect((await setup({ launch, ides: ["cursor"], home }))[0]).toMatch(/^skipped .*not valid JSON/);
+    expect(await readFile(join(home, ".cursor/mcp.json"), "utf8")).toBe("{ nope");
+  });
+
+  it("maps Windows paths for WSL, and quotes a launch path with spaces", () => {
+    expect(wslPath("C:\\Users\\Tony")).toBe("/mnt/c/Users/Tony");
+    expect(wslPath("/home/x")).toBeNull();
+    expect(mcpEntry(["node", "/home/me/my clone/dist/cli/index.js"], true).args[2]).toBe("node '/home/me/my clone/dist/cli/index.js' mcp --global");
+  });
+});
+
+describe("the Skills as MCP prompts", () => {
+  it("lists every Skill, and a prompt carries the Skill and the request", async () => {
+    const [c, s] = InMemoryTransport.createLinkedPair();
+    const h = await mkdtemp(join(tmpdir(), "sv-home-"));
+    await createServer({ global: true, home: h }).connect(s);
+    const client = new Client({ name: "t", version: "0" });
+    await client.connect(c);
+    expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual([...SKILL_NAMES]);
+    const p = await client.getPrompt({ name: "pre-audit", arguments: { args: "shop /src/api" } });
+    const text = (p.messages[0]!.content as { text: string }).text;
+    expect(text).toContain("`list_projects`");
+    expect(text.endsWith("Run: pre-audit shop /src/api")).toBe(true);
+    await client.close();
+    await rm(h, { recursive: true, force: true });
+  });
+});
