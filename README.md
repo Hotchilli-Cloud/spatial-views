@@ -16,6 +16,20 @@ npx spatial-views        # the canvas on http://127.0.0.1:4317
 
 The exact MCP config for each editor is in [docs/install.md](docs/install.md). To try it on a small system that uses OpenSpec, see [examples/shop](examples/shop).
 
+## Three commands
+
+Point Cursor, Claude Code or Windsurf at the Spatial Views MCP. Then:
+
+```bash
+npx spatial-views new shop && cd shop && npx spatial-views init
+```
+
+1. **`pre-audit shop <paths>`**, for example `pre-audit shop c:\git\api c:\git\web c:\git\worker c:\git\docs c:\git\diagrams`. It registers each path as a source (repo, docs or diagrams), reads them, and draws a High Level View, one Repo View per repo, sequence Views for the main flows and a swim-lane work split. It pins the docs, writes `onboarding.md`, and raises a draft Gap wherever the docs and code disagree.
+2. **`update-state shop`**. It re-reads only what changed since the last audit, updates the Views and file pointers, closes Gaps whose code has landed, flags new drift, and writes a short changes report.
+3. **`post-audit shop`**. Did we build what the specs say? It lists every requirement in the pinned specs and docs, finds evidence for each (a file, test or View) or marks it missing, and writes `audit-report.md` with a coverage figure. Each miss becomes a Gap.
+
+Sources are only ever read. Views, Gaps, pins and reports live in the project's `.spatial/`. A doc in a source is pinned as `<source_id>:<path>`, for example `docs:prd.md`. `init` installs the Skills for all three editors.
+
 ## How it works
 
 1. **Draw**: the AI draws the system as Views (High Level, then Repo, Sub-view and Feature), and pins your existing specs and docs to it. Double-click a module to drill down; the breadcrumbs take you back up.
@@ -46,7 +60,7 @@ JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `forma
 - **Pins and context:** `pin`, `list_pins`, `get_context`, `import_docs`.
 - **Projects:** `create_project`, `get_project`, `add_source`, `list_sources`, `scan_source` (read-only, size-capped), `record_audit`, `save_report`.
 
-The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), [`gap-from-view`](skills/claude/gap-from-view/SKILL.md) and [`build-gap`](skills/claude/build-gap/SKILL.md) ship as Claude Code skills, Cursor rules and a Windsurf rules file. They are designed to work alongside OpenSpec's own commands.
+The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), [`gap-from-view`](skills/claude/gap-from-view/SKILL.md) and [`build-gap`](skills/claude/build-gap/SKILL.md), plus the audit Skills [`pre-audit`](skills/claude/pre-audit/SKILL.md), [`update-state`](skills/claude/update-state/SKILL.md) and [`post-audit`](skills/claude/post-audit/SKILL.md), ship as Claude Code skills, Cursor rules and a Windsurf rules file. They are designed to work alongside OpenSpec's own commands.
 
 ## Develop
 

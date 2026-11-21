@@ -19,6 +19,7 @@ import { createGap, listGaps, resolveGap, updateGap } from "../core/gaps.js";
 import { linkModule, slugId, unlinkModule } from "../core/links.js";
 import { resolveChangePath } from "../core/openspec.js";
 import { absPath, repoPath } from "../core/paths.js";
+import { resolveDocPath } from "../core/project.js";
 import { resolveModule, resolveView } from "../core/resolve.js";
 import {
   GapStateSchema,
@@ -333,12 +334,14 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   server.registerTool(
     "add_file_pointer",
     {
-      description: "Record a source file (repo-relative) on a module, so get_context can point at it.",
+      description:
+        "Record a source file on a module, so get_context can point at it: repo-relative, or in a project " +
+        "<source_id>:<path> for a file in one of its sources.",
       inputSchema: { module: Ref.module, in_view: Ref.in_view, path: z.string().min(1) },
     },
     async ({ module, in_view, path }) =>
       guard(async () => {
-        const rel = repoPath(spatial.root, path);
+        const rel = (await resolveDocPath(spatial.root, path)).rel;
         const hit = resolveModule(await views.listViews(), module, in_view);
         await views.save(addFilePointer(hit.view, hit.module.id, rel));
         return text(`${rel} is on ${hit.module.name} (${hit.view.id})`);
@@ -432,6 +435,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         modules: z.array(z.string()).min(1).describe("module ids or names on that View"),
         milestone: z.string().optional(),
         openspec: z.boolean().optional().describe("force the OpenSpec change on or off"),
+        draft: z.boolean().optional().describe("a draft Gap, raised by an audit for a person to confirm (no OpenSpec change)"),
       },
     },
     async (input) => guard(async () => json(await createGap(spatial, input))),
@@ -459,6 +463,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         state: GapStateSchema.optional(),
         milestone: z.string().optional().describe("empty clears it"),
         modules: z.array(z.string()).optional(),
+        draft: z.boolean().optional().describe("false confirms a draft Gap"),
       },
     },
     async ({ gap, ...patch }) => guard(async () => json(await updateGap(spatial, gap, patch))),
@@ -490,7 +495,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         "Pin a spec, change folder or doc (repo path) to a View, a module, a Feature or a Gap. Pins go in " +
         ".spatial/pins.json; the doc is never rewritten. unpin: true removes the pin.",
       inputSchema: {
-        path: z.string().min(1).describe("e.g. openspec/specs/auth/spec.md, openspec/changes/add-x, docs/prd.md"),
+        path: z
+          .string()
+          .min(1)
+          .describe("e.g. openspec/specs/auth/spec.md, docs/prd.md; in a project, a file in a source is <source_id>:<path> (docs:prd.md)"),
         view: Ref.view.optional().describe("the View (alone: pin to the View; with module/feature: where they are)"),
         module: z.string().optional(),
         feature: z.string().optional().describe("Feature id or name"),
@@ -500,9 +508,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ path, view, module, feature, gap, unpin }) =>
       guard(async () => {
-        const rel = repoPath(spatial.root, path);
-        if (!unpin && !(await stat(absPath(spatial.root, await resolveChangePath(spatial.root, rel))).catch(() => null)))
-          throw new UserError(`${rel} does not exist`);
+        const doc = await resolveDocPath(spatial.root, path);
+        const rel = doc.rel;
+        const real = doc.source ? doc.abs : absPath(spatial.root, await resolveChangePath(spatial.root, rel));
+        if (!unpin && !(await stat(real).catch(() => null))) throw new UserError(`${rel} does not exist`);
         const all = await views.listViews();
         let pin: Pin;
         let label: string;
@@ -567,7 +576,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
           pins = pins.filter((p) => p.kind === "gap" && p.gap_id === g.id);
         }
         if (path) {
-          const rel = repoPath(spatial.root, path);
+          const rel = (await resolveDocPath(spatial.root, path)).rel;
           pins = pins.filter((p) => p.path === rel || p.path.startsWith(`${rel}/`));
         }
         return json(pins);

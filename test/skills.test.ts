@@ -7,7 +7,7 @@ import { TOOL_NAMES } from "../src/mcp/server.js";
 
 const skillsDir = join(__dirname, "..", "skills");
 
-describe("the three Skills", () => {
+describe("the Skills", () => {
   it("are Claude Code skills with a name and a description", async () => {
     const skills = await readSkills(skillsDir);
     expect(skills.map((s) => s.name)).toEqual([...SKILL_NAMES]);
@@ -15,11 +15,24 @@ describe("the three Skills", () => {
   });
 
   it("only name MCP tools that exist", async () => {
-    const params = new Set(["from_module", "in_view", "draft_views", "confirm_view"]);
+    const params = new Set(["from_module", "in_view", "draft_views", "confirm_view", "last_audit_sha"]);
     for (const s of await readSkills(skillsDir)) {
       const named = [...s.body.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]!).filter((n) => /^[a-z]+_[a-z_]+$/.test(n) && !params.has(n));
       for (const n of named) expect(TOOL_NAMES as readonly string[], `${s.name} names ${n}`).toContain(n);
     }
+  });
+
+  it("the audit Skills follow PRD §9.2", async () => {
+    const by = Object.fromEntries((await readSkills(skillsDir)).map((s) => [s.name, s.body]));
+    const pre = by["pre-audit"]!;
+    for (const t of ["`add_source`", "`scan_source`", "High Level", "Repo View", "sequence", "`pin`", "`set_lanes`", "`assign_lane`", "onboarding", "`create_gap`", "draft: true", "`record_audit`", "c:\\git\\api"])
+      expect(pre, `pre-audit: ${t}`).toContain(t);
+    const upd = by["update-state"]!;
+    for (const t of ["last_audit_sha", "mtime", "`scan_source`", "file pointers", "state: \"done\"", "draft: true", "changes-", "`record_audit`"])
+      expect(upd, `update-state: ${t}`).toContain(t);
+    const post = by["post-audit"]!;
+    for (const t of ["requirement", "evidence", "**missing**", "audit-report", "coverage", "High Level", "`create_gap`", "`record_audit`"])
+      expect(post.toLowerCase(), `post-audit: ${t}`).toContain(t.toLowerCase());
   });
 
   it("the Cursor rules and the Windsurf file match skills/claude (run `npm run skills` after a change)", async () => {

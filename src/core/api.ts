@@ -7,6 +7,7 @@ import { UserError } from "./errors.js";
 import { createGap, listGaps, updateGap } from "./gaps.js";
 import { findChange, hasOpenSpec, listChanges, listSpecs, readChange, resolveChangePath, taskProgress } from "./openspec.js";
 import { absPath, repoPath } from "./paths.js";
+import { resolveDocPath } from "./project.js";
 import { GapStateSchema, PinSchema, ViewSchema } from "./schema.js";
 import type { Spatial } from "./storage.js";
 import { NotFoundError } from "./storage.js";
@@ -119,9 +120,11 @@ export function createApiHandler(spatial: Spatial, watcher?: ViewWatcher) {
       if (route === "GET /api/pins") return send(200, await spatial.pins.read()), true;
       if (route === "POST /api/pins" || route === "POST /api/pins/remove") {
         const pin = PinSchema.parse(await readJson(req));
-        pin.path = repoPath(spatial.root, pin.path);
+        const doc = await resolveDocPath(spatial.root, pin.path);
+        pin.path = doc.rel;
         if (route.endsWith("/remove")) return send(200, { removed: await spatial.pins.remove(pin) }), true;
-        if (!(await stat(absPath(spatial.root, await resolveChangePath(spatial.root, pin.path))).catch(() => null)))
+        const real = doc.source ? doc.abs : absPath(spatial.root, await resolveChangePath(spatial.root, pin.path));
+        if (!(await stat(real).catch(() => null)))
           throw new UserError(`${pin.path} does not exist`);
         return send(200, { added: await spatial.pins.add(pin) }), true;
       }
@@ -143,10 +146,11 @@ export function createApiHandler(spatial: Spatial, watcher?: ViewWatcher) {
         return send(200, { sources, docs, openspec }), true;
       }
       if (route === "GET /api/doc") {
-        const rel = await resolveChangePath(spatial.root, repoPath(spatial.root, url.searchParams.get("path") ?? ""));
+        const doc = await resolveDocPath(spatial.root, url.searchParams.get("path") ?? "");
+        const rel = doc.source ? doc.rel : await resolveChangePath(spatial.root, doc.rel);
         if (!rel.toLowerCase().endsWith(".md") || rel.startsWith(".spatial-local/"))
           throw new UserError("only .md docs are served");
-        const text = await readFile(absPath(spatial.root, rel), "utf8").catch(() => {
+        const text = await readFile(doc.source ? doc.abs : absPath(spatial.root, rel), "utf8").catch(() => {
           throw new NotFoundError(`no doc ${rel}`);
         });
         const mermaid = mermaidBlocks(text).map(({ index, title, flowchart }) => ({ index, title, flowchart }));

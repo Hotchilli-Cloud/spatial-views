@@ -22,8 +22,10 @@ export interface CreateGapInput {
   view: string;
   modules: string[];
   milestone?: string;
-  /** Make an OpenSpec change too. Default: when the repo has openspec/. */
+  /** Make an OpenSpec change too. Default: when the repo has openspec/ (never for a draft). */
   openspec?: boolean;
+  /** A draft Gap (raised by an audit, e.g. drift): a person confirms it before it is worked on. */
+  draft?: boolean;
 }
 
 /**
@@ -37,7 +39,7 @@ export async function createGap(spatial: Spatial, input: CreateGapInput): Promis
   const view = resolveView(views, input.view);
   if (input.modules.length === 0) throw new UserError("select at least one module for the Gap");
   const modules = [...new Map(input.modules.map((r) => findModule(view, r)).map((m) => [m.id, m])).values()];
-  const withSpec = input.openspec ?? (await hasOpenSpec(spatial.root));
+  const withSpec = input.openspec ?? (input.draft ? false : await hasOpenSpec(spatial.root));
   const taken = [
     ...(await spatial.gaps.all()).map((g) => g.id),
     ...(withSpec ? (await listChanges(spatial.root)).map((c) => c.id) : []),
@@ -51,6 +53,7 @@ export async function createGap(spatial: Spatial, input: CreateGapInput): Promis
     module_ids: modules.map((m) => m.id),
     state: "open",
     ...(input.milestone ? { milestone: input.milestone } : {}),
+    ...(input.draft ? { draft: true } : {}),
   };
   if (withSpec) {
     const path = await createChange(spatial.root, {
@@ -96,6 +99,8 @@ export interface GapPatch {
   state?: GapState;
   milestone?: string;
   modules?: string[];
+  /** false confirms a draft Gap. */
+  draft?: boolean;
 }
 
 export async function updateGap(spatial: Spatial, ref: string, patch: GapPatch): Promise<Gap> {
@@ -116,6 +121,8 @@ export async function updateGap(spatial: Spatial, ref: string, patch: GapPatch):
     next.module_ids = [...new Set(patch.modules.map((r) => findModule(view, r).id))];
   }
   if (patch.state !== undefined) next.state = patch.state;
+  if (patch.draft === false) delete next.draft;
+  else if (patch.draft === true) next.draft = true;
   // A Gap with a change can't be marked done before the change is archived.
   if (patch.state === "done" && gap.openspec_change) {
     const c = await findChange(spatial.root, gap.openspec_change);

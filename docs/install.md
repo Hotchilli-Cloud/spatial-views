@@ -32,7 +32,7 @@ Canvas options: `--port <n>` (default 4317), and `--dir <path>` (default: the cu
 }
 ```
 
-Skills, as Cursor rules: `.cursor/rules/draw-system.mdc`, `gap-from-view.mdc` and `build-gap.mdc` (copies of `skills/cursor/`).
+Skills, as Cursor rules: `.cursor/rules/draw-system.mdc`, `gap-from-view.mdc`, `build-gap.mdc`, `pre-audit.mdc`, `update-state.mdc` and `post-audit.mdc` (copies of `skills/cursor/`).
 
 ## Claude Code
 
@@ -51,7 +51,7 @@ Skills, as Cursor rules: `.cursor/rules/draw-system.mdc`, `gap-from-view.mdc` an
 
 Or from the command line: `claude mcp add spatial-views --scope project -- npx -y spatial-views mcp`.
 
-Skills: `.claude/skills/draw-system/SKILL.md`, `gap-from-view/SKILL.md` and `build-gap/SKILL.md` (copies of `skills/claude/`).
+Skills: `.claude/skills/draw-system/SKILL.md`, `gap-from-view/SKILL.md`, `build-gap/SKILL.md`, `pre-audit/SKILL.md`, `update-state/SKILL.md` and `post-audit/SKILL.md` (copies of `skills/claude/`).
 
 ## Windsurf
 
