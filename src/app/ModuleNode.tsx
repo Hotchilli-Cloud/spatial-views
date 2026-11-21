@@ -1,6 +1,8 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import type { DiffStatus } from "../core/diff.js";
+import { FileText, History, Link, ScrollText, Target, Unlink, type LucideIcon } from "lucide-react";
 import type { LinkState } from "../core/links.js";
+import { Icon } from "./Icon.js";
 
 export type BadgeKind = "spec" | "doc" | "gap" | "history";
 export type Badges = Record<BadgeKind, number>;
@@ -16,21 +18,12 @@ export type ModuleNodeData = {
 };
 export type ModuleNodeType = Node<ModuleNodeData, "module">;
 
-const BADGE: Record<BadgeKind, { label: string; one: string; many: string }> = {
-  spec: { label: "S", one: "spec", many: "specs" },
-  doc: { label: "D", one: "doc", many: "docs" },
-  gap: { label: "G", one: "open Gap", many: "open Gaps" },
-  history: { label: "H", one: "archived change", many: "archived changes" },
+const BADGE: Record<BadgeKind, { icon: LucideIcon; one: string; many: string }> = {
+  spec: { icon: ScrollText, one: "spec", many: "specs" },
+  doc: { icon: FileText, one: "doc", many: "docs" },
+  gap: { icon: Target, one: "open Gap", many: "open Gaps" },
+  history: { icon: History, one: "archived change", many: "archived changes" },
 };
-
-function LinkIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
-      <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
-      <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" />
-    </svg>
-  );
-}
 
 export function ModuleNode({ id, data, selected }: NodeProps<ModuleNodeType>) {
   const { link, badges } = data;
@@ -49,7 +42,7 @@ export function ModuleNode({ id, data, selected }: NodeProps<ModuleNodeType>) {
       <span className="sv-module-name">{data.name}</span>
       {link.kind === "linked" && (
         <span className="sv-link" data-testid="sv-link-icon" title={link.view.name} aria-label={`Linked to ${link.view.name}`}>
-          <LinkIcon />
+          <Icon icon={Link} />
         </span>
       )}
       {link.kind === "missing" && (
@@ -59,7 +52,7 @@ export function ModuleNode({ id, data, selected }: NodeProps<ModuleNodeType>) {
           title={`Linked view not found (${link.view_id})`}
           aria-label="Linked view not found"
         >
-          <LinkIcon />
+          <Icon icon={Unlink} />
         </span>
       )}
       {shown.length > 0 && (
@@ -78,7 +71,8 @@ export function ModuleNode({ id, data, selected }: NodeProps<ModuleNodeType>) {
                 onClick={(e) => (e.stopPropagation(), data.onBadge?.(id, k))}
                 onDoubleClick={(e) => e.stopPropagation()}
               >
-                {BADGE[k].label} {n}
+                <Icon icon={BADGE[k].icon} />
+                {n}
               </button>
             );
           })}
