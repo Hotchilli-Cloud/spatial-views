@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, win32 } from "node:path";
 import { ProjectSchema, type Audit, type AuditKind, type Project, type Source, type SourceKind } from "./schema.js";
 import { UserError } from "./errors.js";
+import { absPath, repoPath } from "./paths.js";
 import { NotFoundError } from "./storage.js";
 
 /**
@@ -221,4 +222,29 @@ export class ProjectStore {
     await writeFile(file, markdown.endsWith("\n") ? markdown : markdown + "\n", "utf8");
     return this.reportRel(name);
   }
+}
+
+/** `<source_id>:<path>`: a file in a source (a drive letter like `c:\` is not one). */
+const SOURCE_REF = /^([A-Za-z0-9_-]{2,}):(?![\\/]{2})(.+)$/;
+
+/**
+ * Where a pinned or served doc is. A plain path is inside the project (repo-relative).
+ * `<source_id>:<path>` is a file in one of the project's sources (read-only):
+ * `docs:prd.md`, `api:src/server.ts`. Returns the stored form and the absolute path.
+ */
+export async function resolveDocPath(root: string, path: string): Promise<{ rel: string; abs: string; source?: string }> {
+  const m = SOURCE_REF.exec(path.trim());
+  if (m) {
+    const store = new ProjectStore(root);
+    const src = (await store.exists()) ? (await store.get()).sources.find((s) => s.id === m[1]) : undefined;
+    if (src) {
+      const base = resolve(store.sourcePath(src));
+      const abs = resolve(base, m[2]!.replace(/\\/g, "/").replace(/^\/+/, ""));
+      const rel = relative(base, abs);
+      if (rel.startsWith("..") || isAbsolute(rel)) throw new UserError(`${path} is outside source ${src.id}`);
+      return { rel: `${src.id}:${rel.split(/[\\/]/).join("/") || "."}`, abs, source: src.id };
+    }
+  }
+  const rel = repoPath(root, path);
+  return { rel, abs: absPath(root, rel) };
 }

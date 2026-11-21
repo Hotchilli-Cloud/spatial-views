@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { resolveGap, syncGap } from "./gaps.js";
 import { resolveChangePath } from "./openspec.js";
 import { absPath } from "./paths.js";
+import { resolveDocPath } from "./project.js";
 import { type Gap, type Module, type Pin, type View, type ViewSummary } from "./schema.js";
 import type { Spatial } from "./storage.js";
 import { attr, cdata, esc, viewToXml } from "./xml.js";
@@ -102,6 +103,13 @@ export function pinsForGap(pins: readonly Pin[], gap: Gap, view: View | null): M
 
 /** Read a pinned path: a file, or the .md files of a folder (an OpenSpec change, say). */
 async function readPinned(root: string, path: string): Promise<ContextDoc["files"]> {
+  // A file in one of the project's sources (`docs:prd.md`): read it where it is.
+  const doc = await resolveDocPath(root, path).catch(() => null);
+  if (doc?.source) {
+    const text = (await stat(doc.abs).catch(() => null))?.isFile() ? await readFile(doc.abs, "utf8").catch(() => "") : "";
+    if (!text) return [];
+    return [text.length > MAX_FILE ? { path: doc.rel, text: text.slice(0, MAX_FILE), truncated: true as const } : { path: doc.rel, text }];
+  }
   const real = await resolveChangePath(root, path);
   let abs: string;
   try {

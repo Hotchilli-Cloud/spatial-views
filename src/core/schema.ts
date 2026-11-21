@@ -89,6 +89,8 @@ export const GapSchema = z.object({
   /** The OpenSpec change (openspec/changes/<id>/) this Gap follows. */
   openspec_change: z.string().optional(),
   milestone: z.string().optional(),
+  /** Raised by an audit (drift, a missing requirement) and not yet confirmed by a person. */
+  draft: z.boolean().optional(),
 });
 
 /** A pin maps a repo path (a spec, a change folder, any .md) to a part of the picture. */

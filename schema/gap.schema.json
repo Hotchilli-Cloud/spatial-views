@@ -43,6 +43,9 @@
     },
     "milestone": {
       "type": "string"
+    },
+    "draft": {
+      "type": "boolean"
     }
   },
   "required": [
