@@ -43,7 +43,7 @@ JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `forma
 - **Draw:** `create_view`, `add_module`, `connect`, `move_module`, `update_module`, `remove`, `link_module`, `unlink_module`, `add_file_pointer`.
 - **Gaps:** `create_gap`, `list_gaps`, `update_gap`.
 - **Pins and context:** `pin`, `list_pins`, `get_context`, `import_docs`.
-- **Projects:** `create_project`, `get_project`, `add_source`, `list_sources`, `record_audit`, `save_report`.
+- **Projects:** `create_project`, `get_project`, `add_source`, `list_sources`, `scan_source` (read-only, size-capped), `record_audit`, `save_report`.
 
 The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), [`gap-from-view`](skills/claude/gap-from-view/SKILL.md) and [`build-gap`](skills/claude/build-gap/SKILL.md) ship as Claude Code skills, Cursor rules and a Windsurf rules file. They are designed to work alongside OpenSpec's own commands.
 

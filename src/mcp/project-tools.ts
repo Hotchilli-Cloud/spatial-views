@@ -3,6 +3,7 @@ import { z } from "zod";
 import { UserError } from "../core/errors.js";
 import { AuditKindSchema, ProjectStore, SourceKindSchema } from "../core/project.js";
 import { resolveView } from "../core/resolve.js";
+import { compactScan, scanSource } from "../core/scan.js";
 import type { Spatial } from "../core/storage.js";
 
 type Guard = <T>(fn: () => Promise<T>) => Promise<T | { content: { type: "text"; text: string }[]; isError: boolean }>;
@@ -15,6 +16,7 @@ export const PROJECT_TOOL_NAMES = [
   "list_sources",
   "record_audit",
   "save_report",
+  "scan_source",
 ] as const;
 
 /** The Project tools (PRD §9.1, §9.3). Sources are only ever read; reports go in .spatial/reports/. */
@@ -106,6 +108,32 @@ export function registerProjectTools(server: McpServer, spatial: Spatial, guard:
         if (!target) return text(`wrote ${path}; not pinned (no high-level View yet; pass view, or pin it later)`);
         await spatial.pins.add({ path, kind: "view", view_id: target.id });
         return text(`wrote ${path}, pinned to View ${target.name} (${target.id})`);
+      }),
+  );
+
+  server.registerTool(
+    "scan_source",
+    {
+      description:
+        "Read one source (read-only, size-capped) so you can draw it. Repos: tree, languages, manifests, " +
+        "entry points, HTTP routes, queue and DB use, and calls to other sources (target is the source id). " +
+        "Docs: the .md files (kind prd, sdd, tdd, pbi, openspec-spec, ...) and OpenSpec specs and changes. " +
+        "Diagrams: Mermaid and draw.io parsed to nodes and edges (sequence diagrams to participants and " +
+        "messages); images, PDFs and Miro CSVs are listed for you to open and read. Empty lists are left " +
+        "out; truncated says a cap was hit.",
+      inputSchema: {
+        source_id: z.string().min(1).describe("a source id from list_sources"),
+        max_files: z.number().int().positive().max(20000).optional().describe("files walked (default 5000)"),
+      },
+    },
+    async ({ source_id, max_files }) =>
+      guard(async () => {
+        const p = await project.get();
+        const s = await project.source(source_id);
+        const others = p.sources.filter((x) => x.id !== s.id).map((x) => x.id);
+        const abs = project.sourcePath(s);
+        const r = await scanSource(abs, s.kind, others, max_files ? { maxFiles: max_files } : {});
+        return json({ source: s, ...compactScan(r) });
       }),
   );
 
