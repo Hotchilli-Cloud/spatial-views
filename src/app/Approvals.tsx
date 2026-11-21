@@ -2,94 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Background, Controls, ReactFlow, type Edge } from "@xyflow/react";
 import { diffGap, diffPins, diffText, diffView, type DiffStatus, type FieldChange, type ViewDiff } from "../core/diff.js";
 import { linkState } from "../core/links.js";
-import type { Gap, PinsFile, Approval, ApprovalChange, Settings, View, ViewSummary } from "../core/schema.js";
+import type { Gap, PinsFile, Approval, ApprovalChange, View, ViewSummary } from "../core/schema.js";
 import { api, type ApprovalSummary } from "./api.js";
 import { extraNodeTypes, flowEdges, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type ExtraNode } from "./LaneNodes.js";
 import { ModuleNode, type ModuleNodeType } from "./ModuleNode.js";
 
 /**
  * Approvals on the canvas: the picture diff (new green, amended amber, deleted
- * red, faded and struck through), the review screen, and the Settings dialog
- * (where AI changes go, follow mode, theme).
+ * red, faded and struck through) and the review screen. Where AI changes go and
+ * follow mode are in the Settings panel.
  */
-
-// ---- Theme ---------------------------------------------------------------------
-
-export type ThemeSetting = "system" | "light" | "dark";
-const THEME_KEY = "sv-theme";
-
-/** The theme in use: Settings' choice (kept in localStorage), System follows the OS. */
-export function useTheme(): { setting: ThemeSetting; theme: "light" | "dark"; set: (t: ThemeSetting) => void } {
-  const [setting, setSetting] = useState<ThemeSetting>(() => (localStorage.getItem(THEME_KEY) as ThemeSetting) || "system");
-  const media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
-  const [osDark, setOsDark] = useState(() => !!media?.matches);
-  useEffect(() => {
-    if (!media) return;
-    const on = (e: MediaQueryListEvent) => setOsDark(e.matches);
-    media.addEventListener("change", on);
-    return () => media.removeEventListener("change", on);
-  }, [media]);
-  const theme = setting === "system" ? (osDark ? "dark" : "light") : setting;
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
-  const set = useCallback((t: ThemeSetting) => (localStorage.setItem(THEME_KEY, t), setSetting(t)), []);
-  return { setting, theme, set };
-}
-
-// ---- Settings --------------------------------------------------------------------
-
-export function SettingsDialog(props: {
-  settings: Settings | null;
-  theme: ThemeSetting;
-  onTheme: (t: ThemeSetting) => void;
-  onChange: (patch: Partial<Settings>) => void;
-  onClose: () => void;
-}) {
-  const s = props.settings;
-  return (
-    <div className="sv-overlay" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
-      <div className="sv-picker sv-dialog" role="dialog" aria-label="Settings" onKeyDown={(e) => e.key === "Escape" && props.onClose()}>
-        <div className="sv-picker-title">Settings</div>
-        <div className="sv-dialog-body sv-settings">
-          <fieldset aria-label="AI changes">
-            <label>
-              <input
-                type="radio"
-                name="ai_changes"
-                checked={s?.ai_changes !== "direct"}
-                onChange={() => props.onChange({ ai_changes: "approval" })}
-              />
-              AI changes need approval
-            </label>
-            <label>
-              <input type="radio" name="ai_changes" checked={s?.ai_changes === "direct"} onChange={() => props.onChange({ ai_changes: "direct" })} />
-              Apply directly
-            </label>
-          </fieldset>
-          <label>
-            <input type="checkbox" checked={s?.follow !== false} onChange={(e) => props.onChange({ follow: e.target.checked })} />
-            Follow the AI on the canvas
-          </label>
-          <fieldset>
-            <legend>Theme</legend>
-            {(["system", "light", "dark"] as const).map((t) => (
-              <label key={t}>
-                <input type="radio" name="theme" checked={props.theme === t} onChange={() => props.onTheme(t)} />
-                {t[0]!.toUpperCase() + t.slice(1)}
-              </label>
-            ))}
-          </fieldset>
-        </div>
-        <div className="sv-dialog-actions">
-          <button type="button" className="sv-btn sv-btn-primary" onClick={props.onClose}>
-            Done
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 // ---- The picture diff ------------------------------------------------------------
 
