@@ -2,16 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Background, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
 import { addFeature } from "../core/edit.js";
 import { UndoStack } from "../core/history.js";
+import { laneAt } from "../core/lanes.js";
 import { linkModule, linkState, newSubView, unlinkModule } from "../core/links.js";
 import type { Gap, Pin, View, ViewSummary } from "../core/schema.js";
 import { api, type DocsIndex } from "./api.js";
 import { FeatureDialog, GapDialog } from "./Dialogs.js";
 import { Lasso } from "./Lasso.js";
 import { LinkPicker } from "./LinkPicker.js";
+import { extraNodeTypes, flowEdges, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type ExtraNode } from "./LaneNodes.js";
 import { ModuleNode, type BadgeKind, type ModuleNodeType } from "./ModuleNode.js";
 import { ChangeView, DocsPanel, DocView, GapsPanel, ModulePanel, moduleInfo, type PanelState } from "./Panel.js";
 
-const nodeTypes = { module: ModuleNode };
+const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
+
+type CanvasNode = ModuleNodeType | ExtraNode;
 
 type Menu = { moduleId: string; x: number; y: number };
 type Toast = { text: string; canUndo: boolean };
@@ -32,7 +36,7 @@ export function App() {
   const [views, setViews] = useState<ViewSummary[]>([]);
   const [trail, setTrail] = useState<string[]>([]);
   const [view, setView] = useState<View | null>(null);
-  const [nodes, setNodes, onNodesChange] = useNodesState<ModuleNodeType>([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>([]);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -47,7 +51,7 @@ export function App() {
   const [activeGap, setActiveGap] = useState<string | null>(null);
   const undo = useRef(new UndoStack<View>());
   const canvasRef = useRef<HTMLElement>(null);
-  const flow = useRef<ReactFlowInstance<ModuleNodeType> | null>(null);
+  const flow = useRef<ReactFlowInstance<CanvasNode> | null>(null);
 
   const refreshViews = useCallback(async () => {
     const list = await api.list();
@@ -158,16 +162,20 @@ export function App() {
     return () => clearTimeout(t);
   }, [panelOpen]);
 
+  const seq = useMemo(() => (view?.kind === "sequence" ? sequenceParts(view) : null), [view]);
+
   useEffect(() => {
     if (!view) return setNodes([]);
     setNodes((prev) => {
       const selected = new Set(prev.filter((n) => n.selected).map((n) => n.id));
-      return view.modules.map((m) => {
+      const extras: ExtraNode[] = seq ? seq.nodes : laneNodes(view);
+      const modules = view.modules.map((m): ModuleNodeType => {
         const info = moduleInfo(view, m, pins, gaps, changes);
         return {
           id: m.id,
           type: "module",
-          position: { x: m.x, y: m.y },
+          position: seq?.positions.get(m.id) ?? { x: m.x, y: m.y },
+          ...(seq ? { draggable: false, style: { width: PARTICIPANT_WIDTH } } : {}),
           selected: selected.has(m.id),
           data: {
             name: m.name,
@@ -178,15 +186,13 @@ export function App() {
           },
         };
       });
+      return [...extras, ...modules];
     });
-  }, [view, views, pins, gaps, changes, highlight, onBadge]);
+  }, [view, seq, views, pins, gaps, changes, highlight, onBadge]);
 
-  const edges: Edge[] = useMemo(
-    () => (view?.connections ?? []).map((c) => ({ id: c.id, source: c.from, target: c.to, label: c.label })),
-    [view],
-  );
+  const edges: Edge[] = useMemo(() => (!view ? [] : seq ? seq.edges : flowEdges(view)), [view, seq]);
 
-  const selectedIds = nodes.filter((n) => n.selected).map((n) => n.id);
+  const selectedIds = nodes.filter((n) => n.selected && n.type === "module").map((n) => n.id);
   const select = (ids: string[]) => {
     const want = new Set(ids);
     setNodes((ns) => ns.map((n) => ({ ...n, selected: want.has(n.id) })));
@@ -391,20 +397,30 @@ export function App() {
             onNodesChange={onNodesChange}
             onNodeDragStop={(_e, _n, dragged) => {
               if (!view) return;
-              const pos = new Map(dragged.map((n) => [n.id, n.position]));
+              if (view.kind === "sequence") return;
+              const pos = new Map(dragged.filter((n) => n.type === "module").map((n) => [n.id, n.position]));
+              const lanes = (view.lanes ?? []).length > 0;
               void commit({
                 ...view,
                 modules: view.modules.map((m) => {
                   const p = pos.get(m.id);
-                  return p ? { ...m, x: Math.round(p.x), y: Math.round(p.y) } : m;
+                  if (!p) return m;
+                  const moved = { ...m, x: Math.round(p.x), y: Math.round(p.y) };
+                  if (!lanes) return moved;
+                  // Dropping a module in a lane's band puts it in that lane.
+                  const lane = laneAt(view, p.y + 20);
+                  if (lane) return { ...moved, lane: lane.id };
+                  const { lane: _out, ...rest } = moved;
+                  return rest;
                 }),
               });
             }}
             onNodeContextMenu={(e, node) => {
               e.preventDefault();
+              if (node.type !== "module") return;
               setMenu({ moduleId: node.id, x: e.clientX, y: e.clientY });
             }}
-            onNodeDoubleClick={(_e, node) => drill(node.id)}
+            onNodeDoubleClick={(_e, node) => node.type === "module" && drill(node.id)}
             onInit={(i) => (flow.current = i)}
             onPaneClick={() => (setMenu(null), setHighlight(new Set()), setActiveGap(null))}
             fitView

@@ -19,6 +19,8 @@ export const ModuleSchema = z.object({
   linked_view_id: z.string().min(1).optional(),
   /** Source files on the module, repo-relative. */
   files: z.array(z.string().min(1)).optional(),
+  /** The swim lane (a lane id on this View) the module sits in: who owns the work. */
+  lane: z.string().min(1).optional(),
 });
 
 export const ConnectionSchema = z.object({
@@ -35,10 +37,36 @@ export const FeatureSchema = z.object({
   module_ids: z.array(z.string().min(1)).default([]),
 });
 
+/** A swim lane: one per team or person, drawn as a horizontal band. */
+export const LaneSchema = z.object({
+  id: Id,
+  label: z.string().min(1),
+});
+
+/** flow (the default): modules and connections. sequence: participants (the modules, left to right) and ordered messages. */
+export const ViewKindSchema = z.enum(["flow", "sequence"]);
+
+export const MessageKindSchema = z.enum(["sync", "async", "reply"]);
+
+/** One message in a sequence View, from one participant to another, in order. */
+export const MessageSchema = z.object({
+  id: z.string().min(1),
+  from: z.string().min(1),
+  to: z.string().min(1),
+  text: z.string(),
+  kind: MessageKindSchema.optional(),
+});
+
 export const ViewSchema = z.object({
   id: Id,
   name: z.string(),
   type: ViewTypeSchema.default("sub-view"),
+  /** sequence: the modules are the participants and `messages` the ordered calls. Left out: flow. */
+  kind: ViewKindSchema.optional(),
+  /** Swim lanes, top to bottom. */
+  lanes: z.array(LaneSchema).optional(),
+  /** Sequence Views: the messages, in order. */
+  messages: z.array(MessageSchema).optional(),
   modules: z.array(ModuleSchema).default([]),
   connections: z.array(ConnectionSchema).default([]),
   features: z.array(FeatureSchema).optional(),
@@ -124,6 +152,10 @@ export type Audit = z.infer<typeof AuditSchema>;
 export type Project = z.infer<typeof ProjectSchema>;
 
 export type ViewType = z.infer<typeof ViewTypeSchema>;
+export type ViewKind = z.infer<typeof ViewKindSchema>;
+export type Lane = z.infer<typeof LaneSchema>;
+export type MessageKind = z.infer<typeof MessageKindSchema>;
+export type Message = z.infer<typeof MessageSchema>;
 export type Module = z.infer<typeof ModuleSchema>;
 export type Connection = z.infer<typeof ConnectionSchema>;
 export type Feature = z.infer<typeof FeatureSchema>;
@@ -140,11 +172,13 @@ export interface ViewSummary {
   type: ViewType;
   modules: number;
   draft?: boolean;
+  kind?: "sequence";
 }
 
 export function summarize(view: View): ViewSummary {
   const s: ViewSummary = { id: view.id, name: view.name, type: view.type, modules: view.modules.length };
   if (view.draft) s.draft = true;
+  if (view.kind === "sequence") s.kind = "sequence";
   return s;
 }
 

@@ -21,6 +21,70 @@
         "feature"
       ]
     },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "flow",
+        "sequence"
+      ]
+    },
+    "lanes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      }
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sync",
+              "async",
+              "reply"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "from",
+          "to",
+          "text"
+        ]
+      }
+    },
     "modules": {
       "default": [],
       "type": "array",
@@ -55,6 +119,10 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "lane": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
