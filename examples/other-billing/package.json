@@ -1,0 +1,5 @@
+{
+  "name": "other-billing",
+  "private": true,
+  "main": "src/server.js"
+}
