@@ -2,12 +2,13 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 /**
- * The three Skills (draw-system, gap-from-view, build-gap) are written once as
+ * The Skills (draw-system, gap-from-view, build-gap, and the M1 audit Skills
+ * pre-audit, update-state, post-audit) are written once as
  * Claude Code skills (skills/claude/<name>/SKILL.md). The Cursor rules and the
  * Windsurf rules file are made from them, so the three never drift.
  */
 
-export const SKILL_NAMES = ["draw-system", "gap-from-view", "build-gap"] as const;
+export const SKILL_NAMES = ["draw-system", "gap-from-view", "build-gap", "pre-audit", "update-state", "post-audit"] as const;
 
 export interface Skill {
   name: string;
@@ -35,7 +36,8 @@ export const cursorRule = (s: Skill) => `---\ndescription: ${JSON.stringify(s.de
 export function windsurfRules(skills: readonly Skill[]): string {
   const desc =
     "Spatial Views: draw the system as Views (draw-system), scope a change as a Gap (gap-from-view), " +
-    "and build a Gap from get_context (build-gap). Use for architecture, Gaps, OpenSpec changes and get_context.";
+    "build a Gap from get_context (build-gap), and audit a project of repos and docs (pre-audit, " +
+    "update-state, post-audit). Use for architecture, Gaps, OpenSpec changes, get_context and audits.";
   // Each skill's headings move down one level, under the file's own title.
   const parts = skills.map((s) => s.body.replace(/^(#{1,5}) /gm, "$1# "));
   return `---\ntrigger: model_decision\ndescription: ${JSON.stringify(desc)}\n---\n\n# Spatial Views skills\n\nUse the \`spatial-views\` MCP tools. Pick the skill that fits:\n\n${skills
