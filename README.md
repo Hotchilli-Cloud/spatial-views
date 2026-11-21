@@ -32,6 +32,8 @@ Everything lives in `.spatial/` in your repo, as plain JSON that diffs cleanly:
 - `views/<id>.json`: one file per View.
 - `gaps/<id>.json`: one file per Gap.
 - `pins.json`: maps doc paths to Views, modules, Features and Gaps. Your docs are never rewritten.
+- `project.json`: a project made with `npx spatial-views new <name>`: its sources (repos, docs and diagram folders, Windows or POSIX paths) and its audits. Sources are only read.
+- `reports/<name>.md`: onboarding and audit reports, pinned like any doc.
 
 JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `format=json` for JSON.
 
@@ -41,6 +43,7 @@ JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `forma
 - **Draw:** `create_view`, `add_module`, `connect`, `move_module`, `update_module`, `remove`, `link_module`, `unlink_module`, `add_file_pointer`.
 - **Gaps:** `create_gap`, `list_gaps`, `update_gap`.
 - **Pins and context:** `pin`, `list_pins`, `get_context`, `import_docs`.
+- **Projects:** `create_project`, `get_project`, `add_source`, `list_sources`, `record_audit`, `save_report`.
 
 The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), [`gap-from-view`](skills/claude/gap-from-view/SKILL.md) and [`build-gap`](skills/claude/build-gap/SKILL.md) ship as Claude Code skills, Cursor rules and a Windsurf rules file. They are designed to work alongside OpenSpec's own commands.
 

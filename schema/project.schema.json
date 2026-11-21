@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/project.schema.json",
+  "title": "Spatial Views: a project and its sources (.spatial/project.json)",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "created": {
+      "type": "string"
+    },
+    "sources": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "repo",
+              "docs",
+              "diagrams"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "added": {
+            "type": "string"
+          },
+          "last_audit_sha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "path",
+          "added"
+        ]
+      }
+    },
+    "audits": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "pre-audit",
+              "update-state",
+              "post-audit"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "report": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at"
+        ]
+      }
+    }
+  },
+  "required": [
+    "name",
+    "created"
+  ]
+}

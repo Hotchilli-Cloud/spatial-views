@@ -23,13 +23,14 @@ import { GapStateSchema, summarize, ViewTypeSchema, type Pin, type View } from "
 import { Spatial } from "../core/storage.js";
 import { VERSION } from "../core/version.js";
 import { viewToXml } from "../core/xml.js";
+import { PROJECT_TOOL_NAMES, registerProjectTools } from "./project-tools.js";
 
 export interface ServerOptions {
   /** The repo whose `.spatial/` this server reads and writes (default: cwd). */
   root?: string;
 }
 
-/** Every tool the server registers (PRD §7, plus link_module / unlink_module). */
+/** Every tool the server registers (PRD §7, plus link_module / unlink_module, plus the §9 Project tools). */
 export const TOOL_NAMES = [
   "list_views",
   "get_view",
@@ -50,6 +51,7 @@ export const TOOL_NAMES = [
   "get_context",
   "add_file_pointer",
   "import_docs",
+  ...PROJECT_TOOL_NAMES,
 ] as const;
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
@@ -485,6 +487,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ path, draft_views }) => guard(async () => json(await importDocs(spatial, path, draft_views === true))),
   );
+
+  // ---- Projects (M1) ----------------------------------------------------------
+
+  registerProjectTools(server, spatial, guard, json, text);
 
   return server;
 }
