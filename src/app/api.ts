@@ -1,4 +1,13 @@
-import type { Gap, GapState, Pin, PinsFile, View, ViewSummary } from "../core/schema.js";
+import type { Gap, GapState, Pin, PinsFile, Project, View, ViewSummary } from "../core/schema.js";
+
+export interface ProjectListing {
+  slug: string;
+  name: string;
+  kind: "home" | "repo";
+  active: boolean;
+}
+
+export type ProjectInfo = Project & { slug: string; kind: "home" | "repo"; dir: string };
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? res.statusText);
@@ -37,8 +46,12 @@ export interface ChangeDoc extends Omit<ChangeEntry, "progress"> {
 }
 
 export const api = {
-  /** Server-Sent Events: `view`, `gap`, `pins` and `open_view` when .spatial/ changes on disk. */
+  /** Server-Sent Events: `view`, `gap`, `pins` and `open_view` when the project's data changes; `project` on a switch. */
   eventsUrl: "/api/events",
+  projects: () => fetch("/api/projects").then((r) => json<{ projects: ProjectListing[]; active: string | null }>(r)),
+  createProject: (name: string) => send("POST", "/api/projects", { name }).then((r) => json<ProjectInfo>(r)),
+  useProject: (project: string) => send("POST", "/api/projects/use", { project }).then((r) => json<ProjectInfo>(r)),
+  project: () => fetch("/api/project").then((r) => json<ProjectInfo>(r)),
   list: () => fetch("/api/views").then((r) => json<ViewSummary[]>(r)),
   /** The View open_view asked for, with the breadcrumb trail down to it. */
   open: () => fetch("/api/open").then((r) => json<{ view_id: string; trail: string[] }>(r)),
