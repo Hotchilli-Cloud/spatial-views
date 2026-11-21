@@ -9,7 +9,6 @@ let seq = 0;
 function loadMermaid() {
   mermaidReady ??= import("mermaid").then(({ default: mermaid }) => {
     // dagre, not ELK: ELK is left out of the bundle (see vite.config.ts).
-    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "default", layout: "dagre" });
     return mermaid;
   });
   return mermaidReady;
@@ -32,6 +31,9 @@ export function Markdown(props: { text: string; actions?: (index: number) => HTM
     if (blocks.length === 0) return;
     let live = true;
     void loadMermaid().then(async (mermaid) => {
+      // Neutral greys on light (Mermaid's default theme has yellow notes), its dark theme on dark.
+      const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "neutral";
+      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme, layout: "dagre" });
       for (const [i, code] of blocks.entries()) {
         if (!live) return;
         const pre = code.parentElement!;

@@ -73,7 +73,7 @@ export function flowEdges(view: View): Edge[] {
       target: c.to,
       label: c.label,
       ...(dep
-        ? { className: "sv-edge-dep", markerEnd: { type: MarkerType.ArrowClosed, color: "#b45309" }, data: { dependency: true } }
+        ? { className: "sv-edge-dep", markerEnd: { type: MarkerType.ArrowClosed, color: "var(--sv-dep)" }, data: { dependency: true } }
         : {}),
     };
   });
