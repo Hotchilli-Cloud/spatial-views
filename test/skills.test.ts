@@ -25,14 +25,21 @@ describe("the Skills", () => {
   it("the audit Skills follow PRD §9.2", async () => {
     const by = Object.fromEntries((await readSkills(skillsDir)).map((s) => [s.name, s.body]));
     const pre = by["pre-audit"]!;
-    for (const t of ["`add_source`", "`scan_source`", "High Level", "Repo View", "sequence", "`pin`", "`set_lanes`", "`assign_lane`", "onboarding", "`create_gap`", "draft: true", "`record_audit`", "c:\\git\\api"])
+    for (const t of ["`list_projects`", "`create_project`", "`add_source`", "`scan_source`", "System Overview", "Repo View", "sequence", "`pin`", "`set_lanes`", "`assign_lane`", "onboarding", "`create_gap`", "draft: true", "`record_audit`", "c:\\git\\api"])
       expect(pre, `pre-audit: ${t}`).toContain(t);
     const upd = by["update-state"]!;
     for (const t of ["last_audit_sha", "mtime", "`scan_source`", "file pointers", "state: \"done\"", "draft: true", "changes-", "`record_audit`"])
       expect(upd, `update-state: ${t}`).toContain(t);
     const post = by["post-audit"]!;
-    for (const t of ["requirement", "evidence", "**missing**", "audit-report", "coverage", "High Level", "`create_gap`", "`record_audit`"])
+    for (const t of ["requirement", "evidence", "**missing**", "audit-report", "coverage", "System Overview", "`create_gap`", "`record_audit`"])
       expect(post.toLowerCase(), `post-audit: ${t}`).toContain(t.toLowerCase());
+  });
+
+  it("every Skill starts with list_projects, then use_project, before any other tool", async () => {
+    for (const s of await readSkills(skillsDir)) {
+      const tools = [...s.body.matchAll(/`([a-z]+_[a-z_]+)`/g)].map((m) => m[1]!).filter((n) => (TOOL_NAMES as readonly string[]).includes(n));
+      expect(tools.slice(0, 2), s.name).toEqual(["list_projects", "use_project"]);
+    }
   });
 
   it("every Skill and rule says to stop, not to write an MCP client, when the tools are missing", async () => {

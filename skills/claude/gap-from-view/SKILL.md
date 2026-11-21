@@ -7,6 +7,10 @@ description: Turn a change request into a Gap scoped to selected modules on a Sp
 
 > If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
 
+## Start: pick the project
+1. `list_projects`, then `use_project` with the project's name. If it isn't listed, or you can't tell which one is meant, stop and ask (a new project starts with `pre-audit`).
+2. Every tool now works on that project only, and reads only its sources (`list_sources`). A path outside them is refused: don't look for another way in, ask for the folder to be added with `add_source`.
+
 A Gap is one outcome, scoped to the modules it touches. The scope is what keeps the build from guessing.
 
 ## Steps

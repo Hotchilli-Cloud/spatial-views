@@ -7,6 +7,10 @@ alwaysApply: false
 
 > If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
 
+## Start: pick the project
+1. `list_projects`, then `use_project` with the project's name. If it isn't listed, or you can't tell which one is meant, stop and ask (a new project starts with `pre-audit`).
+2. Every tool now works on that project only, and reads only its sources (`list_sources`). A path outside them is refused: don't look for another way in, ask for the folder to be added with `add_source`.
+
 ## Steps
 1. **Context first**: `get_context` with the Gap id (XML by default). It holds the Big Picture, the path down to the Gap's View, the Gap's modules with their connections and files, and the text of every pinned spec, change and doc. Read all of it before touching code. Note the token count.
 2. **Plan** from the change's `tasks.md` (or the Gap's intent). `update_gap` with `state: "building"`.
@@ -19,5 +23,6 @@ alwaysApply: false
 
 ## Rules
 - Never build from memory of the repo: build from `get_context`.
+- Build only in the project's sources. A file outside them is out of scope: stop and say so.
 - Don't widen the scope silently. If the work needs another module, stop and update the Gap.
 - Don't mark a Gap done while its tasks or tests are failing.
