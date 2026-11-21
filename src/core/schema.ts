@@ -88,6 +88,41 @@ export const PinsFileSchema = z.object({
   pins: z.array(PinSchema).default([]),
 });
 
+// ---- Projects (M1) ------------------------------------------------------
+
+export const SourceKindSchema = z.enum(["repo", "docs", "diagrams"]);
+export const AuditKindSchema = z.enum(["pre-audit", "update-state", "post-audit"]);
+
+export const SourceSchema = z.object({
+  id: Id,
+  kind: SourceKindSchema,
+  /** As given: Windows (`c:\git\api`) or POSIX (`/home/me/api`), or relative to the project. */
+  path: z.string().min(1),
+  added: z.string(),
+  /** The commit (repos) or ISO time (docs, diagrams) of the last audit that read this source. */
+  last_audit_sha: z.string().optional(),
+});
+
+export const AuditSchema = z.object({
+  kind: AuditKindSchema,
+  at: z.string(),
+  /** The report, project-relative (`.spatial/reports/<name>.md`). */
+  report: z.string().optional(),
+});
+
+export const ProjectSchema = z.object({
+  name: z.string().min(1),
+  created: z.string(),
+  sources: z.array(SourceSchema).default([]),
+  audits: z.array(AuditSchema).default([]),
+});
+
+export type SourceKind = z.infer<typeof SourceKindSchema>;
+export type AuditKind = z.infer<typeof AuditKindSchema>;
+export type Source = z.infer<typeof SourceSchema>;
+export type Audit = z.infer<typeof AuditSchema>;
+export type Project = z.infer<typeof ProjectSchema>;
+
 export type ViewType = z.infer<typeof ViewTypeSchema>;
 export type Module = z.infer<typeof ModuleSchema>;
 export type Connection = z.infer<typeof ConnectionSchema>;
@@ -116,7 +151,7 @@ export function summarize(view: View): ViewSummary {
 /** Where the published JSON Schemas live (schema/*.schema.json in the repo). */
 export const SCHEMA_BASE = "https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/";
 
-/** The JSON Schemas for the three file kinds in `.spatial/`. */
+/** The JSON Schemas for the file kinds in `.spatial/`. */
 export function jsonSchemas(): Record<string, object> {
   const one = (name: string, title: string, schema: z.ZodType) => ({
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -128,5 +163,6 @@ export function jsonSchemas(): Record<string, object> {
     view: one("view", "Spatial Views: a View (.spatial/views/<id>.json)", ViewSchema),
     gap: one("gap", "Spatial Views: a Gap (.spatial/gaps/<id>.json)", GapSchema),
     pins: one("pins", "Spatial Views: the pin map (.spatial/pins.json)", PinsFileSchema),
+    project: one("project", "Spatial Views: a project and its sources (.spatial/project.json)", ProjectSchema),
   };
 }

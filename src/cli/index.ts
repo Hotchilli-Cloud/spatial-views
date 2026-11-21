@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createServer as createHttpServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { basename, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "../mcp/server.js";
@@ -11,12 +11,15 @@ import { ViewWatcher } from "../core/watch.js";
 import { VERSION } from "../core/version.js";
 import { jsonSchemas } from "../core/schema.js";
 import { init, writeGenerated } from "../core/skills.js";
+import { ProjectStore } from "../core/project.js";
 
 const HELP = `spatial-views ${VERSION}
 
 Usage:
   npx spatial-views            open the canvas on http://127.0.0.1:4317 for the current repo
   npx spatial-views mcp        run the MCP server on stdio (for Cursor, Claude Code, Windsurf)
+  npx spatial-views new <name> create a project folder <name>/ with .spatial/project.json; then add
+                               its sources (repos, docs, diagrams) with the pre-audit Skill
   npx spatial-views init       add the Skills and MCP config for Cursor, Claude Code and Windsurf
                                to this repo (--cursor / --claude / --windsurf for one; --force)
   npx spatial-views schema     write the JSON Schemas for .spatial/ files to ./schema
@@ -92,6 +95,21 @@ if (args.includes("--help") || args.includes("-h")) {
     force: args.includes("--force"),
   });
   console.log(log.join("\n"));
+} else if (args[0] === "new") {
+  const name = args[1];
+  if (!name || name.startsWith("-")) {
+    console.error("usage: npx spatial-views new <name>");
+    process.exitCode = 1;
+  } else {
+    const dir = resolve(root, name);
+    try {
+      const p = await new ProjectStore(dir).create(basename(dir));
+      console.log(`created project ${p.name} in ${dir}\nnext: cd ${name} && npx spatial-views init, then run pre-audit ${p.name} <paths>`);
+    } catch (err) {
+      console.error((err as Error).message);
+      process.exitCode = 1;
+    }
+  }
 } else if (args[0] === "skills") {
   // For this repo: rebuild skills/cursor and skills/windsurf from skills/claude.
   for (const f of await writeGenerated(fileURLToPath(new URL("../../skills/", import.meta.url)))) console.log(`wrote skills/${f}`);
