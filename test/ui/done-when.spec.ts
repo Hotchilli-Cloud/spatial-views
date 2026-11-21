@@ -8,7 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 /**
- * PRD v7 §9 "Done when", on the example system (examples/shop, which uses OpenSpec).
+ * PRD v7 §9 "Done when", on the example system (examples/shop-openspec, which uses OpenSpec).
  * The AI's side runs as the editor would run it: the real MCP server over stdio
  * (`spatial-views mcp`), against a copy of the example. The person's side is the canvas.
  */
@@ -34,7 +34,7 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
   repo = mkdtempSync(join(tmpdir(), "sv-shop-"));
-  cpSync(join(HERE, "..", "..", "examples", "shop"), repo, { recursive: true });
+  cpSync(join(HERE, "..", "..", "examples", "shop-openspec"), repo, { recursive: true });
   canvas = spawn(process.execPath, [CLI, "--port", String(PORT), "--dir", repo], { stdio: "ignore" });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`http://127.0.0.1:${PORT}/api/views`).then((r) => r.ok, () => false)) break;

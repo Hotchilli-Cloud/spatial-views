@@ -1,0 +1,17 @@
+sequenceDiagram
+  participant Buyer
+  participant Web
+  participant API
+  participant Queue as RabbitMQ
+  participant Worker
+  Buyer->>Web: Place order
+  Web->>API: POST /orders
+  API->>API: insert order (placed)
+  API-)Queue: order.created
+  API-->>Web: 201 { id }
+  Queue-)Worker: order.created
+  Worker->>Worker: reserve stock, confirm order
+  Worker-)Buyer: confirmation email
+  Buyer->>Web: Open order link
+  Web->>API: GET /orders/:id
+  API-->>Web: { status }

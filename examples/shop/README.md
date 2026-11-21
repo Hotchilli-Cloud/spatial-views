@@ -1,18 +1,24 @@
-# Example: a small shop, specced with OpenSpec
+# Example: shop (a project of three repos, docs and diagrams)
 
-A tiny system to try Spatial Views on: a web app, an API gateway and four services, with their
-specs in `openspec/` (the OpenSpec layout) and an architecture note in `docs/`. There is no
-`.spatial/` yet. Drawing it is the first step.
+An invented, tiny shop for trying the three commands. It has three repos (`api`, `web` and `worker`), a `docs/` folder (a PRD, an SDD and three PBIs) and a `diagrams/` folder (a Mermaid checkout sequence and a draw.io system diagram).
+
+It has two deliberate drifts for the audits to find:
+- **A documented endpoint is missing.** The SDD and PBI-3 document `GET /orders/:id`, and `web` calls it, but `api` has no such route.
+- **A queue is undocumented.** `worker` publishes and consumes `stock.low`, which no doc or diagram mentions.
+
+## Try it
 
 ```bash
-cp -r examples/shop /tmp/shop && cd /tmp/shop
-npx spatial-views init        # Skills + MCP config for Cursor, Claude Code and Windsurf
-npx spatial-views             # the canvas on http://127.0.0.1:4317
+cp -r examples/shop /tmp/shop-sources
+for r in api web worker; do (cd /tmp/shop-sources/$r && git init -q && git add . && git commit -qm "initial"); done
+npx spatial-views new shop && cd shop && npx spatial-views init
+npx spatial-views            # the canvas, in another terminal
 ```
 
-Then, in your editor's agent:
+Then, in Cursor, Claude Code or Windsurf:
 
-1. "Draw the example system". The Views draw live, and the OpenSpec specs show as badges on their modules.
-2. Lasso API Gateway, Auth Service and Orders, then **Make Gap**: "Add rate limiting". The Gap and its
-   OpenSpec change (`openspec/changes/add-rate-limiting/`) are created and pinned.
-3. "Build that Gap". `get_context` (XML), apply, archive. The Gap closes and the modules' history shows the change.
+1. `pre-audit shop /tmp/shop-sources/api /tmp/shop-sources/web /tmp/shop-sources/worker /tmp/shop-sources/docs /tmp/shop-sources/diagrams`. Expect a High Level View, three Repo Views, a checkout sequence View, a two-lane work split (Engineer A: web and api, Engineer B: worker), `onboarding.md`, and two drift Gaps.
+2. Change a file in the api repo (for example, add `GET /orders/:id`) and commit it, then `update-state shop`. The api View and a changes report are updated.
+3. `post-audit shop`. This writes `audit-report.md` with a coverage figure. Before step 2, it finds the missing endpoint.
+
+On Windows, copy to `c:\shop-sources` and pass `c:\shop-sources\api` and so on.
