@@ -13,8 +13,10 @@ import { extraNodeTypes, flowEdges, laneNodes, PARTICIPANT_WIDTH, sequenceParts,
 import { ModuleNode, type BadgeKind, type ModuleNodeType } from "./ModuleNode.js";
 import { ChangeView, DocsPanel, DocView, GapsPanel, ModulePanel, moduleInfo, type PanelState } from "./Panel.js";
 import { ProjectSelect, SourcesPanel } from "./Projects.js";
+import { SettingsPanel } from "./Settings.js";
+import { useTheme } from "./theme.js";
 import type { ProjectListing } from "./api.js";
-import { DiffCanvas, ApprovalReview, SettingsDialog, useTheme, viewDiffOf } from "./Approvals.js";
+import { DiffCanvas, ApprovalReview, viewDiffOf } from "./Approvals.js";
 
 const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
 
@@ -66,9 +68,7 @@ export function App(props: AppProps) {
   const [dialog, setDialog] = useState<"feature" | "gap" | null>(null);
   const [highlight, setHighlight] = useState<Set<string>>(new Set());
   const [activeGap, setActiveGap] = useState<string | null>(null);
-  const { setting: themeSetting, theme, set: setTheme } = useTheme();
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [showSettings, setShowSettings] = useState(false);
   /** The Approvals tab, opened at an item (or the first pending one). */
   const [review, setReview] = useState<{ open: string | null } | null>(null);
   const [pending, setPending] = useState(0);
@@ -80,6 +80,8 @@ export function App(props: AppProps) {
   const undo = useRef(new UndoStack<View>());
   const canvasRef = useRef<HTMLElement>(null);
   const flow = useRef<ReactFlowInstance<CanvasNode> | null>(null);
+  // The theme lands on <html data-theme>, which React Flow follows too.
+  const { pref, theme, setPref } = useTheme();
 
   const refreshViews = useCallback(async () => {
     const list = await api.list();
@@ -206,7 +208,7 @@ export function App(props: AppProps) {
       return [...stack, p];
     });
   }, []);
-  const togglePanel = (kind: "gaps" | "docs" | "sources") =>
+  const togglePanel = (kind: "gaps" | "docs" | "sources" | "settings") =>
     setPanel((stack) => (stack.length === 1 && stack[0]!.kind === kind ? [] : [{ kind }]));
 
   const onBadge = useCallback((moduleId: string, _kind: BadgeKind) => openPanel({ kind: "module", moduleId }, true), [openPanel]);
@@ -386,7 +388,7 @@ export function App(props: AppProps) {
   const nameOf = (id: string) => views.find((v) => v.id === id)?.name ?? id;
   const milestones = [...new Set(gaps.map((g) => g.milestone).filter((m): m is string => !!m))].sort();
   const top = panel[panel.length - 1];
-  const TITLES: Partial<Record<PanelState["kind"], string>> = { gaps: "Gaps", sources: "Sources", docs: "Docs" };
+  const TITLES: Partial<Record<PanelState["kind"], string>> = { gaps: "Gaps", sources: "Sources", docs: "Docs", settings: "Settings" };
   const panelTitle = !top
     ? ""
     : (TITLES[top.kind] ??
@@ -460,7 +462,12 @@ export function App(props: AppProps) {
           >
             Approvals{pending > 0 && <span className="sv-count" data-testid="sv-pending" aria-label={`${pending} pending`}>{pending}</span>}
           </button>
-          <button type="button" className="sv-tool" onClick={() => setShowSettings(true)}>
+          <button
+            type="button"
+            className={`sv-tool${top?.kind === "settings" ? " is-on" : ""}`}
+            aria-pressed={top?.kind === "settings"}
+            onClick={() => togglePanel("settings")}
+          >
             Settings
           </button>
         </div>
@@ -593,6 +600,12 @@ export function App(props: AppProps) {
                 />
               )}
               {top.kind === "sources" && <SourcesPanel version={changeCount} />}
+              {top.kind === "settings" && <SettingsPanel
+                  pref={pref}
+                  onPref={setPref}
+                  settings={settings}
+                  onChange={(patch) => void api.saveSettings(patch).then(setSettings, (e) => show((e as Error).message))}
+                />}
               {top.kind === "docs" && <DocsPanel index={docs} onOpen={(p) => openPanel(p)} onImport={importFolder} />}
               {top.kind === "doc" && <DocView path={top.path} onDraft={(p, i) => void draft(p, i)} />}
               {top.kind === "change" && <ChangeView id={top.id} />}
@@ -654,15 +667,6 @@ export function App(props: AppProps) {
         />
       )}
 
-      {showSettings && (
-        <SettingsDialog
-          settings={settings}
-          theme={themeSetting}
-          onTheme={setTheme}
-          onChange={(patch) => void api.saveSettings(patch).then(setSettings, (e) => show((e as Error).message))}
-          onClose={() => setShowSettings(false)}
-        />
-      )}
 
       {toast && (
         <div className="sv-toast" role="status">
