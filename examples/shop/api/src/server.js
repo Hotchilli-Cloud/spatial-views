@@ -2,6 +2,9 @@ import { createServer } from "node:http";
 import { orderCreated } from "./bus.js";
 import { getProduct, insertOrder, listProducts } from "./db.js";
 
+// The shop's pages call this API from the browser too: only web may.
+const WEB_URL = process.env.WEB_URL ?? "http://web:8080";
+
 const routes = [];
 const route = (method, pattern, handler) => {
   const re = new RegExp(`^${pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`);
@@ -45,6 +48,6 @@ createServer(async (req, res) => {
   } catch (err) {
     [status, body] = [500, { error: err.message }];
   }
-  res.writeHead(status, { "content-type": "application/json" });
+  res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": WEB_URL });
   res.end(JSON.stringify(body));
 }).listen(Number(process.env.PORT ?? 3000));

@@ -112,11 +112,11 @@ describe("examples/shop, end to end", () => {
     expect(scans.api.entry_points).toEqual(["src/server.js"]);
     expect(scans.worker.entry_points).toEqual(["src/worker.js"]);
     expect(routes(scans.api)).toEqual(["GET /health", "GET /products", "GET /products/:id", "POST /orders"]);
-    expect(queues(scans.api)).toEqual(["order.created"]);
+    expect(queues(scans.api)).toEqual(["worker.orders"]);
     expect(scans.api.db.map((d: { name: string }) => d.name)).toEqual(expect.arrayContaining(["pg", "products", "orders"]));
     expect(scans.web.cross_repo_calls.filter((c: { target?: string }) => c.target === "api").length).toBeGreaterThan(0);
-    expect(queues(scans.worker)).toEqual(["order.created", "stock.low"]);
-    expect(scans.worker.queues).toContainEqual(expect.objectContaining({ name: "order.created", op: "consume" }));
+    expect(queues(scans.worker)).toEqual(["stock.low", "worker.orders"]);
+    expect(scans.worker.queues).toContainEqual(expect.objectContaining({ name: "worker.orders", op: "consume" }));
   });
 
   it("reads the docs: a PRD, an SDD and three PBIs", () => {

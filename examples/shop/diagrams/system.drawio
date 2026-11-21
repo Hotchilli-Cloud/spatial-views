@@ -25,10 +25,10 @@
         <mxCell id="e1" value="https" style="endArrow=classic;" edge="1" parent="1" source="web" target="api">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="e2" value="order.created" style="endArrow=classic;" edge="1" parent="1" source="api" target="queue">
+        <mxCell id="e2" value="worker.orders" style="endArrow=classic;" edge="1" parent="1" source="api" target="queue">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="e3" value="order.created" style="endArrow=classic;" edge="1" parent="1" source="queue" target="worker">
+        <mxCell id="e3" value="worker.orders" style="endArrow=classic;" edge="1" parent="1" source="queue" target="worker">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="e4" value="orders, products" style="endArrow=classic;" edge="1" parent="1" source="api" target="db">
