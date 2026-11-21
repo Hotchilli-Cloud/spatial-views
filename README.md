@@ -40,7 +40,8 @@ JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `forma
 ## MCP tools
 
 - **Read and show:** `list_views`, `get_view`, `open_view`.
-- **Draw:** `create_view`, `add_module`, `connect`, `move_module`, `update_module`, `remove`, `link_module`, `unlink_module`, `add_file_pointer`.
+- **Draw:** `create_view` (flow or `kind: sequence`), `add_module`, `connect`, `move_module`, `update_module`, `remove`, `link_module`, `unlink_module`, `add_file_pointer`.
+- **Swim lanes and sequences:** `set_lanes`, `assign_lane` (lanes are horizontal bands; a connection across lanes is drawn as a dependency), `add_message` (ordered calls on a sequence View).
 - **Gaps:** `create_gap`, `list_gaps`, `update_gap`.
 - **Pins and context:** `pin`, `list_pins`, `get_context`, `import_docs`.
 - **Projects:** `create_project`, `get_project`, `add_source`, `list_sources`, `scan_source` (read-only, size-capped), `record_audit`, `save_report`.

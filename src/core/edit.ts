@@ -90,6 +90,7 @@ export function removeModule(view: View, ref: string): View {
     modules: view.modules.filter((m) => m.id !== target.id),
     connections: view.connections.filter((c) => c.from !== target.id && c.to !== target.id),
     ...(features ? { features } : {}),
+    ...(view.messages ? { messages: view.messages.filter((m) => m.from !== target.id && m.to !== target.id) } : {}),
   };
 }
 

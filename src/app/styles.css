@@ -592,3 +592,58 @@ body,
   border-color: #6366f1;
   background: #eef2ff;
 }
+
+/* Swim lanes: horizontal bands behind the modules */
+.react-flow__node-lane {
+  pointer-events: none;
+}
+.sv-lane {
+  width: 100%;
+  height: 100%;
+  border-top: 1px solid #e5e7eb;
+  background: rgb(243 244 246 / 0.55);
+}
+.sv-lane.is-odd {
+  background: rgb(249 250 251 / 0.55);
+}
+.sv-lane-label {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
+}
+/* A connection across lanes: one lane waits on another */
+.react-flow__edge.sv-edge-dep .react-flow__edge-path {
+  stroke: #b45309;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+/* Sequence Views: lifelines and ordered messages */
+.react-flow__node-lifeline,
+.react-flow__node-anchor {
+  pointer-events: none;
+}
+.sv-lifeline {
+  width: 2px;
+  height: 100%;
+  background: repeating-linear-gradient(#9ca3af 0 6px, transparent 6px 10px);
+}
+.sv-anchor {
+  width: 1px;
+  height: 1px;
+}
+.sv-anchor .react-flow__handle {
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+}
+.react-flow__edge.sv-msg-async .react-flow__edge-path,
+.react-flow__edge.sv-msg-reply .react-flow__edge-path {
+  stroke-dasharray: 5 4;
+}

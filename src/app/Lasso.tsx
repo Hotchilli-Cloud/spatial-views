@@ -40,7 +40,7 @@ export function Lasso(props: { container: HTMLElement | null; onSelect: (ids: st
         const o = origin();
         const ids: string[] = [];
         if (pts.length > 2)
-          for (const el of props.container?.querySelectorAll<HTMLElement>(".react-flow__node") ?? []) {
+          for (const el of props.container?.querySelectorAll<HTMLElement>(".react-flow__node-module") ?? []) {
             const r = el.getBoundingClientRect();
             const c = { x: r.left + r.width / 2 - o.left, y: r.top + r.height / 2 - o.top };
             if (inPolygon(c, pts) && el.dataset.id) ids.push(el.dataset.id);

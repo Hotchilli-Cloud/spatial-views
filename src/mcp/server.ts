@@ -14,12 +14,21 @@ import {
   updateModule,
 } from "../core/edit.js";
 import { UserError } from "../core/errors.js";
+import { addMessage, assignLane, removeMessage, setLanes } from "../core/lanes.js";
 import { createGap, listGaps, resolveGap, updateGap } from "../core/gaps.js";
 import { linkModule, slugId, unlinkModule } from "../core/links.js";
 import { resolveChangePath } from "../core/openspec.js";
 import { absPath, repoPath } from "../core/paths.js";
 import { resolveModule, resolveView } from "../core/resolve.js";
-import { GapStateSchema, summarize, ViewTypeSchema, type Pin, type View } from "../core/schema.js";
+import {
+  GapStateSchema,
+  MessageKindSchema,
+  summarize,
+  ViewKindSchema,
+  ViewTypeSchema,
+  type Pin,
+  type View,
+} from "../core/schema.js";
 import { Spatial } from "../core/storage.js";
 import { VERSION } from "../core/version.js";
 import { viewToXml } from "../core/xml.js";
@@ -51,6 +60,9 @@ export const TOOL_NAMES = [
   "get_context",
   "add_file_pointer",
   "import_docs",
+  "set_lanes",
+  "assign_lane",
+  "add_message",
   ...PROJECT_TOOL_NAMES,
 ] as const;
 
@@ -134,25 +146,34 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     {
       description:
         "Create an empty View. Give from_module (and in_view) to link that module to it, so it becomes " +
-        "the module's sub-view (double-click drills into it).",
+        "the module's sub-view (double-click drills into it). kind: sequence makes a sequence View: add " +
+        "its participants with add_module (left to right) and its calls with add_message.",
       inputSchema: {
         name: z.string().min(1),
         type: ViewTypeSchema.optional().describe("high-level, repo, sub-view (default) or feature"),
+        kind: ViewKindSchema.optional().describe("flow (default) or sequence"),
         id: z.string().optional().describe("a file-safe id; made from the name if left out"),
         from_module: z.string().optional().describe("a module to link to the new View"),
         in_view: Ref.in_view,
       },
     },
-    async ({ name, type, id, from_module, in_view }) =>
+    async ({ name, type, kind, id, from_module, in_view }) =>
       guard(async () => {
         const all = await views.listViews();
         const newId = id ?? slugId(name, all.map((v) => v.id));
         if (all.some((v) => v.id === newId)) throw new UserError(`a View ${newId} already exists`);
         const parent = from_module ? resolveModule(all, from_module, in_view) : null;
-        const v = await views.save({ id: newId, name, type: type ?? "sub-view", modules: [], connections: [] });
+        const v = await views.save({
+          id: newId,
+          name,
+          type: type ?? "sub-view",
+          ...(kind === "sequence" ? { kind, messages: [] } : {}),
+          modules: [],
+          connections: [],
+        });
         if (parent) await views.save(linkModule(parent.view, parent.module.id, v.id));
         return text(
-          `created ${v.type} View ${v.name} (${v.id})` +
+          `created ${v.kind === "sequence" ? "sequence " : ""}${v.type} View ${v.name} (${v.id})` +
             (parent ? `, linked from ${parent.module.name} (${parent.view.id})` : ""),
         );
       }),
@@ -243,16 +264,18 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     "remove",
     {
       description:
-        "Remove a module (with its connections), a connection (by id), or, with neither, the whole View. " +
+        "Remove a module (with its connections and messages), a connection or a message (by id), or, with " +
+        "none of them, the whole View. " +
         "Removing a View needs confirm_view set to its id.",
       inputSchema: {
         view: Ref.view,
         module: z.string().optional().describe("module id or name"),
         connection: z.string().optional().describe("connection id"),
+        message: z.string().optional().describe("message id (sequence Views)"),
         confirm_view: z.string().optional(),
       },
     },
-    async ({ view, module, connection, confirm_view }) =>
+    async ({ view, module, connection, message, confirm_view }) =>
       guard(async () => {
         const v = resolveView(await views.listViews(), view);
         if (module) {
@@ -263,6 +286,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         if (connection) {
           await views.save(removeConnection(v, connection));
           return text(`removed connection ${connection} from ${v.id}`);
+        }
+        if (message) {
+          await views.save(removeMessage(v, message));
+          return text(`removed message ${message} from ${v.id}`);
         }
         if (confirm_view !== v.id) throw new UserError(`to remove the View itself, pass confirm_view: "${v.id}"`);
         await views.remove(v.id);
@@ -315,6 +342,77 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         const hit = resolveModule(await views.listViews(), module, in_view);
         await views.save(addFilePointer(hit.view, hit.module.id, rel));
         return text(`${rel} is on ${hit.module.name} (${hit.view.id})`);
+      }),
+  );
+
+  // ---- Swim lanes and sequences (M1) -----------------------------------------
+
+  server.registerTool(
+    "set_lanes",
+    {
+      description:
+        "Set a View's swim lanes, top to bottom: one per team or person (e.g. Engineer A, Engineer B). " +
+        "Lanes are drawn as horizontal bands; a connection between modules in different lanes is drawn " +
+        "as a dependency. Modules in a lane that goes lose their lane. An empty list removes the lanes.",
+      inputSchema: {
+        view: Ref.view,
+        lanes: z
+          .array(z.union([z.string(), z.object({ id: z.string().optional(), label: z.string() })]))
+          .describe("labels, or {id, label}"),
+      },
+    },
+    async ({ view, lanes }) =>
+      guard(async () => {
+        const v = await editView(view, (cur) => setLanes(cur, lanes));
+        return text(v.lanes ? `lanes on ${v.id}: ${v.lanes.map((l) => `${l.label} (${l.id})`).join(", ")}` : `no lanes on ${v.id}`);
+      }),
+  );
+
+  server.registerTool(
+    "assign_lane",
+    {
+      description:
+        "Put a module in a swim lane (lane id or label), or take it out with an empty lane. On a flow View " +
+        "the module moves into the lane's band.",
+      inputSchema: { module: Ref.module, in_view: Ref.in_view, lane: z.string().describe("lane id or label; empty clears") },
+    },
+    async ({ module, in_view, lane }) =>
+      guard(async () => {
+        const hit = resolveModule(await views.listViews(), module, in_view);
+        const v = await views.save(assignLane(hit.view, hit.module.id, lane.trim() ? lane : null));
+        const m = v.modules.find((x) => x.id === hit.module.id)!;
+        const label = v.lanes?.find((l) => l.id === m.lane)?.label;
+        return text(label ? `${m.name} is in lane ${label} (${v.id})` : `${m.name} is in no lane (${v.id})`);
+      }),
+  );
+
+  server.registerTool(
+    "add_message",
+    {
+      description:
+        "Add a message to a sequence View: from one participant (module) to another, with its text " +
+        "(e.g. POST /orders, order.created). kind: sync (default), async or reply. at: a 1-based position; " +
+        "left out, it goes last.",
+      inputSchema: {
+        view: Ref.view,
+        from: z.string().describe("participant: module id or name"),
+        to: z.string().describe("participant: module id or name"),
+        text: z.string(),
+        kind: MessageKindSchema.optional(),
+        at: z.number().int().positive().optional(),
+      },
+    },
+    async ({ view, ...input }) =>
+      guard(async () => {
+        let id = "";
+        let order = 0;
+        const v = await editView(view, (cur) => {
+          const r = addMessage(cur, input);
+          id = r.message.id;
+          order = r.view.messages!.indexOf(r.message) + 1;
+          return r.view;
+        });
+        return text(`added message ${id} (#${order}) to ${v.id}`);
       }),
   );
 
