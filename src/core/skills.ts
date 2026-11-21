@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -84,6 +85,23 @@ async function mergeMcp(file: string, entry: object, log: string[]): Promise<voi
   log.push(`updated  ${file}`);
 }
 
+/** True inside WSL: WSL_DISTRO_NAME is set, or /proc/version names Microsoft. */
+export function detectWsl(env: NodeJS.ProcessEnv = process.env, procVersion?: string): boolean {
+  if (env.WSL_DISTRO_NAME) return true;
+  let v = procVersion;
+  if (v === undefined) {
+    try {
+      v = readFileSync("/proc/version", "utf8");
+    } catch {
+      return false;
+    }
+  }
+  return /microsoft/i.test(v);
+}
+
+/** Quote one word for bash -lc: bare when it is safe, else in single quotes. */
+export const shellQuote = (w: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`);
+
 export interface InitOptions {
   root: string;
   skillsDir: string;
@@ -91,6 +109,8 @@ export interface InitOptions {
   launch: string[];
   targets: { cursor: boolean; claude: boolean; windsurf: boolean };
   force?: boolean;
+  /** Cursor on Windows connected to WSL starts MCP servers on the Windows side: launch through `wsl bash -lc`. */
+  wsl?: boolean;
 }
 
 /** `npx spatial-views init`: the Skills and the MCP config, for Cursor, Claude Code and Windsurf. */
@@ -106,7 +126,12 @@ export async function init(opts: InitOptions): Promise<string[]> {
   }
   if (opts.targets.cursor) {
     for (const s of skills) await put(join(opts.root, ".cursor", "rules", `${s.name}.mdc`), cursorRule(s), force, log);
-    await mergeMcp(join(opts.root, ".cursor", "mcp.json"), { command, args: [...pre, "mcp", "--dir", "${workspaceFolder}"] }, log);
+    const entry = opts.wsl
+      ? { command: "wsl", args: ["bash", "-lc", [command!, ...pre, "mcp", "--dir", opts.root].map(shellQuote).join(" ")] }
+      : { command, args: [...pre, "mcp", "--dir", "${workspaceFolder}"] };
+    await mergeMcp(join(opts.root, ".cursor", "mcp.json"), entry, log);
+    if (opts.wsl)
+      log.push("note     WSL found: .cursor/mcp.json runs the server through `wsl bash -lc`, because Cursor starts MCP servers on the Windows side.");
   }
   if (opts.targets.windsurf) {
     await put(join(opts.root, ".windsurf", "rules", "spatial-views.md"), windsurfRules(skills), force, log);

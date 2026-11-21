@@ -5,6 +5,8 @@ description: Draw (or update) this repo's architecture as Spatial Views and pin 
 
 # draw-system
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 Build the picture of the system with the `spatial-views` MCP tools. People see it live on the canvas (`npx spatial-views`).
 
 ## Steps

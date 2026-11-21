@@ -44,6 +44,23 @@ JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `forma
 
 The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), [`gap-from-view`](skills/claude/gap-from-view/SKILL.md) and [`build-gap`](skills/claude/build-gap/SKILL.md) ship as Claude Code skills, Cursor rules and a Windsurf rules file. They are designed to work alongside OpenSpec's own commands.
 
+## Troubleshooting
+
+**Cursor on WSL.** When Cursor on Windows is connected to WSL, it starts MCP servers on the Windows side, so the `spatial-views` tools never show up. Run `npx spatial-views init` inside WSL: it detects WSL and writes `.cursor/mcp.json` in this form:
+
+```json
+{
+  "mcpServers": {
+    "spatial-views": {
+      "command": "wsl",
+      "args": ["bash", "-lc", "npx -y spatial-views mcp --dir /home/you/your-repo"]
+    }
+  }
+}
+```
+
+Then enable the server under Cursor Settings → MCP. If your repo is not in the default WSL distro, add `"-d", "<distro>"` before `"bash"`. If the tools still do not show up, the agent should stop and say so. It should not write its own MCP client.
+
 ## Develop
 
 ```bash

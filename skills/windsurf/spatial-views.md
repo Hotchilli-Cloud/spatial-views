@@ -13,6 +13,8 @@ Use the `spatial-views` MCP tools. Pick the skill that fits:
 
 ## draw-system
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 Build the picture of the system with the `spatial-views` MCP tools. People see it live on the canvas (`npx spatial-views`).
 
 ### Steps
@@ -32,6 +34,8 @@ Build the picture of the system with the `spatial-views` MCP tools. People see i
 
 ## gap-from-view
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 A Gap is one outcome, scoped to the modules it touches. The scope is what keeps the build from guessing.
 
 ### Steps
@@ -49,6 +53,8 @@ A Gap is one outcome, scoped to the modules it touches. The scope is what keeps 
 - Without OpenSpec, the Gap file is the plan: put the detail in `intent`.
 
 ## build-gap
+
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
 
 ### Steps
 1. **Context first**: `get_context` with the Gap id (XML by default). It holds the Big Picture, the path down to the Gap's View, the Gap's modules with their connections and files, and the text of every pinned spec, change and doc. Read all of it before touching code. Note the token count.

@@ -10,7 +10,7 @@ import { Spatial } from "../core/storage.js";
 import { ViewWatcher } from "../core/watch.js";
 import { VERSION } from "../core/version.js";
 import { jsonSchemas } from "../core/schema.js";
-import { init, writeGenerated } from "../core/skills.js";
+import { detectWsl, init, writeGenerated } from "../core/skills.js";
 
 const HELP = `spatial-views ${VERSION}
 
@@ -90,6 +90,7 @@ if (args.includes("--help") || args.includes("-h")) {
     launch,
     targets: { cursor: all || pick.includes("--cursor"), claude: all || pick.includes("--claude"), windsurf: all || pick.includes("--windsurf") },
     force: args.includes("--force"),
+    wsl: detectWsl(),
   });
   console.log(log.join("\n"));
 } else if (args[0] === "skills") {
