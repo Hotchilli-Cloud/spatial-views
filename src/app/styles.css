@@ -177,8 +177,22 @@ body,
   font-weight: 500;
 }
 .sv-crumb-sep {
+  display: inline-flex;
   color: var(--sv-text-faint);
   padding: 0 2px;
+}
+
+/* Icons: lucide-react, one size and stroke (Icon.tsx) */
+.sv-icon {
+  flex: none;
+  vertical-align: middle;
+}
+.react-flow__controls-button svg.sv-icon {
+  width: 14px;
+  height: 14px;
+  max-width: none;
+  max-height: none;
+  fill: none;
 }
 .sv-body {
   flex: 1;
@@ -311,6 +325,9 @@ body,
   font-weight: 500;
 }
 .sv-picker-new {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 6px;
   color: var(--sv-accent-strong);
 }
 .sv-picker-empty {
@@ -353,6 +370,9 @@ body,
   gap: 4px;
 }
 .sv-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 1px solid transparent;
   background: none;
   padding: 4px 10px;
@@ -401,11 +421,11 @@ body,
   cursor: default;
 }
 .sv-icon-btn {
+  display: inline-grid;
+  place-items: center;
   border: 0;
   background: none;
-  font-size: 20px;
-  line-height: 1;
-  padding: 2px 6px;
+  padding: 5px;
   color: var(--sv-text-muted);
   cursor: pointer;
   border-radius: 4px;
@@ -434,13 +454,16 @@ body,
   gap: 3px;
 }
 .sv-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   border: 1px solid var(--sv-border);
   background: var(--sv-surface);
   border-radius: 9px;
   padding: 0 6px;
-  height: 18px;
+  height: 20px;
   font-size: 11px;
-  line-height: 16px;
+  line-height: 18px;
   color: var(--sv-text-soft);
   cursor: pointer;
 }

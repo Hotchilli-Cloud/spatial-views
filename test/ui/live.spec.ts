@@ -44,7 +44,7 @@ test.describe("open_view", () => {
   test("the canvas opens the View that open_view asked for, with breadcrumbs", async ({ page }) => {
     await reset(page, (v: typeof HIGH_LEVEL) => ((v.modules[2]!.linked_view_id = "auth-service"), v));
     requestOpen("auth-service");
-    await expect(page.getByTestId("sv-crumbs")).toHaveText("High Level›Auth Service internals", { timeout: 5000 });
+    await expect(page.getByTestId("sv-crumbs").locator(".sv-crumb")).toHaveText(["High Level", "Auth Service internals"], { timeout: 5000 });
     await expect(module(page, "Login handler")).toBeVisible();
   });
 });

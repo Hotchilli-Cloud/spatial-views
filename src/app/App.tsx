@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Background, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
+import { Background, ControlButton, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
 import { addFeature } from "../core/edit.js";
 import { UndoStack } from "../core/history.js";
 import { laneAt } from "../core/lanes.js";
@@ -17,6 +17,8 @@ import { SettingsPanel } from "./Settings.js";
 import { useTheme } from "./theme.js";
 import type { ProjectListing } from "./api.js";
 import { DiffCanvas, ApprovalReview, viewDiffOf } from "./Approvals.js";
+import { ChevronLeft, ChevronRight, ClipboardCheck, FileText, FolderGit2, LassoSelect, Lock, LockOpen, Maximize, Settings as SettingsIcon, Target, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Icon } from "./Icon.js";
 
 const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
 
@@ -80,6 +82,7 @@ export function App(props: AppProps) {
   const undo = useRef(new UndoStack<View>());
   const canvasRef = useRef<HTMLElement>(null);
   const flow = useRef<ReactFlowInstance<CanvasNode> | null>(null);
+  const [locked, setLocked] = useState(false);
   // The theme lands on <html data-theme>, which React Flow follows too.
   const { pref, theme, setPref } = useTheme();
 
@@ -121,14 +124,14 @@ export function App(props: AppProps) {
     [show],
   );
 
-  // Open where the URL says, else on the High Level View (or the first View there is).
+  // Open where the URL says, else on the System Overview (else a high-level View, else the first View).
   useEffect(() => {
     void refreshSide().catch(() => undefined);
     void api.settings().then(setSettings, () => undefined);
     void refreshPending().catch(() => undefined);
     void refreshViews().then(async (list) => {
       const fromHash = readHash().filter((id) => list.some((v) => v.id === id));
-      const root = list.find((v) => v.type === "high-level") ?? list[0];
+      const root = list.find((v) => v.id === "system-overview") ?? list.find((v) => v.type === "high-level") ?? list[0];
       if (fromHash.length) await goTo(fromHash);
       else if (root) await goTo([root.id]);
       setLoaded(true);
@@ -408,7 +411,7 @@ export function App(props: AppProps) {
         <nav className="sv-crumbs" aria-label="Breadcrumbs" data-testid="sv-crumbs">
           {trail.map((id, i) => (
             <span key={`${id}-${i}`} className="sv-crumb">
-              {i > 0 && <span className="sv-crumb-sep">›</span>}
+              {i > 0 && <span className="sv-crumb-sep"><Icon icon={ChevronRight} /></span>}
               {i < trail.length - 1 ? (
                 <button type="button" onClick={() => void goTo(trail.slice(0, i + 1))}>
                   {nameOf(id)}
@@ -428,6 +431,7 @@ export function App(props: AppProps) {
             onClick={() => setLasso((l) => !l)}
             disabled={!view}
           >
+            <Icon icon={LassoSelect} />
             Lasso
           </button>
           <button
@@ -436,6 +440,7 @@ export function App(props: AppProps) {
             aria-pressed={top?.kind === "gaps"}
             onClick={() => togglePanel("gaps")}
           >
+            <Icon icon={Target} />
             Gaps
           </button>
           <button
@@ -444,6 +449,7 @@ export function App(props: AppProps) {
             aria-pressed={top?.kind === "docs"}
             onClick={() => togglePanel("docs")}
           >
+            <Icon icon={FileText} />
             Docs
           </button>
           <button
@@ -452,6 +458,7 @@ export function App(props: AppProps) {
             aria-pressed={top?.kind === "sources"}
             onClick={() => togglePanel("sources")}
           >
+            <Icon icon={FolderGit2} />
             Sources
           </button>
           <button
@@ -460,6 +467,7 @@ export function App(props: AppProps) {
             aria-pressed={!!review}
             onClick={() => setReview((r) => (r ? null : { open: null }))}
           >
+            <Icon icon={ClipboardCheck} />
             Approvals{pending > 0 && <span className="sv-count" data-testid="sv-pending" aria-label={`${pending} pending`}>{pending}</span>}
           </button>
           <button
@@ -468,6 +476,7 @@ export function App(props: AppProps) {
             aria-pressed={top?.kind === "settings"}
             onClick={() => togglePanel("settings")}
           >
+            <Icon icon={SettingsIcon} />
             Settings
           </button>
         </div>
@@ -519,6 +528,9 @@ export function App(props: AppProps) {
             edges={edges}
             nodeTypes={nodeTypes}
             zoomOnDoubleClick={false}
+            nodesDraggable={!locked}
+            nodesConnectable={!locked}
+            elementsSelectable={!locked}
             onNodesChange={onNodesChange}
             onNodeDragStop={(_e, _n, dragged) => {
               if (!view) return;
@@ -551,7 +563,25 @@ export function App(props: AppProps) {
             fitView
           >
             <Background />
-            <Controls />
+            <Controls showZoom={false} showFitView={false} showInteractive={false}>
+              <ControlButton title="Zoom in" aria-label="Zoom in" onClick={() => void flow.current?.zoomIn()}>
+                <Icon icon={ZoomIn} />
+              </ControlButton>
+              <ControlButton title="Zoom out" aria-label="Zoom out" onClick={() => void flow.current?.zoomOut()}>
+                <Icon icon={ZoomOut} />
+              </ControlButton>
+              <ControlButton title="Fit view" aria-label="Fit view" onClick={() => void flow.current?.fitView()}>
+                <Icon icon={Maximize} />
+              </ControlButton>
+              <ControlButton
+                title={locked ? "Unlock" : "Lock"}
+                aria-label={locked ? "Unlock" : "Lock"}
+                aria-pressed={locked}
+                onClick={() => setLocked((l) => !l)}
+              >
+                <Icon icon={locked ? Lock : LockOpen} />
+              </ControlButton>
+            </Controls>
           </ReactFlow>
           {lasso && (
             <Lasso
@@ -570,7 +600,7 @@ export function App(props: AppProps) {
                 Make Gap
               </button>
               <button type="button" className="sv-btn" aria-label="Clear selection" onClick={() => select([])}>
-                ×
+                <Icon icon={X} />
               </button>
             </div>
           )}
@@ -580,12 +610,12 @@ export function App(props: AppProps) {
             <div className="sv-panel-head">
               {panel.length > 1 && (
                 <button type="button" className="sv-icon-btn" aria-label="Back" onClick={() => setPanel((s) => s.slice(0, -1))}>
-                  ‹
+                  <Icon icon={ChevronLeft} />
                 </button>
               )}
               <h2>{panelTitle}</h2>
               <button type="button" className="sv-icon-btn" aria-label="Close panel" onClick={() => setPanel([])}>
-                ×
+                <Icon icon={X} />
               </button>
             </div>
             <div className="sv-panel-body">
@@ -677,7 +707,7 @@ export function App(props: AppProps) {
             </button>
           )}
           <button type="button" aria-label="Dismiss" onClick={() => setToast(null)}>
-            ×
+            <Icon icon={X} />
           </button>
         </div>
       )}

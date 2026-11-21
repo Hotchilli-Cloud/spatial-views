@@ -6,6 +6,8 @@ import type { Gap, PinsFile, Approval, ApprovalChange, View, ViewSummary } from 
 import { api, type ApprovalSummary } from "./api.js";
 import { extraNodeTypes, flowEdges, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type ExtraNode } from "./LaneNodes.js";
 import { ModuleNode, type ModuleNodeType } from "./ModuleNode.js";
+import { X } from "lucide-react";
+import { Icon } from "./Icon.js";
 
 /**
  * Approvals on the canvas: the picture diff (new green, amended amber, deleted
@@ -329,7 +331,7 @@ export function ApprovalReview(props: {
         <div className="sv-review-list-head">
           <h2>Approvals</h2>
           <button type="button" className="sv-icon-btn" aria-label="Close approvals" onClick={props.onClose}>
-            ×
+            <Icon icon={X} />
           </button>
         </div>
         {list.length === 0 && <div className="sv-muted sv-pad">Nothing to approve.</div>}
