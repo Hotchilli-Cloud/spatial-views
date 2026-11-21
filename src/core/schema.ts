@@ -125,6 +125,8 @@ export const AuditKindSchema = z.enum(["pre-audit", "update-state", "post-audit"
 
 export const SourceSchema = z.object({
   id: Id,
+  /** What people call it (the folder name unless given). */
+  name: z.string().optional(),
   kind: SourceKindSchema,
   /** As given: Windows (`c:\git\api`) or POSIX (`/home/me/api`), or relative to the project. */
   path: z.string().min(1),
@@ -136,12 +138,14 @@ export const SourceSchema = z.object({
 export const AuditSchema = z.object({
   kind: AuditKindSchema,
   at: z.string(),
-  /** The report, project-relative (`.spatial/reports/<name>.md`). */
+  /** The report, as pinned: `reports/<name>.md` (`.spatial/reports/<name>.md` in a single-repo project). */
   report: z.string().optional(),
 });
 
 export const ProjectSchema = z.object({
   name: z.string().min(1),
+  /** The folder name under `~/.spatial-views/projects/` (home projects). */
+  slug: z.string().optional(),
   created: z.string(),
   sources: z.array(SourceSchema).default([]),
   audits: z.array(AuditSchema).default([]),
@@ -199,6 +203,6 @@ export function jsonSchemas(): Record<string, object> {
     view: one("view", "Spatial Views: a View (.spatial/views/<id>.json)", ViewSchema),
     gap: one("gap", "Spatial Views: a Gap (.spatial/gaps/<id>.json)", GapSchema),
     pins: one("pins", "Spatial Views: the pin map (.spatial/pins.json)", PinsFileSchema),
-    project: one("project", "Spatial Views: a project and its sources (.spatial/project.json)", ProjectSchema),
+    project: one("project", "Spatial Views: a project and its sources (~/.spatial-views/projects/<slug>/project.json)", ProjectSchema),
   };
 }

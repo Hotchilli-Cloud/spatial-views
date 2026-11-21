@@ -54,7 +54,7 @@ test("Done when: draw the example, Gap from a lasso, build it, and the Gap close
   test.setTimeout(120_000);
   const started = Date.now();
   await page.goto(`http://127.0.0.1:${PORT}/`);
-  await expect(page.getByText("No views in .spatial/ yet.")).toBeVisible();
+  await expect(page.getByText("No views yet.")).toBeVisible();
   let reloads = 0;
   page.on("load", () => reloads++);
 

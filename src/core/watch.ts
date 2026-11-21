@@ -50,13 +50,17 @@ export class ViewWatcher {
   }
 
   static forRepo(repoRoot: string, pollMs?: number): ViewWatcher {
-    const spatial = join(repoRoot, ".spatial");
+    return ViewWatcher.forData(join(repoRoot, ".spatial"), join(repoRoot, ".spatial-local"), pollMs);
+  }
+
+  /** Watch one project's data folder (views/, gaps/, pins.json) and its local hand-off folder. */
+  static forData(dataDir: string, localDir: string, pollMs?: number): ViewWatcher {
     return new ViewWatcher(
       [
-        { type: "view", dir: join(spatial, "views"), match: jsonId },
-        { type: "gap", dir: join(spatial, "gaps"), match: jsonId },
-        { type: "pins", dir: spatial, match: only("pins.json", "pins") },
-        { type: "open", dir: join(repoRoot, ".spatial-local"), match: only("open.json", "open") },
+        { type: "view", dir: join(dataDir, "views"), match: jsonId },
+        { type: "gap", dir: join(dataDir, "gaps"), match: jsonId },
+        { type: "pins", dir: dataDir, match: only("pins.json", "pins") },
+        { type: "open", dir: localDir, match: only("open.json", "open") },
       ],
       pollMs,
     );

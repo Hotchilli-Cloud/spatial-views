@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z, ZodError } from "zod";
 import { buildContext, contextToJson, contextToXml } from "../core/context.js";
@@ -30,14 +33,48 @@ import {
   type Pin,
   type View,
 } from "../core/schema.js";
-import { Spatial } from "../core/storage.js";
+import { Session } from "../core/home.js";
 import { VERSION } from "../core/version.js";
 import { viewToXml } from "../core/xml.js";
 import { PROJECT_TOOL_NAMES, registerProjectTools } from "./project-tools.js";
+import { parseSkill, SKILL_NAMES } from "../core/skills.js";
+
+/**
+ * The Skills, served as MCP prompts, so a global install needs no per-repo
+ * rule files: Cursor, Claude Code and Windsurf list them from the server.
+ */
+function registerSkillPrompts(server: McpServer): void {
+  const dir = fileURLToPath(new URL("../../skills/claude/", import.meta.url));
+  for (const name of SKILL_NAMES) {
+    let skill;
+    try {
+      skill = parseSkill(readFileSync(join(dir, name, "SKILL.md"), "utf8"));
+    } catch {
+      continue; // not bundled (a partial install): the tools still work
+    }
+    const body = skill.body;
+    server.registerPrompt(
+      name,
+      {
+        description: skill.description,
+        argsSchema: { args: z.string().optional().describe("e.g. the project name and paths: shop c:\\git\\api c:\\git\\web") },
+      },
+      ({ args }) => ({
+        messages: [{ role: "user", content: { type: "text", text: `${body}\n\n---\nRun: ${name}${args ? ` ${args}` : ""}` } }],
+      }),
+    );
+  }
+}
 
 export interface ServerOptions {
-  /** The repo whose `.spatial/` this server reads and writes (default: cwd). */
+  /** A single-repo project: the repo whose `.spatial/` this server reads and writes (default: cwd). */
   root?: string;
+  /** One global install (`npx spatial-views setup`): no project is active until use_project. */
+  global?: boolean;
+  /** The home folder (default: SPATIAL_VIEWS_HOME or ~/.spatial-views). */
+  home?: string;
+  /** Share a session (and so the active project) with someone else, such as the canvas. */
+  session?: Session;
 }
 
 /** Every tool the server registers (PRD §7, plus link_module / unlink_module, plus the §9 Project tools). */
@@ -91,14 +128,16 @@ const Ref = {
 
 /** The Spatial Views MCP server: the AI draws Views, makes Gaps and pins docs in .spatial/. */
 export function createServer(opts: ServerOptions = {}): McpServer {
-  const spatial = new Spatial(opts.root ?? process.cwd());
-  const { views } = spatial;
+  const session =
+    opts.session ?? new Session(opts.global ? { ...(opts.home ? { home: opts.home } : {}) } : { repo: opts.root ?? process.cwd(), ...(opts.home ? { home: opts.home } : {}) });
+  /** The active project's data; refuses with "pick a project" until one is in use. */
+  const sp = () => session.spatial;
   const server = new McpServer({ name: "spatial-views", version: VERSION });
 
   /** Load a View by ref, change it, save it. */
   const editView = async (ref: string, change: (v: View) => View) => {
-    const v = resolveView(await views.listViews(), ref);
-    return views.save(change(v));
+    const v = resolveView(await sp().views.listViews(), ref);
+    return sp().views.save(change(v));
   };
 
   // ---- Read and show ------------------------------------------------------
@@ -106,7 +145,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   server.registerTool(
     "list_views",
     { description: "List the Views in .spatial/ (id, name, type, module count)." },
-    async () => json(await views.list()),
+    async () => guard(async () => json(await sp().views.list())),
   );
 
   server.registerTool(
@@ -119,7 +158,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ view, format }) =>
       guard(async () => {
-        const all = await views.listViews();
+        const all = await sp().views.listViews();
         const v = resolveView(all, view);
         if (format === "json") return json(v);
         return text(viewToXml(v, all.map(summarize)));
@@ -134,8 +173,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ view }) =>
       guard(async () => {
-        const v = resolveView(await views.listViews(), view);
-        await spatial.requestOpen(v.id);
+        const v = resolveView(await sp().views.listViews(), view);
+        await sp().requestOpen(v.id);
         return text(`asked the canvas to open ${v.name} (${v.id})`);
       }),
   );
@@ -160,11 +199,11 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ name, type, kind, id, from_module, in_view }) =>
       guard(async () => {
-        const all = await views.listViews();
+        const all = await sp().views.listViews();
         const newId = id ?? slugId(name, all.map((v) => v.id));
         if (all.some((v) => v.id === newId)) throw new UserError(`a View ${newId} already exists`);
         const parent = from_module ? resolveModule(all, from_module, in_view) : null;
-        const v = await views.save({
+        const v = await sp().views.save({
           id: newId,
           name,
           type: type ?? "sub-view",
@@ -172,7 +211,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
           modules: [],
           connections: [],
         });
-        if (parent) await views.save(linkModule(parent.view, parent.module.id, v.id));
+        if (parent) await sp().views.save(linkModule(parent.view, parent.module.id, v.id));
         return text(
           `created ${v.kind === "sequence" ? "sequence " : ""}${v.type} View ${v.name} (${v.id})` +
             (parent ? `, linked from ${parent.module.name} (${parent.view.id})` : ""),
@@ -236,8 +275,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ module, in_view, x, y }) =>
       guard(async () => {
-        const hit = resolveModule(await views.listViews(), module, in_view);
-        await views.save(moveModule(hit.view, hit.module.id, x, y));
+        const hit = resolveModule(await sp().views.listViews(), module, in_view);
+        await sp().views.save(moveModule(hit.view, hit.module.id, x, y));
         return text(`moved ${hit.module.name} to ${Math.round(x)}, ${Math.round(y)}`);
       }),
   );
@@ -255,8 +294,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ module, in_view, name, description }) =>
       guard(async () => {
-        const hit = resolveModule(await views.listViews(), module, in_view);
-        await views.save(updateModule(hit.view, hit.module.id, { name, description }));
+        const hit = resolveModule(await sp().views.listViews(), module, in_view);
+        await sp().views.save(updateModule(hit.view, hit.module.id, { name, description }));
         return text(`updated ${hit.module.id} on ${hit.view.id}`);
       }),
   );
@@ -278,22 +317,22 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ view, module, connection, message, confirm_view }) =>
       guard(async () => {
-        const v = resolveView(await views.listViews(), view);
+        const v = resolveView(await sp().views.listViews(), view);
         if (module) {
           const m = findModule(v, module);
-          await views.save(removeModule(v, m.id));
+          await sp().views.save(removeModule(v, m.id));
           return text(`removed ${m.name} (${m.id}) from ${v.id}`);
         }
         if (connection) {
-          await views.save(removeConnection(v, connection));
+          await sp().views.save(removeConnection(v, connection));
           return text(`removed connection ${connection} from ${v.id}`);
         }
         if (message) {
-          await views.save(removeMessage(v, message));
+          await sp().views.save(removeMessage(v, message));
           return text(`removed message ${message} from ${v.id}`);
         }
         if (confirm_view !== v.id) throw new UserError(`to remove the View itself, pass confirm_view: "${v.id}"`);
-        await views.remove(v.id);
+        await sp().views.remove(v.id);
         return text(`removed View ${v.name} (${v.id})`);
       }),
   );
@@ -308,10 +347,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ module, view, in_view }) =>
       guard(async () => {
-        const all = await views.listViews();
+        const all = await sp().views.listViews();
         const target = resolveView(all, view);
         const hit = resolveModule(all, module, in_view);
-        await views.save(linkModule(hit.view, hit.module.id, target.id));
+        await sp().views.save(linkModule(hit.view, hit.module.id, target.id));
         return text(`linked ${hit.module.name} (${hit.view.id}) to ${target.name} (${target.id})`);
       }),
   );
@@ -324,9 +363,9 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ module, in_view }) =>
       guard(async () => {
-        const hit = resolveModule(await views.listViews(), module, in_view);
+        const hit = resolveModule(await sp().views.listViews(), module, in_view);
         if (!hit.module.linked_view_id) return text(`${hit.module.name} has no link`);
-        await views.save(unlinkModule(hit.view, hit.module.id));
+        await sp().views.save(unlinkModule(hit.view, hit.module.id));
         return text(`removed the link from ${hit.module.name} (${hit.view.id})`);
       }),
   );
@@ -341,9 +380,9 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ module, in_view, path }) =>
       guard(async () => {
-        const rel = (await resolveDocPath(spatial.root, path)).rel;
-        const hit = resolveModule(await views.listViews(), module, in_view);
-        await views.save(addFilePointer(hit.view, hit.module.id, rel));
+        const rel = (await resolveDocPath(sp(), path)).rel;
+        const hit = resolveModule(await sp().views.listViews(), module, in_view);
+        await sp().views.save(addFilePointer(hit.view, hit.module.id, rel));
         return text(`${rel} is on ${hit.module.name} (${hit.view.id})`);
       }),
   );
@@ -381,8 +420,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ module, in_view, lane }) =>
       guard(async () => {
-        const hit = resolveModule(await views.listViews(), module, in_view);
-        const v = await views.save(assignLane(hit.view, hit.module.id, lane.trim() ? lane : null));
+        const hit = resolveModule(await sp().views.listViews(), module, in_view);
+        const v = await sp().views.save(assignLane(hit.view, hit.module.id, lane.trim() ? lane : null));
         const m = v.modules.find((x) => x.id === hit.module.id)!;
         const label = v.lanes?.find((l) => l.id === m.lane)?.label;
         return text(label ? `${m.name} is in lane ${label} (${v.id})` : `${m.name} is in no lane (${v.id})`);
@@ -438,7 +477,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         draft: z.boolean().optional().describe("a draft Gap, raised by an audit for a person to confirm (no OpenSpec change)"),
       },
     },
-    async (input) => guard(async () => json(await createGap(spatial, input))),
+    async (input) => guard(async () => json(await createGap(sp(), input))),
   );
 
   server.registerTool(
@@ -447,7 +486,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       description: "List Gaps (JSON), optionally for one View, state or milestone. States follow their OpenSpec change.",
       inputSchema: { view: Ref.view.optional(), state: GapStateSchema.optional(), milestone: z.string().optional() },
     },
-    async (filter) => guard(async () => json(await listGaps(spatial, filter))),
+    async (filter) => guard(async () => json(await listGaps(sp(), filter))),
   );
 
   server.registerTool(
@@ -466,7 +505,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         draft: z.boolean().optional().describe("false confirms a draft Gap"),
       },
     },
-    async ({ gap, ...patch }) => guard(async () => json(await updateGap(spatial, gap, patch))),
+    async ({ gap, ...patch }) => guard(async () => json(await updateGap(sp(), gap, patch))),
   );
 
   server.registerTool(
@@ -480,9 +519,9 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ gap, format }) =>
       guard(async () => {
-        const ctx = await buildContext(spatial, gap);
+        const ctx = await buildContext(sp(), gap);
         if (format === "json") return text(contextToJson(ctx));
-        return text(contextToXml(ctx, await views.list()));
+        return text(contextToXml(ctx, await sp().views.list()));
       }),
   );
 
@@ -508,15 +547,15 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ path, view, module, feature, gap, unpin }) =>
       guard(async () => {
-        const doc = await resolveDocPath(spatial.root, path);
+        const doc = await resolveDocPath(sp(), path);
         const rel = doc.rel;
-        const real = doc.source ? doc.abs : absPath(spatial.root, await resolveChangePath(spatial.root, rel));
+        const real = doc.source ? doc.abs : (await resolveDocPath(sp(), await resolveChangePath(sp().root, rel))).abs;
         if (!unpin && !(await stat(real).catch(() => null))) throw new UserError(`${rel} does not exist`);
-        const all = await views.listViews();
+        const all = await sp().views.listViews();
         let pin: Pin;
         let label: string;
         if (gap) {
-          const g = resolveGap(await spatial.gaps.all(), gap);
+          const g = resolveGap(await sp().gaps.all(), gap);
           pin = { path: rel, kind: "gap", gap_id: g.id };
           label = `Gap ${g.title}`;
         } else if (module) {
@@ -540,10 +579,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
           label = `View ${v.name}`;
         } else throw new UserError("say what to pin to: view, module, feature or gap");
         if (unpin) {
-          const n = await spatial.pins.remove(pin);
+          const n = await sp().pins.remove(pin);
           return text(n ? `unpinned ${rel} from ${label}` : `${rel} was not pinned to ${label}`);
         }
-        const added = await spatial.pins.add(pin);
+        const added = await sp().pins.add(pin);
         return text(added ? `pinned ${rel} to ${label}` : `${rel} is already pinned to ${label}`);
       }),
   );
@@ -561,8 +600,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     },
     async ({ view, module, gap, path }) =>
       guard(async () => {
-        let pins = await spatial.pins.list();
-        const all = await views.listViews();
+        let pins = await sp().pins.list();
+        const all = await sp().views.listViews();
         if (view && !module) {
           const v = resolveView(all, view);
           pins = pins.filter((p) => "view_id" in p && p.view_id === v.id);
@@ -572,11 +611,11 @@ export function createServer(opts: ServerOptions = {}): McpServer {
           pins = pins.filter((p) => p.kind === "module" && p.view_id === hit.view.id && p.module_id === hit.module.id);
         }
         if (gap) {
-          const g = resolveGap(await spatial.gaps.all(), gap);
+          const g = resolveGap(await sp().gaps.all(), gap);
           pins = pins.filter((p) => p.kind === "gap" && p.gap_id === g.id);
         }
         if (path) {
-          const rel = (await resolveDocPath(spatial.root, path)).rel;
+          const rel = (await resolveDocPath(sp(), path)).rel;
           pins = pins.filter((p) => p.path === rel || p.path.startsWith(`${rel}/`));
         }
         return json(pins);
@@ -592,12 +631,13 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         "draft_views, each flowchart becomes a draft View.",
       inputSchema: { path: z.string().min(1), draft_views: z.boolean().optional() },
     },
-    async ({ path, draft_views }) => guard(async () => json(await importDocs(spatial, path, draft_views === true))),
+    async ({ path, draft_views }) => guard(async () => json(await importDocs(sp(), path, draft_views === true))),
   );
 
   // ---- Projects (M1) ----------------------------------------------------------
 
-  registerProjectTools(server, spatial, guard, json, text);
+  registerProjectTools(server, session, guard, json, text);
+  registerSkillPrompts(server);
 
   return server;
 }

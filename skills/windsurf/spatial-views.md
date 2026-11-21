@@ -5,27 +5,35 @@ description: "Spatial Views: draw the system as Views (draw-system), scope a cha
 
 # Spatial Views skills
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 Use the `spatial-views` MCP tools. Pick the skill that fits:
 
-- **draw-system**: Draw (or update) this repo's architecture as Spatial Views and pin the existing specs and docs to it. Use when asked to draw, map or picture the system, or when .spatial/ has no Views yet.
+- **draw-system**: Draw (or update) a project's architecture as Spatial Views and pin the existing specs and docs to it. Use when asked to draw, map or picture the system, or when the project has no Views yet.
 - **gap-from-view**: Turn a change request into a Gap scoped to selected modules on a Spatial View (and an OpenSpec change when the repo uses OpenSpec). Use when asked to "make a Gap", plan a change, or scope work on the picture.
 - **build-gap**: Build a Gap from its Spatial Views context - get_context first, build only inside the scope, then archive the OpenSpec change, update the View and close the Gap. Use when asked to build, implement or apply a Gap.
-- **pre-audit**: Point Spatial Views at a set of repos, docs and diagram folders and draw the picture - High Level, one Repo View per repo, sequence Views for the main flows, swim lanes for the work split - pin the docs, write onboarding.md, and raise a draft Gap for every place docs and code disagree. Use for "pre-audit <project> <paths...>" on an empty or new project.
+- **pre-audit**: Create a project from a set of repos, docs and diagram folders and draw the picture - the System Overview, one Repo View per repo, sequence Views for the main flows, swim lanes for the work split - pin the docs, write onboarding.md, and raise a draft Gap for every place docs and code disagree. Use for "pre-audit <project> <paths...>" on an empty or new project.
 - **update-state**: Keep a Spatial Views project true - re-read only what changed in each source since its last audit, update the Views and file pointers, close Gaps whose code has landed, flag new drift as draft Gaps, and write a short changes report. Use for "update-state <project>" (no paths needed; the project knows its sources).
-- **post-audit**: Check the build against the spec - list every requirement in the pinned specs and docs, find evidence for each (a file, test or View) or mark it missing, write audit-report.md with a coverage figure pinned to High Level, and raise a Gap for each miss. Use for "post-audit <project>" or "did we build what the specs say?".
+- **post-audit**: Check the build against the spec - list every requirement in the pinned specs and docs, find evidence for each (a file, test or View) or mark it missing, write audit-report.md with a coverage figure pinned to the System Overview, and raise a Gap for each miss. Use for "post-audit <project>" or "did we build what the specs say?".
 
 ## draw-system
+
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
+### Start: pick the project
+1. `list_projects`, then `use_project` with the project's name. If it isn't listed, or you can't tell which one is meant, stop and ask (a new project starts with `pre-audit`).
+2. Every tool now works on that project only, and reads only its sources (`list_sources`). A path outside them is refused: don't look for another way in, ask for the folder to be added with `add_source`.
 
 Build the picture of the system with the `spatial-views` MCP tools. People see it live on the canvas (`npx spatial-views`).
 
 ### Steps
-1. `list_views`. If Views exist, `get_view` the top one first and update it rather than starting again.
-2. Read the repo: the top-level folders, the entry points, `openspec/project.md` and `openspec/specs/*/spec.md` when OpenSpec is used, and `docs/`.
-3. **High Level**: `create_view` with `type: "high-level"`. Add one module per deployable part or major component (`add_module`, with a one-line `description`), then `connect` them with short labels for what flows (`https`, `events`, `reads`).
+1. `list_views`. If Views exist, `get_view` the top one (the System Overview) first and update it rather than starting again.
+2. Read the project's sources: `scan_source` each one for the top-level folders, the entry points, `openspec/project.md` and `openspec/specs/*/spec.md` when OpenSpec is used, and the docs.
+3. **System Overview**: the project's high-level View (`create_view` with `type: "high-level"` only if there is none). Add one module per deployable part or major component (`add_module`, with a one-line `description`), then `connect` them with short labels for what flows (`https`, `events`, `reads`).
 4. **Drill down** only where it helps: `create_view` with `from_module` makes a sub-view linked from that module. Keep each View to 3–12 modules.
-5. **File pointers**: `add_file_pointer` for each module's main source folder or file.
-6. **Pin what exists**: for each OpenSpec spec, `pin` it to the module(s) it describes (`openspec/specs/<capability>/spec.md`). Pin PRDs, MDDs and Feature docs to the View, module or Feature they cover. Never edit the docs.
-7. `import_docs` on `docs/` (and `openspec/`) to list everything; pass `draft_views: true` only if asked to turn Mermaid flowcharts into draft Views.
+5. **File pointers**: `add_file_pointer` for each module's main source folder or file: `<source_id>:<path>` (repo-relative in a single-repo project).
+6. **Pin what exists**: for each OpenSpec spec, `pin` it to the module(s) it describes (`<source_id>:openspec/specs/<capability>/spec.md`). Pin PRDs, MDDs and Feature docs to the View, module or Feature they cover. Never edit the docs.
+7. In a single-repo project, `import_docs` on `docs/` (and `openspec/`) lists everything; pass `draft_views: true` only if asked to turn Mermaid flowcharts into draft Views.
 8. `open_view` the top View, and report: the Views drawn, which specs went on which modules, and anything left unpinned.
 
 ### Rules
@@ -34,6 +42,12 @@ Build the picture of the system with the `spatial-views` MCP tools. People see i
 - OpenSpec stays OpenSpec: read `openspec/`, never rewrite it.
 
 ## gap-from-view
+
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
+### Start: pick the project
+1. `list_projects`, then `use_project` with the project's name. If it isn't listed, or you can't tell which one is meant, stop and ask (a new project starts with `pre-audit`).
+2. Every tool now works on that project only, and reads only its sources (`list_sources`). A path outside them is refused: don't look for another way in, ask for the folder to be added with `add_source`.
 
 A Gap is one outcome, scoped to the modules it touches. The scope is what keeps the build from guessing.
 
@@ -53,6 +67,12 @@ A Gap is one outcome, scoped to the modules it touches. The scope is what keeps 
 
 ## build-gap
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
+### Start: pick the project
+1. `list_projects`, then `use_project` with the project's name. If it isn't listed, or you can't tell which one is meant, stop and ask (a new project starts with `pre-audit`).
+2. Every tool now works on that project only, and reads only its sources (`list_sources`). A path outside them is refused: don't look for another way in, ask for the folder to be added with `add_source`.
+
 ### Steps
 1. **Context first**: `get_context` with the Gap id (XML by default). It holds the Big Picture, the path down to the Gap's View, the Gap's modules with their connections and files, and the text of every pinned spec, change and doc. Read all of it before touching code. Note the token count.
 2. **Plan** from the change's `tasks.md` (or the Gap's intent). `update_gap` with `state: "building"`.
@@ -65,39 +85,52 @@ A Gap is one outcome, scoped to the modules it touches. The scope is what keeps 
 
 ### Rules
 - Never build from memory of the repo: build from `get_context`.
+- Build only in the project's sources. A file outside them is out of scope: stop and say so.
 - Don't widen the scope silently. If the work needs another module, stop and update the Gap.
 - Don't mark a Gap done while its tasks or tests are failing.
 
 ## pre-audit
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 `pre-audit <project> <path> <path> ...`, for example `pre-audit payments c:\git\api c:\git\web c:\git\worker c:\git\docs c:\git\diagrams`.
 
-Use the `spatial-views` MCP tools. The sources are only read: never write, move or reformat anything in them. Everything you make goes in this project's `.spatial/`.
+Use the `spatial-views` MCP tools. The sources are only read: never write, move or reformat anything in them. Everything you make goes in the project's own folder (`~/.spatial-views/projects/<slug>/`).
+
+### Start: the project
+1. `list_projects`. If `<project>` is there, `use_project` it. If not, `create_project` with that name: it starts with an empty System Overview and becomes the active project.
+2. Every tool now works on that project only, and reads only the folders you add next. Nothing else on disk is read, even if it sits next to them.
 
 ### Steps
-1. **Project.** `get_project`. If there is none, `create_project` with the project name.
-2. **Sources.** For each path, `add_source`. It is a repo if it has `.git`, else docs or diagrams. Pass `kind` when the folder name doesn't say which. Paths can be Windows or POSIX. Then `list_sources`.
-3. **Read repos.** `scan_source` on each repo: services, entry points, manifests, HTTP routes, queues, DB use, and how the repos call each other (cross-repo calls with a target). Open the entry points and route files the scan points at when you need more.
-4. **Read docs.** `scan_source` on each docs source: PRD, SDD, TDD, PBIs, OpenSpec and any `.md`. Read each one, and list the requirements, endpoints, queues and flows it states.
-5. **Read diagrams.** `scan_source` on each diagrams source. Mermaid and draw.io come back as nodes and edges. Open the images, PDFs and Miro CSVs it lists and read them yourself.
-6. **Draw.**
-   - A **High Level** View (`create_view`, `type: "high-level"`): one module per repo, plus the stores, queues and outside services they use, connected with short labels (`https`, `order.created`, `reads`).
-   - One **Repo View** per repo (`create_view`, `type: "repo"`, with `from_module` set to its High Level module): its main parts, with `add_file_pointer` on each module. Write pointers as `<source_id>:<path>`.
+1. **Sources.** For each path, `add_source` with the full path. It is a repo if it has `.git`, else docs or diagrams. Pass `kind` when the folder name doesn't say which. Paths can be Windows or POSIX. Each repo gets a module on the System Overview. Then `list_sources`. Add only the paths you were given.
+2. **Read repos.** `scan_source` on each repo: services, entry points, manifests, HTTP routes, queues, DB use, and how the repos call each other (cross-repo calls with a target). Open the entry points and route files the scan points at when you need more.
+3. **Read docs.** `scan_source` on each docs source: PRD, SDD, TDD, PBIs, OpenSpec and any `.md`. Read each one, and list the requirements, endpoints, queues and flows it states.
+4. **Read diagrams.** `scan_source` on each diagrams source. Mermaid and draw.io come back as nodes and edges. Open the images, PDFs and Miro CSVs it lists and read them yourself.
+5. **Draw.**
+   - The **System Overview** (made with the project, one module per repo already): add the stores, queues and outside services the repos use, and connect them with short labels (`https`, `order.created`, `reads`).
+   - One **Repo View** per repo (`create_view`, `type: "repo"`, with `from_module` set to its System Overview module): its main parts, with `add_file_pointer` on each module. Write pointers as `<source_id>:<path>`.
    - A **sequence View** for each main flow, such as checkout (`create_view` with `kind: "sequence"`). Add the participants left to right with `add_module`, then the calls in order with `add_message` (`async` for queues, `reply` for responses).
-7. **Pin.** `pin` each doc to the View or modules it describes. A doc in a source is `<source_id>:<path>`, for example `docs:pbis/PBI-2.md`.
-8. **Work split.** `set_lanes` on the High Level View: one lane per engineer or team (Engineer A, Engineer B, ...), from the docs or a sensible split. `assign_lane` each module. Connections between lanes are drawn as dependencies, showing who waits on whom.
-9. **Onboarding.** `save_report` named `onboarding`: what the system is, its parts, where to start reading (entry points and docs), and the main flows. It is pinned to High Level.
-10. **Drift.** Compare the docs and diagrams with the code. Each place they disagree becomes a draft Gap: `create_gap` with `draft: true`, on the modules involved, with a title that says what disagrees (for example "Documented GET /orders/:id is missing in api" or "Queue order.audit in worker is not documented"). Put the evidence in `intent`: the doc and line, and the file and line.
-11. **Record.** `record_audit` with `kind: "pre-audit"` and `report: "onboarding"`. This sets each source's last audit commit.
-12. `open_view` High Level, and report: the Views drawn, the lanes, the docs pinned, the drift Gaps raised, and anything you could not place.
+6. **Pin.** `pin` each doc to the View or modules it describes. A doc in a source is `<source_id>:<path>`, for example `docs:pbis/PBI-2.md`.
+7. **Work split.** `set_lanes` on the System Overview: one lane per engineer or team (Engineer A, Engineer B, ...), from the docs or a sensible split. `assign_lane` each module. Connections between lanes are drawn as dependencies, showing who waits on whom.
+8. **Onboarding.** `save_report` named `onboarding`: what the system is, its parts, where to start reading (entry points and docs), and the main flows. It is pinned to the System Overview.
+9. **Drift.** Compare the docs and diagrams with the code. Each place they disagree becomes a draft Gap: `create_gap` with `draft: true`, on the modules involved, with a title that says what disagrees (for example "Documented GET /orders/:id is missing in api" or "Queue order.audit in worker is not documented"). Put the evidence in `intent`: the doc and line, and the file and line.
+10. **Record.** `record_audit` with `kind: "pre-audit"` and `report: "onboarding"`. This sets each source's last audit commit.
+11. `open_view` the System Overview, and report: the Views drawn, the lanes, the docs pinned, the drift Gaps raised, and anything you could not place.
 
 ### Rules
 - Draw only what the code, docs or diagrams show. If you infer something, say so in the module's `description`.
 - Use names a person would use, not file names. Keep each View to 3 to 12 modules.
 - Never write to a source. Reports go only through `save_report`.
+- Read only the project's sources. If a flow leads to a folder that isn't one, say so; don't read it.
 - A drift Gap is a draft. A person decides whether the doc or the code is right.
 
 ## update-state
+
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
+### Start: pick the project
+1. `list_projects`, then `use_project` with the project's name. If it isn't listed, or you can't tell which one is meant, stop and ask (a new project starts with `pre-audit`).
+2. Every tool now works on that project only, and reads only its sources (`list_sources`). A path outside them is refused: don't look for another way in, ask for the folder to be added with `add_source`.
 
 `update-state <project>`. You don't need any paths: the project knows its sources.
 
@@ -124,6 +157,12 @@ Use the `spatial-views` MCP tools. The sources are only read.
 
 ## post-audit
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
+### Start: pick the project
+1. `list_projects`, then `use_project` with the project's name. If it isn't listed, or you can't tell which one is meant, stop and ask (a new project starts with `pre-audit`).
+2. Every tool now works on that project only, and reads only its sources (`list_sources`). A path outside them is refused: don't look for another way in, ask for the folder to be added with `add_source`.
+
 `post-audit <project>`: did we build what the specs say?
 
 Use the `spatial-views` MCP tools. The sources are only read.
@@ -141,7 +180,7 @@ Use the `spatial-views` MCP tools. The sources are only read.
    - a header line: the date, the project, and coverage `N% (met/total)`, with partial and missing counts;
    - a table: id, requirement, where it is stated, status, evidence;
    - a list of the misses.
-   It is pinned to High Level.
+   It is pinned to the System Overview.
 6. **Gaps.** For each missing or partial requirement, `create_gap` on the modules that should hold it. Use the requirement as the title and the evidence (or its absence) as the `intent`. Check `list_gaps` first so you don't raise a Gap twice.
 7. **Record.** `record_audit` with `kind: "post-audit"` and `report: "audit-report"`.
 8. Report the coverage figure, the misses and the Gaps raised.

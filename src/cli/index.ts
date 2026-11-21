@@ -1,33 +1,39 @@
 #!/usr/bin/env node
 import { createServer as createHttpServer } from "node:http";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { basename, extname, join, normalize, resolve, sep } from "node:path";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "../mcp/server.js";
 import { createApiHandler } from "../core/api.js";
-import { Spatial } from "../core/storage.js";
+import { homeDir, Session } from "../core/home.js";
+import { findWindowsHome, IDES, setup, type Ide } from "../core/setup.js";
 import { ViewWatcher } from "../core/watch.js";
 import { VERSION } from "../core/version.js";
 import { jsonSchemas } from "../core/schema.js";
-import { init, writeGenerated } from "../core/skills.js";
-import { ProjectStore } from "../core/project.js";
+import { detectWsl, init, writeGenerated } from "../core/skills.js";
 
 const HELP = `spatial-views ${VERSION}
 
 Usage:
-  npx spatial-views            open the canvas on http://127.0.0.1:4317 for the current repo
-  npx spatial-views mcp        run the MCP server on stdio (for Cursor, Claude Code, Windsurf)
-  npx spatial-views new <name> create a project folder <name>/ with .spatial/project.json; then add
-                               its sources (repos, docs, diagrams) with the pre-audit Skill
-  npx spatial-views init       add the Skills and MCP config for Cursor, Claude Code and Windsurf
-                               to this repo (--cursor / --claude / --windsurf for one; --force)
-  npx spatial-views schema     write the JSON Schemas for .spatial/ files to ./schema
+  npx spatial-views setup      install once: add spatial-views to the global MCP config of Cursor,
+                               Claude Code and Windsurf (the WSL form when in WSL), and the Skills
+                               to ~/.claude/skills (--cursor / --claude / --windsurf for some;
+                               --force replaces; --dry-run shows what it would write)
+  npx spatial-views            open the canvas on http://127.0.0.1:4317: your projects, or the repo
+                               in --dir (or here, when it has .spatial/)
+  npx spatial-views mcp        run the MCP server on stdio. --global: no project until use_project
+                               (what setup writes). Without it: the repo in --dir, or here
+  npx spatial-views init       one repo as its own project: the Skills and MCP config in this repo
+                               (--cursor / --claude / --windsurf for one; --force)
+  npx spatial-views schema     write the JSON Schemas for the data files to ./schema
 
 Options:
   --port <n>                   canvas port (default 4317)
-  --dir <path>                 the repo to open (default: the current directory)
-  --help, --version`;
+  --dir <path>                 a single-repo project to open
+  --help, --version
+
+Projects live in ${homeDir()} (SPATIAL_VIEWS_HOME to move it).`;
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -46,13 +52,13 @@ async function writeSchemas(outDir: string): Promise<void> {
   }
 }
 
-async function runMcp(root: string): Promise<void> {
-  await createServer({ root }).connect(new StdioServerTransport());
+async function runMcp(root: string, global: boolean): Promise<void> {
+  await createServer(global ? { global: true } : { root }).connect(new StdioServerTransport());
 }
 
-function runApp(port: number, root: string): void {
+function runApp(port: number, session: Session, label: string): void {
   const appDir = fileURLToPath(new URL("../app/", import.meta.url));
-  const api = createApiHandler(new Spatial(root), ViewWatcher.forRepo(root));
+  const api = createApiHandler(session, (sp) => ViewWatcher.forData(sp.dataDir, sp.localDir));
   const server = createHttpServer(async (req, res) => {
     if (await api(req, res)) return;
     const urlPath = decodeURIComponent((req.url ?? "/").split("?")[0] ?? "/");
@@ -70,13 +76,17 @@ function runApp(port: number, root: string): void {
     }
   });
   server.listen(port, "127.0.0.1", () => {
-    console.log(`Spatial Views on http://127.0.0.1:${port} (repo: ${root})`);
+    console.log(`Spatial Views on http://127.0.0.1:${port} (${label})`);
   });
 }
 
 const args = process.argv.slice(2);
 const dirAt = args.indexOf("--dir");
-const root = resolve(dirAt >= 0 && args[dirAt + 1] ? args[dirAt + 1]! : process.cwd());
+const dirGiven = dirAt >= 0 && !!args[dirAt + 1];
+const root = resolve(dirGiven ? args[dirAt + 1]! : process.cwd());
+const self = fileURLToPath(import.meta.url);
+// Run through npx: write npx into the config. Run from a clone: write this file's path.
+const launch = /[\\/](_npx|node_modules)[\\/]/.test(self) ? ["npx", "-y", "spatial-views"] : ["node", self];
 if (args.includes("--help") || args.includes("-h")) {
   console.log(HELP);
 } else if (args.includes("--version")) {
@@ -84,32 +94,28 @@ if (args.includes("--help") || args.includes("-h")) {
 } else if (args[0] === "init") {
   const pick = ["--cursor", "--claude", "--windsurf"].filter((f) => args.includes(f));
   const all = pick.length === 0;
-  const self = fileURLToPath(import.meta.url);
-  // Run through npx: write npx into the config. Run from a clone: write this file's path.
-  const launch = /[\\/](_npx|node_modules)[\\/]/.test(self) ? ["npx", "-y", "spatial-views"] : ["node", self];
   const log = await init({
     root,
     skillsDir: fileURLToPath(new URL("../../skills/", import.meta.url)),
     launch,
     targets: { cursor: all || pick.includes("--cursor"), claude: all || pick.includes("--claude"), windsurf: all || pick.includes("--windsurf") },
     force: args.includes("--force"),
+    wsl: detectWsl(),
   });
   console.log(log.join("\n"));
-} else if (args[0] === "new") {
-  const name = args[1];
-  if (!name || name.startsWith("-")) {
-    console.error("usage: npx spatial-views new <name>");
-    process.exitCode = 1;
-  } else {
-    const dir = resolve(root, name);
-    try {
-      const p = await new ProjectStore(dir).create(basename(dir));
-      console.log(`created project ${p.name} in ${dir}\nnext: cd ${name} && npx spatial-views init, then run pre-audit ${p.name} <paths>`);
-    } catch (err) {
-      console.error((err as Error).message);
-      process.exitCode = 1;
-    }
-  }
+} else if (args[0] === "setup") {
+  const pick = IDES.filter((i) => args.includes(`--${i}`));
+  const wsl = detectWsl();
+  const log = await setup({
+    launch,
+    ides: pick.length ? pick : (IDES as Ide[]),
+    wsl,
+    windowsHome: wsl ? await findWindowsHome() : null,
+    skillsDir: fileURLToPath(new URL("../../skills/", import.meta.url)),
+    force: args.includes("--force"),
+    dryRun: args.includes("--dry-run"),
+  });
+  console.log(log.join("\n"));
 } else if (args[0] === "skills") {
   // For this repo: rebuild skills/cursor and skills/windsurf from skills/claude.
   for (const f of await writeGenerated(fileURLToPath(new URL("../../skills/", import.meta.url)))) console.log(`wrote skills/${f}`);
@@ -117,9 +123,13 @@ if (args.includes("--help") || args.includes("-h")) {
   const o = args.indexOf("--out");
   await writeSchemas(resolve(o >= 0 && args[o + 1] ? args[o + 1]! : "schema"));
 } else if (args[0] === "mcp") {
-  await runMcp(root);
+  await runMcp(root, args.includes("--global"));
 } else {
   const i = args.indexOf("--port");
   const port = i >= 0 ? Number(args[i + 1]) : 4317;
-  runApp(Number.isInteger(port) && port > 0 ? port : 4317, root);
+  // A repo given with --dir, or one here with .spatial/ (0.1.0, init), opens as its own project;
+  // anywhere else the canvas starts on your projects.
+  const repo = !args.includes("--global") && (dirGiven || (await stat(join(root, ".spatial")).catch(() => null))?.isDirectory());
+  const session = new Session(repo ? { repo: root } : {});
+  runApp(Number.isInteger(port) && port > 0 ? port : 4317, session, repo ? `repo: ${root}` : `projects: ${homeDir()}`);
 }

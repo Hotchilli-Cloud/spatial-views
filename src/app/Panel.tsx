@@ -6,6 +6,7 @@ import { Markdown, splitDeltas } from "./Markdown.js";
 export type PanelState =
   | { kind: "gaps" }
   | { kind: "docs" }
+  | { kind: "sources" }
   | { kind: "doc"; path: string }
   | { kind: "change"; id: string }
   | { kind: "module"; moduleId: string };

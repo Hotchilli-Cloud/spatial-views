@@ -1,9 +1,15 @@
 ---
 name: post-audit
-description: Check the build against the spec - list every requirement in the pinned specs and docs, find evidence for each (a file, test or View) or mark it missing, write audit-report.md with a coverage figure pinned to High Level, and raise a Gap for each miss. Use for "post-audit <project>" or "did we build what the specs say?".
+description: Check the build against the spec - list every requirement in the pinned specs and docs, find evidence for each (a file, test or View) or mark it missing, write audit-report.md with a coverage figure pinned to the System Overview, and raise a Gap for each miss. Use for "post-audit <project>" or "did we build what the specs say?".
 ---
 
 # post-audit
+
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
+## Start: pick the project
+1. `list_projects`, then `use_project` with the project's name. If it isn't listed, or you can't tell which one is meant, stop and ask (a new project starts with `pre-audit`).
+2. Every tool now works on that project only, and reads only its sources (`list_sources`). A path outside them is refused: don't look for another way in, ask for the folder to be added with `add_source`.
 
 `post-audit <project>`: did we build what the specs say?
 
@@ -22,7 +28,7 @@ Use the `spatial-views` MCP tools. The sources are only read.
    - a header line: the date, the project, and coverage `N% (met/total)`, with partial and missing counts;
    - a table: id, requirement, where it is stated, status, evidence;
    - a list of the misses.
-   It is pinned to High Level.
+   It is pinned to the System Overview.
 6. **Gaps.** For each missing or partial requirement, `create_gap` on the modules that should hold it. Use the requirement as the title and the evidence (or its absence) as the `intent`. Check `list_gaps` first so you don't raise a Gap twice.
 7. **Record.** `record_audit` with `kind: "post-audit"` and `report: "audit-report"`.
 8. Report the coverage figure, the misses and the Gaps raised.

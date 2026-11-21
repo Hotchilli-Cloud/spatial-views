@@ -9,12 +9,20 @@ import { findChange, hasOpenSpec, listChanges, listSpecs, readChange, resolveCha
 import { absPath, repoPath } from "./paths.js";
 import { resolveDocPath } from "./project.js";
 import { GapStateSchema, PinSchema, ViewSchema } from "./schema.js";
-import type { Spatial } from "./storage.js";
-import { NotFoundError } from "./storage.js";
+import { Session } from "./home.js";
+import { NoProjectError } from "./scope.js";
+import { NotFoundError, Spatial } from "./storage.js";
 import type { SpatialEvent, ViewWatcher } from "./watch.js";
 
+/** Makes the watcher for a project's data, when the canvas switches project. */
+export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
+
 /**
- * The canvas's local HTTP API over `.spatial/` (127.0.0.1 only):
+ * The canvas's local HTTP API over the active project (127.0.0.1 only):
+ *   GET  /api/projects           {projects, active}: every project, and the active one's slug
+ *   POST /api/projects           create a project ({name}) and switch to it
+ *   POST /api/projects/use       switch project ({project}: slug or name)
+ *   GET  /api/project            the active project: name, slug, sources, audits
  *   GET  /api/views              summaries
  *   GET  /api/views/:id          one View (JSON)
  *   PUT  /api/views/:id          save a View
@@ -32,14 +40,38 @@ import type { SpatialEvent, ViewWatcher } from "./watch.js";
  *   POST /api/draft-view         a draft View from a Mermaid flowchart ({path, index})
  *   GET  /api/events             Server-Sent Events, one per change in .spatial/, from
  *                                MCP or anyone: `view` and `gap` ({id, removed}),
- *                                `pins`, and `open_view` (open_view asked to show a View)
+ *                                `pins`, `open_view` (open_view asked to show a View), and
+ *                                `project` (the canvas switched project)
+ * Every other route needs an active project: with none it answers 409.
  * Returns false for any other path, so the caller can serve the app.
  *
  * Only requests addressed to this machine are answered (a Host check against
  * DNS rebinding), and writes must be JSON (so another site's page can't post here).
  */
-export function createApiHandler(spatial: Spatial, watcher?: ViewWatcher) {
-  const store = spatial.views;
+export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher | WatcherFactory) {
+  const session = target instanceof Session ? target : Session.fixed(target);
+  // Live events come from the active project's watcher; switching project swaps it.
+  const listeners = new Set<(name: string, data: unknown) => void>();
+  const emit = (name: string, data: unknown) => listeners.forEach((fn) => fn(name, data));
+  let watcher: ViewWatcher | null = null;
+  let off: (() => void) | null = null;
+  const attach = (w: ViewWatcher | null) => {
+    off?.();
+    watcher = w;
+    // `open` is EventSource's own connection event, so open_view requests go out as `open_view`.
+    off = w ? w.subscribe((e: SpatialEvent) => emit(e.type === "open" ? "open_view" : e.type, e)) : null;
+  };
+  if (typeof watch === "function") {
+    if (session.hasProject) attach(watch(session.spatial));
+    session.onChange((ws) => {
+      const old = watcher;
+      attach(ws ? watch(ws.spatial) : null);
+      old?.close();
+      emit("project", { slug: ws?.slug ?? null });
+    });
+  } else if (watch) attach(watch);
+  const live = typeof watch === "function" || watch !== undefined;
+
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const path = url.pathname;
@@ -53,22 +85,42 @@ export function createApiHandler(spatial: Spatial, watcher?: ViewWatcher) {
     if (req.method !== "GET" && !(req.headers["content-type"] ?? "").includes("application/json"))
       return send(415, { error: "send JSON" }), true;
 
-    if (path === "/api/events" && req.method === "GET" && watcher) {
+    if (path === "/api/events" && req.method === "GET" && live) {
       res.writeHead(200, {
         "content-type": "text/event-stream; charset=utf-8",
         "cache-control": "no-cache",
         connection: "keep-alive",
       });
       res.write("retry: 1000\n: connected\n\n");
-      // `open` is EventSource's own connection event, so open_view requests go out as `open_view`.
-      const name = (e: SpatialEvent) => (e.type === "open" ? "open_view" : e.type);
-      const off = watcher.subscribe((e) => res.write(`event: ${name(e)}\ndata: ${JSON.stringify(e)}\n\n`));
+      const fn = (name: string, data: unknown) => res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+      listeners.add(fn);
       const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
-      req.on("close", () => (off(), clearInterval(ping)));
+      req.on("close", () => (listeners.delete(fn), clearInterval(ping)));
       return true;
     }
     const route = `${req.method} ${path}`;
     try {
+      // ---- Projects (work with no project active)
+      if (route === "GET /api/projects") {
+        const projects = await session.list();
+        return send(200, { projects, active: projects.find((p) => p.active)?.slug ?? null }), true;
+      }
+      if (route === "POST /api/projects") {
+        const { name } = z.object({ name: z.string() }).parse(await readJson(req));
+        const ws = await session.create(name);
+        return send(201, await ws.info()), true;
+      }
+      if (route === "POST /api/projects/use") {
+        const { project } = z.object({ project: z.string() }).parse(await readJson(req));
+        const ws = await session.use(project);
+        return send(200, await ws.info()), true;
+      }
+
+      // Everything else is the active project's.
+      const spatial = session.spatial;
+      const store = spatial.views;
+      if (route === "GET /api/project") return send(200, await session.current.info()), true;
+
       if (route === "GET /api/open") {
         const raw = await readFile(spatial.openFile, "utf8").catch(() => null);
         const want = raw ? (JSON.parse(raw) as { view_id?: string; at?: string }) : {};
@@ -120,10 +172,10 @@ export function createApiHandler(spatial: Spatial, watcher?: ViewWatcher) {
       if (route === "GET /api/pins") return send(200, await spatial.pins.read()), true;
       if (route === "POST /api/pins" || route === "POST /api/pins/remove") {
         const pin = PinSchema.parse(await readJson(req));
-        const doc = await resolveDocPath(spatial.root, pin.path);
+        const doc = await resolveDocPath(spatial, pin.path);
         pin.path = doc.rel;
         if (route.endsWith("/remove")) return send(200, { removed: await spatial.pins.remove(pin) }), true;
-        const real = doc.source ? doc.abs : absPath(spatial.root, await resolveChangePath(spatial.root, pin.path));
+        const real = doc.source ? doc.abs : (await resolveDocPath(spatial, await resolveChangePath(spatial.root, pin.path))).abs;
         if (!(await stat(real).catch(() => null)))
           throw new UserError(`${pin.path} does not exist`);
         return send(200, { added: await spatial.pins.add(pin) }), true;
@@ -146,11 +198,11 @@ export function createApiHandler(spatial: Spatial, watcher?: ViewWatcher) {
         return send(200, { sources, docs, openspec }), true;
       }
       if (route === "GET /api/doc") {
-        const doc = await resolveDocPath(spatial.root, url.searchParams.get("path") ?? "");
+        const doc = await resolveDocPath(spatial, url.searchParams.get("path") ?? "");
         const rel = doc.source ? doc.rel : await resolveChangePath(spatial.root, doc.rel);
         if (!rel.toLowerCase().endsWith(".md") || rel.startsWith(".spatial-local/"))
           throw new UserError("only .md docs are served");
-        const text = await readFile(doc.source ? doc.abs : absPath(spatial.root, rel), "utf8").catch(() => {
+        const text = await readFile(doc.source ? doc.abs : (await resolveDocPath(spatial, rel)).abs, "utf8").catch(() => {
           throw new NotFoundError(`no doc ${rel}`);
         });
         const mermaid = mermaidBlocks(text).map(({ index, title, flowchart }) => ({ index, title, flowchart }));
@@ -184,6 +236,7 @@ export function createApiHandler(spatial: Spatial, watcher?: ViewWatcher) {
       }
       return send(405, { error: "method not allowed" }), true;
     } catch (err) {
+      if (err instanceof NoProjectError) return send(409, { error: err.message }), true;
       if (err instanceof NotFoundError) return send(404, { error: err.message }), true;
       if (err instanceof UserError) return send(400, { error: err.message }), true;
       if (err instanceof ZodError) return send(400, { error: err.issues.map((i) => i.message).join("; ") }), true;

@@ -12,6 +12,8 @@ import { LinkPicker } from "./LinkPicker.js";
 import { extraNodeTypes, flowEdges, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type ExtraNode } from "./LaneNodes.js";
 import { ModuleNode, type BadgeKind, type ModuleNodeType } from "./ModuleNode.js";
 import { ChangeView, DocsPanel, DocView, GapsPanel, ModulePanel, moduleInfo, type PanelState } from "./Panel.js";
+import { ProjectSelect, SourcesPanel } from "./Projects.js";
+import type { ProjectListing } from "./api.js";
 
 const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
 
@@ -32,7 +34,21 @@ const writeHash = (trail: string[]) => {
   if (location.hash !== h) history.replaceState(null, "", h);
 };
 
-export function App() {
+export interface AppProps {
+  projects: ProjectListing[];
+  /** The active project's slug. The canvas is remounted on a switch. */
+  project: string;
+  onSwitch: (slug: string) => void;
+  onNew: () => void;
+  /** Someone switched project (another tab): ask the server which one is active now. */
+  onProjectChanged: () => void;
+}
+
+export function App(props: AppProps) {
+  /** Bumped on every live change, so panels that read the project read it again. */
+  const [changeCount, setChangeCount] = useState(0);
+  const onProjectChanged = useRef(props.onProjectChanged);
+  onProjectChanged.current = props.onProjectChanged;
   const [views, setViews] = useState<ViewSummary[]>([]);
   const [trail, setTrail] = useState<string[]>([]);
   const [view, setView] = useState<View | null>(null);
@@ -105,6 +121,7 @@ export function App() {
     const es = new EventSource(api.eventsUrl);
     es.addEventListener("view", (msg) => {
       const e = JSON.parse((msg as MessageEvent<string>).data) as { id: string; removed: boolean };
+      setChangeCount((n) => n + 1);
       void (async () => {
         const list = await refreshViews().catch(() => null);
         const open = viewRef.current;
@@ -115,7 +132,7 @@ export function App() {
           return;
         }
         if (e.id !== open.id) return;
-        if (e.removed) return show("This view was removed from .spatial/");
+        if (e.removed) return show("This view was removed");
         const fresh = await api.get(e.id).catch(() => null);
         if (fresh && viewRef.current?.id === fresh.id && JSON.stringify(fresh) !== JSON.stringify(viewRef.current)) {
           setView(fresh);
@@ -123,6 +140,7 @@ export function App() {
       })();
     });
     const side = () => void refreshSide().catch(() => undefined);
+    es.addEventListener("project", () => onProjectChanged.current());
     es.addEventListener("gap", side);
     es.addEventListener("pins", side);
     // open_view (MCP): show the View it asked for, with breadcrumbs down to it.
@@ -145,7 +163,7 @@ export function App() {
       return [...stack, p];
     });
   }, []);
-  const togglePanel = (kind: "gaps" | "docs") =>
+  const togglePanel = (kind: "gaps" | "docs" | "sources") =>
     setPanel((stack) => (stack.length === 1 && stack[0]!.kind === kind ? [] : [{ kind }]));
 
   const onBadge = useCallback((moduleId: string, _kind: BadgeKind) => openPanel({ kind: "module", moduleId }, true), [openPanel]);
@@ -325,23 +343,23 @@ export function App() {
   const nameOf = (id: string) => views.find((v) => v.id === id)?.name ?? id;
   const milestones = [...new Set(gaps.map((g) => g.milestone).filter((m): m is string => !!m))].sort();
   const top = panel[panel.length - 1];
-  const panelTitle =
-    top?.kind === "gaps"
-      ? "Gaps"
-      : top?.kind === "docs"
-        ? "Docs"
-        : top?.kind === "doc"
-          ? top.path.split("/").pop()
-          : top?.kind === "change"
-            ? top.id
-            : top?.kind === "module"
-              ? (moduleOf(top.moduleId)?.name ?? "Module")
-              : "";
+  const TITLES: Partial<Record<PanelState["kind"], string>> = { gaps: "Gaps", sources: "Sources", docs: "Docs" };
+  const panelTitle = !top
+    ? ""
+    : (TITLES[top.kind] ??
+      (top.kind === "doc"
+        ? top.path.split("/").pop()
+        : top.kind === "change"
+          ? top.id
+          : top.kind === "module"
+            ? (moduleOf(top.moduleId)?.name ?? "Module")
+            : ""));
 
   return (
     <div className="sv-app">
       <header className="sv-header">
         <span className="sv-brand">Spatial Views</span>
+        <ProjectSelect projects={props.projects} project={props.project} onSwitch={props.onSwitch} onNew={props.onNew} />
         <nav className="sv-crumbs" aria-label="Breadcrumbs" data-testid="sv-crumbs">
           {trail.map((id, i) => (
             <span key={`${id}-${i}`} className="sv-crumb">
@@ -383,11 +401,19 @@ export function App() {
           >
             Docs
           </button>
+          <button
+            type="button"
+            className={`sv-tool${top?.kind === "sources" ? " is-on" : ""}`}
+            aria-pressed={top?.kind === "sources"}
+            onClick={() => togglePanel("sources")}
+          >
+            Sources
+          </button>
         </div>
       </header>
       <div className="sv-body">
         <main className="sv-canvas" ref={canvasRef} onContextMenu={(e) => e.preventDefault()}>
-          {loaded && !view && <div className="sv-empty">No views in .spatial/ yet.</div>}
+          {loaded && !view && <div className="sv-empty">No views yet.</div>}
           <ReactFlow
             key={view?.id ?? "none"}
             nodes={nodes}
@@ -474,6 +500,7 @@ export function App() {
                   onFeature={(ids) => (setHighlight(new Set(ids)), setActiveGap(null))}
                 />
               )}
+              {top.kind === "sources" && <SourcesPanel version={changeCount} />}
               {top.kind === "docs" && <DocsPanel index={docs} onOpen={(p) => openPanel(p)} onImport={importFolder} />}
               {top.kind === "doc" && <DocView path={top.path} onDraft={(p, i) => void draft(p, i)} />}
               {top.kind === "change" && <ChangeView id={top.id} />}
