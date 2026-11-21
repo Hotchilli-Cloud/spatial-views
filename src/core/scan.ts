@@ -215,6 +215,8 @@ const ROUTE_PATTERNS: RegExp[] = [
   // Go: http.HandleFunc("/x", r.HandleFunc("/x"
   /\b(?:http|mux|r|router)\s*\.\s*(Handle(?:Func)?)\s*\(\s*"([^"]+)"/g,
 ];
+// A small route table: route("GET", "/x", ...), on('POST', '/x' ...), handle("GET", "/x"
+const ROUTE_TABLE = /\b(?:route|addRoute|on|handle|register)\s*\(\s*["'](GET|POST|PUT|PATCH|DELETE)["']\s*,\s*["'`](\/[^"'`]*)["'`]/g;
 // Flask: @app.route("/x", methods=["POST"])
 const FLASK = /@\s*(?:app|bp|blueprint)\s*\.\s*route\s*\(\s*["']([^"']+)["'](?:[^)]*methods\s*=\s*\[([^\]]*)\])?/g;
 // A plain node:http server: `if (req.method === "POST" && url === "/orders")`, either order.
@@ -253,6 +255,8 @@ function scanCode(rel: string, text: string, lim: ScanLimits, out: ScanResult, o
       const method = /^handle/i.test(m[1]!) ? "ANY" : m[1]!.toUpperCase();
       push(out.http_routes, { method, path: m[2]!, file: rel, line: lineOf(text, m.index) }, lim, out);
     }
+  for (const m of text.matchAll(ROUTE_TABLE))
+    push(out.http_routes, { method: m[1]!, path: m[2]!, file: rel, line: lineOf(text, m.index) }, lim, out);
   for (const m of text.matchAll(FLASK)) {
     const methods = m[2] ? [...m[2].matchAll(/["'](\w+)["']/g)].map((x) => x[1]!.toUpperCase()) : ["GET"];
     for (const method of methods) push(out.http_routes, { method, path: m[1]!, file: rel, line: lineOf(text, m.index) }, lim, out);

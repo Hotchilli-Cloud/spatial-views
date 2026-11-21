@@ -14,7 +14,7 @@ npx spatial-views init   # Skills + MCP config for Cursor, Claude Code and Winds
 npx spatial-views        # the canvas on http://127.0.0.1:4317
 ```
 
-The exact MCP config for each editor is in [docs/install.md](docs/install.md). To try it on a small system that uses OpenSpec, see [examples/shop](examples/shop).
+The exact MCP config for each editor is in [docs/install.md](docs/install.md). To try the three commands, use [examples/shop](examples/shop): three repos, docs and diagrams, with two deliberate drifts. For a single repo that uses OpenSpec, see [examples/shop-openspec](examples/shop-openspec).
 
 ## Three commands
 
@@ -68,7 +68,7 @@ The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), [`gap-from-view`
 npm install
 npm run build      # the canvas (Vite) and the CLI / MCP server (tsc)
 npm test           # unit tests (vitest)
-npm run test:ui    # Playwright, including the end-to-end flow on examples/shop
+npm run test:ui    # Playwright, including the end-to-end flow on examples/shop-openspec
 ```
 
 ## Credits
