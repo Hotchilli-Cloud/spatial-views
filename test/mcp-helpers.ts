@@ -8,6 +8,8 @@ import { Spatial } from "../src/core/storage.js";
 
 export interface Harness {
   root: string;
+  /** The Spatial Views home folder for this test (SPATIAL_VIEWS_HOME), empty to start with. */
+  home: string;
   spatial: Spatial;
   call: (name: string, args?: Record<string, unknown>) => Promise<{ text: string; isError: boolean }>;
   /** Call a tool that answers JSON, and parse it (fails the test on a tool error). */
@@ -16,9 +18,10 @@ export interface Harness {
   close: () => Promise<void>;
 }
 
-/** A temp repo with a small system drawn, and an MCP client on the server for it. */
+/** A temp repo with a small system drawn, and an MCP client on the server for it (a single-repo project). */
 export async function harness(opts: { openspec?: boolean } = {}): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), "sv-mcp-"));
+  const home = await mkdtemp(join(tmpdir(), "sv-home-"));
   const spatial = new Spatial(root);
   await spatial.views.save({
     id: "high-level",
@@ -60,9 +63,45 @@ export async function harness(opts: { openspec?: boolean } = {}): Promise<Harnes
     await write("openspec/specs/caching/spec.md", "# Caching\n");
   }
   const [c, s] = InMemoryTransport.createLinkedPair();
-  await createServer({ root }).connect(s);
+  await createServer({ root, home }).connect(s);
+  const client = await connect(c);
+  return {
+    root,
+    home,
+    spatial,
+    ...calls(client),
+    write,
+    close: async () => {
+      await client.close();
+      await rm(root, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true });
+    },
+  };
+}
+
+/** The global install: no project active, an empty home folder. */
+export async function globalHarness(): Promise<{ home: string; close: () => Promise<void> } & ReturnType<typeof calls>> {
+  const home = await mkdtemp(join(tmpdir(), "sv-home-"));
+  const [c, s] = InMemoryTransport.createLinkedPair();
+  await createServer({ global: true, home }).connect(s);
+  const client = await connect(c);
+  return {
+    home,
+    ...calls(client),
+    close: async () => {
+      await client.close();
+      await rm(home, { recursive: true, force: true });
+    },
+  };
+}
+
+async function connect(c: Parameters<Client["connect"]>[0]): Promise<Client> {
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(c);
+  return client;
+}
+
+function calls(client: Client) {
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const res = (await client.callTool({ name, arguments: args })) as {
       content: { type: string; text: string }[];
@@ -70,20 +109,10 @@ export async function harness(opts: { openspec?: boolean } = {}): Promise<Harnes
     };
     return { text: res.content.map((x) => x.text).join("\n"), isError: res.isError === true };
   };
-  const data = async (name: string, args: Record<string, unknown> = {}) => {
+  const data = async <T = any>(name: string, args: Record<string, unknown> = {}): Promise<T> => {
     const r = await call(name, args);
     if (r.isError) throw new Error(`${name} failed: ${r.text}`);
-    return JSON.parse(r.text);
+    return JSON.parse(r.text) as T;
   };
-  return {
-    root,
-    spatial,
-    call,
-    data,
-    write,
-    close: async () => {
-      await client.close();
-      await rm(root, { recursive: true, force: true });
-    },
-  };
+  return { call, data };
 }

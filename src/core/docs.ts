@@ -5,6 +5,8 @@ import { slugId } from "./links.js";
 import { flowToView, isFlowchart, parseFlowchart } from "./mermaid.js";
 import { hasOpenSpec, listChanges, listSpecs } from "./openspec.js";
 import { absPath, repoPath } from "./paths.js";
+import { resolveDocPath } from "./project.js";
+import { realInside } from "./scope.js";
 import type { View } from "./schema.js";
 import type { Spatial } from "./storage.js";
 
@@ -77,8 +79,9 @@ export function mermaidBlocks(md: string): MermaidBlock[] {
 
 /** A draft View from the n-th Mermaid block of a doc. */
 export async function draftViewFromDoc(spatial: Spatial, path: string, index: number): Promise<View> {
-  const rel = repoPath(spatial.root, path);
-  const md = await readFile(absPath(spatial.root, rel), "utf8").catch(() => {
+  const doc = await resolveDocPath(spatial, path);
+  const rel = doc.rel;
+  const md = await readFile(doc.abs, "utf8").catch(() => {
     throw new UserError(`cannot read ${rel}`);
   });
   const block = mermaidBlocks(md).find((b) => b.index === index);
@@ -109,7 +112,10 @@ export interface ImportReport {
  * flowchart becomes a draft View (one per block; importing again keeps it).
  */
 export async function importDocs(spatial: Spatial, path: string, draftViews = false): Promise<ImportReport> {
+  if (spatial.mode === "home")
+    throw new UserError("in a project, docs are read where they are: scan_source the docs source, then pin each doc as <source_id>:<path>");
   const rel = repoPath(spatial.root, path);
+  await realInside({ id: "repo", abs: spatial.root }, absPath(spatial.root, rel));
   if (!(await isDir(join(spatial.root, rel)))) throw new UserError(`${rel} is not a folder`);
   if (!DEFAULT_SOURCES.includes(rel) && rel !== ".") await spatial.pins.addSource(rel);
   const docs = await walkMarkdown(spatial.root, rel);

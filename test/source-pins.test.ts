@@ -14,7 +14,7 @@ beforeEach(async () => {
   await mkdir(join(outside, "docs/pbis"), { recursive: true });
   await writeFile(join(outside, "docs/prd.md"), "# PRD\n\nThe API SHALL list products.\n");
   await writeFile(join(outside, "docs/pbis/PBI-1.md"), "# PBI-1\n");
-  await h.call("create_project", { name: "shop" });
+  // The temp repo is a single-repo project; the docs folder is one of its sources.
   await h.call("add_source", { path: join(outside, "docs") });
 });
 afterEach(async () => {

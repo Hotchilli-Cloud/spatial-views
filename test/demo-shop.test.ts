@@ -105,8 +105,8 @@ describe("examples/shop, end to end", () => {
     const head = git(join(src, "api"), "rev-parse", "HEAD");
     expect(r.sources.find((s: { id: string }) => s.id === "api").last_audit_sha).toBe(head);
     expect(r.sources.find((s: { id: string }) => s.id === "docs").last_audit_sha).toBe(r.audit.at);
-    expect((await h.call("save_report", { name: "onboarding", markdown: "# Shop\n" })).text).toContain("pinned to View High Level");
-    expect((await h.call("pin", { path: "docs:pbis/PBI-3-order-status.md", module: "API Gateway" })).isError).toBe(false);
+    expect((await h.call("save_report", { name: "onboarding", markdown: "# Shop\n" })).text).toContain("pinned to View System Overview");
+    expect((await h.call("pin", { path: "docs:pbis/PBI-3-order-status.md", view: "System Overview" })).isError).toBe(false);
   });
 
   it("never wrote to a source", () => {

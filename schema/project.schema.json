@@ -1,12 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/project.schema.json",
-  "title": "Spatial Views: a project and its sources (.spatial/project.json)",
+  "title": "Spatial Views: a project and its sources (~/.spatial-views/projects/<slug>/project.json)",
   "type": "object",
   "properties": {
     "name": {
       "type": "string",
       "minLength": 1
+    },
+    "slug": {
+      "type": "string"
     },
     "created": {
       "type": "string"
@@ -20,6 +23,9 @@
           "id": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "name": {
+            "type": "string"
           },
           "kind": {
             "type": "string",

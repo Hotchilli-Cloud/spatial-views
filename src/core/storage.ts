@@ -88,10 +88,10 @@ class JsonDir<T extends { id: string }> {
   }
 }
 
-/** Views live one per file in `<repo>/.spatial/views/<id>.json`. */
+/** Views live one per file in `<data>/views/<id>.json` (`<repo>/.spatial/views/` for a repo). */
 export class ViewStore extends JsonDir<View> {
-  constructor(repoRoot: string) {
-    super(join(repoRoot, ".spatial", "views"), ViewSchema, "View");
+  constructor(repoRoot: string, dataDir = join(repoRoot, ".spatial")) {
+    super(join(dataDir, "views"), ViewSchema, "View");
   }
 
   listViews(): Promise<View[]> {
@@ -103,10 +103,10 @@ export class ViewStore extends JsonDir<View> {
   }
 }
 
-/** Gaps live one per file in `<repo>/.spatial/gaps/<id>.json`. */
+/** Gaps live one per file in `<data>/gaps/<id>.json`. */
 export class GapStore extends JsonDir<Gap> {
-  constructor(repoRoot: string) {
-    super(join(repoRoot, ".spatial", "gaps"), GapSchema, "Gap");
+  constructor(repoRoot: string, dataDir = join(repoRoot, ".spatial")) {
+    super(join(dataDir, "gaps"), GapSchema, "Gap");
   }
 }
 
@@ -127,12 +127,12 @@ function normalPin(p: Pin): Pin {
   }
 }
 
-/** The pin map, `<repo>/.spatial/pins.json`. */
+/** The pin map, `<data>/pins.json`. */
 export class PinStore {
   readonly file: string;
 
-  constructor(repoRoot: string) {
-    this.file = join(repoRoot, ".spatial", "pins.json");
+  constructor(repoRoot: string, dataDir = join(repoRoot, ".spatial")) {
+    this.file = join(dataDir, "pins.json");
   }
 
   async read(): Promise<PinsFile> {
@@ -182,21 +182,43 @@ export class PinStore {
   }
 }
 
-/** Everything in a repo's `.spatial/`. */
+export interface SpatialOptions {
+  /** Where views/, gaps/, pins.json, project.json and reports/ are (default `<root>/.spatial`). */
+  dataDir?: string;
+  /** Where the never-committed UI hand-off files are (default `<root>/.spatial-local`). */
+  localDir?: string;
+  /**
+   * `repo`: a single-repo project (0.1.0 `init`): plain paths are repo-relative.
+   * `home`: a project in the home folder: files are only ever read from its sources.
+   */
+  mode?: "repo" | "home";
+}
+
+/**
+ * One project's data. For a repo (0.1.0, `init`): the repo's `.spatial/`. For a
+ * project in the home folder: `~/.spatial-views/projects/<slug>/`, with `root`
+ * the same folder.
+ */
 export class Spatial {
   readonly views: ViewStore;
   readonly gaps: GapStore;
   readonly pins: PinStore;
+  readonly dataDir: string;
+  readonly localDir: string;
+  readonly mode: "repo" | "home";
 
-  constructor(readonly root: string) {
-    this.views = new ViewStore(root);
-    this.gaps = new GapStore(root);
-    this.pins = new PinStore(root);
+  constructor(readonly root: string, opts: SpatialOptions = {}) {
+    this.dataDir = opts.dataDir ?? join(root, ".spatial");
+    this.localDir = opts.localDir ?? join(root, ".spatial-local");
+    this.mode = opts.mode ?? "repo";
+    this.views = new ViewStore(root, this.dataDir);
+    this.gaps = new GapStore(root, this.dataDir);
+    this.pins = new PinStore(root, this.dataDir);
   }
 
   /** The local, never-committed UI hand-off file (open_view writes it, the canvas follows it). */
   get openFile(): string {
-    return join(this.root, ".spatial-local", "open.json");
+    return join(this.localDir, "open.json");
   }
 
   async requestOpen(viewId: string): Promise<void> {

@@ -58,18 +58,17 @@ describe("project tools", () => {
     await rm(outside, { recursive: true, force: true });
   });
 
-  it("create_project writes project.json once, and get_project reads it", async () => {
-    expect((await h.call("get_project")).isError).toBe(true);
-    const p = await h.data("create_project", { name: "shop" });
-    expect(p).toMatchObject({ name: "shop", sources: [], audits: [] });
-    expect(ProjectSchema.parse(JSON.parse(await readFile(join(h.root, ".spatial/project.json"), "utf8")))).toEqual(p);
-    expect(await exists(join(h.root, ".spatial/reports"))).toBe(true);
-    expect((await h.call("create_project", { name: "again" })).isError).toBe(true);
-    expect(await h.data("get_project")).toEqual(p);
+  it("a 0.1.0 repo with no project.json reads as a single-repo project; add_source writes .spatial/project.json", async () => {
+    const name = h.root.split(/[\\/]/).pop()!;
+    expect(await h.data("get_project")).toMatchObject({ name, kind: "repo", sources: [], audits: [] });
+    expect(await exists(join(h.root, ".spatial/project.json"))).toBe(false);
+    await h.call("add_source", { path: join(outside, "docs") });
+    const p = ProjectSchema.parse(JSON.parse(await readFile(join(h.root, ".spatial/project.json"), "utf8")));
+    expect(p.sources.map((s) => s.id)).toEqual(["docs"]);
+    expect((await h.data("list_projects"))[0]).toMatchObject({ kind: "repo", active: true });
   });
 
   it("add_source detects the kind, dedupes, and refuses missing folders and the project itself", async () => {
-    await h.call("create_project", { name: "shop" });
     const api = await h.data("add_source", { path: join(outside, "api") });
     expect(api).toMatchObject({ added: true, source: { id: "api", kind: "repo" } });
     expect((await h.data("add_source", { path: join(outside, "docs") })).source.kind).toBe("docs");
@@ -87,14 +86,12 @@ describe("project tools", () => {
   });
 
   it("two folders with the same name get different ids", async () => {
-    await h.call("create_project", { name: "shop" });
     await mkdir(join(outside, "other/api"), { recursive: true });
     await h.call("add_source", { path: join(outside, "api") });
     expect((await h.data("add_source", { path: join(outside, "other/api") })).source.id).toBe("api-2");
   });
 
   it("record_audit sets last_audit_sha from git, from shas, or the time", async () => {
-    await h.call("create_project", { name: "shop" });
     await h.call("add_source", { path: join(outside, "api") });
     await h.call("add_source", { path: join(outside, "docs") });
     const r = await h.data("record_audit", { kind: "pre-audit" });
@@ -112,7 +109,6 @@ describe("project tools", () => {
   });
 
   it("save_report writes into .spatial/reports and pins it to High Level", async () => {
-    await h.call("create_project", { name: "shop" });
     const r = await h.call("save_report", { name: "onboarding", markdown: "# Shop\n\nStart at api." });
     expect(r.text).toContain("pinned to View High Level");
     expect(await readFile(join(h.root, ".spatial/reports/onboarding.md"), "utf8")).toBe("# Shop\n\nStart at api.\n");
@@ -128,7 +124,6 @@ describe("project tools", () => {
   });
 
   it("never writes to a source", async () => {
-    await h.call("create_project", { name: "shop" });
     const before = execFileSync("find", [outside, "-type", "f"]).toString();
     await h.call("add_source", { path: join(outside, "api") });
     await h.call("record_audit", { kind: "pre-audit" });

@@ -102,10 +102,13 @@ export function pinsForGap(pins: readonly Pin[], gap: Gap, view: View | null): M
 }
 
 /** Read a pinned path: a file, or the .md files of a folder (an OpenSpec change, say). */
-async function readPinned(root: string, path: string): Promise<ContextDoc["files"]> {
+async function readPinned(spatial: Spatial, path: string): Promise<ContextDoc["files"]> {
+  const root = spatial.root;
+  // Only what the project may read: a pin outside its sources (a source taken off, a symlink out) reads as nothing.
+  const doc = await resolveDocPath(spatial, path).catch(() => null);
+  if (!doc) return [];
   // A file in one of the project's sources (`docs:prd.md`): read it where it is.
-  const doc = await resolveDocPath(root, path).catch(() => null);
-  if (doc?.source) {
+  if (doc.source) {
     const text = (await stat(doc.abs).catch(() => null))?.isFile() ? await readFile(doc.abs, "utf8").catch(() => "") : "";
     if (!text) return [];
     return [text.length > MAX_FILE ? { path: doc.rel, text: text.slice(0, MAX_FILE), truncated: true as const } : { path: doc.rel, text }];
@@ -132,7 +135,7 @@ async function readPinned(root: string, path: string): Promise<ContextDoc["files
     for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (files.length >= MAX_DIR_FILES) return;
       if (e.isDirectory()) await walk(`${rel}/${e.name}`);
-      else if (e.name.toLowerCase().endsWith(".md")) files.push(`${rel}/${e.name}`);
+      else if (e.isFile() && e.name.toLowerCase().endsWith(".md")) files.push(`${rel}/${e.name}`);
     }
   };
   await walk(real);
@@ -161,7 +164,7 @@ export async function buildContext(spatial: Spatial, gapRef: string): Promise<Ga
     }));
   const docs: ContextDoc[] = [];
   for (const [path, pinned_to] of pinsForGap(await spatial.pins.list(), gap, view)) {
-    docs.push({ path, kind: pinKind(path), pinned_to, files: await readPinned(spatial.root, path) });
+    docs.push({ path, kind: pinKind(path), pinned_to, files: await readPinned(spatial, path) });
   }
   return {
     gap,
