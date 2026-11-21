@@ -5,6 +5,8 @@ description: Point Spatial Views at a set of repos, docs and diagram folders and
 
 # pre-audit
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 `pre-audit <project> <path> <path> ...`, for example `pre-audit payments c:\git\api c:\git\web c:\git\worker c:\git\docs c:\git\diagrams`.
 
 Use the `spatial-views` MCP tools. The sources are only read: never write, move or reformat anything in them. Everything you make goes in this project's `.spatial/`.

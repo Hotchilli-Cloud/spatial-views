@@ -5,6 +5,8 @@ description: Keep a Spatial Views project true - re-read only what changed in ea
 
 # update-state
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 `update-state <project>`. You don't need any paths: the project knows its sources.
 
 Use the `spatial-views` MCP tools. The sources are only read.

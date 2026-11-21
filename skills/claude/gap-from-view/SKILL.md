@@ -5,6 +5,8 @@ description: Turn a change request into a Gap scoped to selected modules on a Sp
 
 # gap-from-view
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 A Gap is one outcome, scoped to the modules it touches. The scope is what keeps the build from guessing.
 
 ## Steps

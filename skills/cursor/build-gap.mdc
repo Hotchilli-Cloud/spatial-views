@@ -5,6 +5,8 @@ alwaysApply: false
 
 # build-gap
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 ## Steps
 1. **Context first**: `get_context` with the Gap id (XML by default). It holds the Big Picture, the path down to the Gap's View, the Gap's modules with their connections and files, and the text of every pinned spec, change and doc. Read all of it before touching code. Note the token count.
 2. **Plan** from the change's `tasks.md` (or the Gap's intent). `update_gap` with `state: "building"`.

@@ -5,6 +5,8 @@ description: Check the build against the spec - list every requirement in the pi
 
 # post-audit
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 `post-audit <project>`: did we build what the specs say?
 
 Use the `spatial-views` MCP tools. The sources are only read.

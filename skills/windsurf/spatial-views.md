@@ -5,6 +5,8 @@ description: "Spatial Views: draw the system as Views (draw-system), scope a cha
 
 # Spatial Views skills
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 Use the `spatial-views` MCP tools. Pick the skill that fits:
 
 - **draw-system**: Draw (or update) this repo's architecture as Spatial Views and pin the existing specs and docs to it. Use when asked to draw, map or picture the system, or when .spatial/ has no Views yet.
@@ -15,6 +17,8 @@ Use the `spatial-views` MCP tools. Pick the skill that fits:
 - **post-audit**: Check the build against the spec - list every requirement in the pinned specs and docs, find evidence for each (a file, test or View) or mark it missing, write audit-report.md with a coverage figure pinned to High Level, and raise a Gap for each miss. Use for "post-audit <project>" or "did we build what the specs say?".
 
 ## draw-system
+
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
 
 Build the picture of the system with the `spatial-views` MCP tools. People see it live on the canvas (`npx spatial-views`).
 
@@ -35,6 +39,8 @@ Build the picture of the system with the `spatial-views` MCP tools. People see i
 
 ## gap-from-view
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 A Gap is one outcome, scoped to the modules it touches. The scope is what keeps the build from guessing.
 
 ### Steps
@@ -53,6 +59,8 @@ A Gap is one outcome, scoped to the modules it touches. The scope is what keeps 
 
 ## build-gap
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 ### Steps
 1. **Context first**: `get_context` with the Gap id (XML by default). It holds the Big Picture, the path down to the Gap's View, the Gap's modules with their connections and files, and the text of every pinned spec, change and doc. Read all of it before touching code. Note the token count.
 2. **Plan** from the change's `tasks.md` (or the Gap's intent). `update_gap` with `state: "building"`.
@@ -69,6 +77,8 @@ A Gap is one outcome, scoped to the modules it touches. The scope is what keeps 
 - Don't mark a Gap done while its tasks or tests are failing.
 
 ## pre-audit
+
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
 
 `pre-audit <project> <path> <path> ...`, for example `pre-audit payments c:\git\api c:\git\web c:\git\worker c:\git\docs c:\git\diagrams`.
 
@@ -99,6 +109,8 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
 
 ## update-state
 
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
+
 `update-state <project>`. You don't need any paths: the project knows its sources.
 
 Use the `spatial-views` MCP tools. The sources are only read.
@@ -123,6 +135,8 @@ Use the `spatial-views` MCP tools. The sources are only read.
 - Close a Gap only with evidence.
 
 ## post-audit
+
+> If the spatial-views MCP tools are not available, stop and tell the user to enable the spatial-views MCP server (and to check the WSL form on Windows). Do not write your own MCP client or call the CLI directly.
 
 `post-audit <project>`: did we build what the specs say?
 
