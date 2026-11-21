@@ -75,7 +75,8 @@ test.describe("swim lanes and sequence Views", () => {
     await page.goto(`/#/${SEQUENCE.id}`);
     await expect(module(page, "Web")).toBeVisible();
     await expect(page.getByTestId("sv-lifeline")).toHaveCount(3);
-    const [w, a, k] = await Promise.all(["Web", "Api", "Worker"].map(async (n) => (await module(page, n).boundingBox())!));
+    const boxes = await Promise.all(["Web", "Api", "Worker"].map(async (n) => (await module(page, n).boundingBox())!));
+    const [w, a, k] = boxes as [(typeof boxes)[0], (typeof boxes)[0], (typeof boxes)[0]];
     expect(w.x).toBeLessThan(a.x);
     expect(a.x).toBeLessThan(k.x);
     expect(Math.abs(w.y - k.y)).toBeLessThan(1);
