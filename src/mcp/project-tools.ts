@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { UserError } from "../core/errors.js";
@@ -7,6 +7,7 @@ import { AuditKindSchema, localPath, SourceKindSchema } from "../core/project.js
 import { realPath, ScopeError } from "../core/scope.js";
 import { resolveView } from "../core/resolve.js";
 import { compactScan, scanSource } from "../core/scan.js";
+import { findRelated, parentsOf, siblingFolders } from "../core/suggest.js";
 import type { Source } from "../core/schema.js";
 
 type Guard = <T>(fn: () => Promise<T>) => Promise<T | { content: { type: "text"; text: string }[]; isError: boolean }>;
@@ -23,6 +24,7 @@ export const PROJECT_TOOL_NAMES = [
   "record_audit",
   "save_report",
   "scan_source",
+  "suggest_sources",
 ] as const;
 
 /** The tools that work with no project in use. Every other tool refuses until use_project. */
@@ -196,6 +198,33 @@ export function registerProjectTools(server: McpServer, session: Session, guard:
         const abs = await realPath(w.project.sourcePath(s));
         const r = await scanSource(abs, s.kind, others, max_files ? { maxFiles: max_files } : {});
         return json({ source: s, ...compactScan(r) });
+      }),
+  );
+
+  server.registerTool(
+    "suggest_sources",
+    {
+      description:
+        "Which other repos does this source point at? Read-only, and only inside the source (a source id " +
+        "from list_sources). Evidence: internal package dependencies, API base URLs and hostnames, queue and " +
+        "topic names, git remotes and submodules, docker-compose and k8s service names, and docs that name " +
+        "another repo. Returns [{name, evidence: [{file, line, text}], candidate_paths}]. candidate_paths " +
+        "are folders next to the project's sources whose name matches, found by listing those folders only: " +
+        "nothing inside them is read. Adds nothing: ask the user, then add_source the ones they want.",
+      inputSchema: { source_id: z.string().min(1).describe("a source id from list_sources") },
+    },
+    async ({ source_id }) =>
+      guard(async () => {
+        const w = ws();
+        const p = await w.project.get();
+        const s = p.sources.find((x) => x.id === source_id) ?? (await sourceByPath(w, source_id));
+        if (!s) throw new ScopeError(`${source_id} is not a source of ${p.name}. Allowed: ${await w.allowed()}`);
+        const real = await Promise.all(p.sources.map((x) => realPath(w.project.sourcePath(x))));
+        const mine = new Set(real.map((x) => resolve(x)));
+        const siblings = (await siblingFolders(parentsOf(real))).filter((x) => !mine.has(resolve(x)));
+        const self = p.sources.flatMap((x, i) => [x.id, x.name ?? x.id, basename(real[i]!)]);
+        const abs = real[p.sources.indexOf(s)]!;
+        return json(await findRelated(abs, { self, siblings }));
       }),
   );
 

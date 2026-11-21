@@ -38,6 +38,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   record_audit: { kind: "pre-audit" },
   save_report: { name: "x", markdown: "x" },
   scan_source: { source_id: "/etc" },
+  suggest_sources: { source_id: "/etc" },
 };
 
 let g: Awaited<ReturnType<typeof globalHarness>>;
