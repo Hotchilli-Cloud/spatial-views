@@ -1,74 +1,69 @@
 # Install
 
-Spatial Views is two things: a canvas (`npx spatial-views`) and an MCP server (`npx spatial-views mcp`, over stdio). Both work on the repo you point them at, and keep their data in its `.spatial/` folder.
+Spatial Views is two things: a canvas (`npx spatial-views`) and an MCP server (`npx spatial-views mcp`, over stdio). Install it once. It starts with no projects; each project lists the folders (sources) it may read, and the server reads nothing else.
 
 Node 20 or later.
 
 ## The quick way
 
-From your repo's root:
-
 ```bash
-npx spatial-views init   # Skills and MCP config for Cursor, Claude Code and Windsurf
+npx spatial-views setup  # once, from anywhere
 npx spatial-views        # the canvas on http://127.0.0.1:4317
 ```
 
-`init` writes the files below and never overwrites one that already exists (add `--force` to replace them). To set up one editor only, add `--cursor`, `--claude` or `--windsurf`. Reload your editor afterwards so it starts the server.
+`setup` adds one `spatial-views` entry to each editor's global MCP config, leaving every other entry as it is, and puts the Skills in `~/.claude/skills/`. It writes nothing into your repos. Options: `--cursor`, `--claude` or `--windsurf` for some editors only; `--force` replaces an existing `spatial-views` entry; `--dry-run` shows what it would write. Restart your editor afterwards.
 
-Canvas options: `--port <n>` (default 4317), and `--dir <path>` (default: the current folder).
+The server's tools work on the active project only (`list_projects`, then `use_project`). With none in use they answer "pick a project: list_projects, then use_project". The six Skills are also served as MCP prompts, so every editor gets them from the server.
 
-## Cursor
+Projects live in `~/.spatial-views/` (set `SPATIAL_VIEWS_HOME` to move it). Canvas options: `--port <n>` (default 4317).
 
-`.cursor/mcp.json` in the repo:
+## The entry `setup` writes
 
-```json
-{
-  "mcpServers": {
-    "spatial-views": {
-      "command": "npx",
-      "args": ["-y", "spatial-views", "mcp", "--dir", "${workspaceFolder}"]
-    }
-  }
-}
-```
-
-Skills, as Cursor rules: `.cursor/rules/draw-system.mdc`, `gap-from-view.mdc`, `build-gap.mdc`, `pre-audit.mdc`, `update-state.mdc` and `post-audit.mdc` (copies of `skills/cursor/`).
-
-## Claude Code
-
-`.mcp.json` in the repo root. Claude Code starts project servers in the project folder.
+The same in each file:
 
 ```json
 {
   "mcpServers": {
     "spatial-views": {
       "command": "npx",
-      "args": ["-y", "spatial-views", "mcp"]
+      "args": ["-y", "spatial-views", "mcp", "--global"]
     }
   }
 }
 ```
 
-Or from the command line: `claude mcp add spatial-views --scope project -- npx -y spatial-views mcp`.
+- **Cursor:** `~/.cursor/mcp.json`.
+- **Claude Code:** `~/.claude.json` (user scope). Or: `claude mcp add spatial-views --scope user -- npx -y spatial-views mcp --global`.
+- **Windsurf:** `~/.codeium/windsurf/mcp_config.json`.
 
-Skills: `.claude/skills/draw-system/SKILL.md`, `gap-from-view/SKILL.md`, `build-gap/SKILL.md`, `pre-audit/SKILL.md`, `update-state/SKILL.md` and `post-audit/SKILL.md` (copies of `skills/claude/`).
+## WSL
 
-## Windsurf
-
-Windsurf keeps MCP servers in one file for the user, `~/.codeium/windsurf/mcp_config.json` (on Windows, `%USERPROFILE%\.codeium\windsurf\mcp_config.json`). Pass the repo with `--dir`:
+Run `setup` inside WSL. Cursor and Windsurf run on Windows and start MCP servers there, so `setup` writes their entries into your Windows profile (`/mnt/c/Users/<you>/.cursor/mcp.json` and `.codeium/windsurf/mcp_config.json`) in the WSL form:
 
 ```json
 {
   "mcpServers": {
     "spatial-views": {
-      "command": "npx",
-      "args": ["-y", "spatial-views", "mcp", "--dir", "/absolute/path/to/your/repo"]
+      "command": "wsl",
+      "args": ["bash", "-lc", "npx -y spatial-views mcp --global"]
     }
   }
 }
 ```
 
-Skills: one rules file, `.windsurf/rules/spatial-views.md` (a copy of `skills/windsurf/spatial-views.md`). It uses `trigger: model_decision`, so Cascade reads it when the task fits.
+Claude Code runs inside WSL and gets the plain form. If `setup` can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\<you>` and run it again. If your folders are not in the default WSL distro, add `"-d", "<distro>"` before `"bash"`. Source paths can be given as `c:\git\api`; on WSL they are read from `/mnt/c/git/api`.
+
+## One repo on its own
+
+`init` still makes a single repo its own project, as in 0.1.0, with the data in the repo's `.spatial/`:
+
+```bash
+cd your-repo
+npx spatial-views init   # Skills and MCP config in this repo, for Cursor, Claude Code and Windsurf
+npx spatial-views        # the canvas, on this repo
+```
+
+It writes `.cursor/mcp.json` (`mcp --dir ${workspaceFolder}`), `.mcp.json` for Claude Code, the Skills as `.cursor/rules/*.mdc`, `.claude/skills/*/SKILL.md` and `.windsurf/rules/spatial-views.md`, and never overwrites a file that exists (`--force` replaces). In WSL it writes the WSL form of `.cursor/mcp.json`. The server then reads that repo, plus any sources added to it.
 
 ## From a clone
 
@@ -77,16 +72,16 @@ Before the npm package is out, or to work on Spatial Views itself:
 ```bash
 git clone https://github.com/Hotchilli-Cloud/spatial-views
 cd spatial-views && npm install && npm run build
-node dist/cli/index.js init --dir /path/to/your/repo
-node dist/cli/index.js --dir /path/to/your/repo
+node dist/cli/index.js setup
+node dist/cli/index.js
 ```
 
-Run from a clone, `init` writes `node /path/to/spatial-views/dist/cli/index.js` into the configs instead of `npx -y spatial-views`. Everything else stays the same.
+Run from a clone, `setup` and `init` write `node /path/to/spatial-views/dist/cli/index.js` into the configs instead of `npx -y spatial-views`.
 
 ## OpenSpec
 
-Spatial Views reads `openspec/` as it is, and needs nothing from OpenSpec to run. When `openspec/` exists, a new Gap also creates its change folder. Install OpenSpec as its docs describe, to use its own propose, apply and archive commands next to the Skills.
+Spatial Views reads `openspec/` as it is, and needs nothing from OpenSpec to run. In a single-repo project with `openspec/`, a new Gap also creates its change folder. Install OpenSpec as its docs describe, to use its own propose, apply and archive commands next to the Skills.
 
 ## Check it works
 
-Ask your agent: "list the Spatial Views". It should call `list_views`. On a new repo it gets `[]` back; then ask "draw the system".
+Ask your agent: "list the Spatial Views projects". It should call `list_projects` and get `[]` back. Then: `pre-audit <name> <paths...>`.

@@ -11,14 +11,16 @@ It has two deliberate drifts for the audits to find:
 ```bash
 cp -r examples/shop /tmp/shop-sources
 for r in api web worker; do (cd /tmp/shop-sources/$r && git init -q && git add . && git commit -qm "initial"); done
-npx spatial-views new shop && cd shop && npx spatial-views init
+npx spatial-views setup      # once
 npx spatial-views            # the canvas, in another terminal
 ```
 
 Then, in Cursor, Claude Code or Windsurf:
 
-1. `pre-audit shop /tmp/shop-sources/api /tmp/shop-sources/web /tmp/shop-sources/worker /tmp/shop-sources/docs /tmp/shop-sources/diagrams`. Expect a High Level View, three Repo Views, a checkout sequence View, a two-lane work split (Engineer A: web and api, Engineer B: worker), `onboarding.md`, and two drift Gaps.
+1. `pre-audit shop /tmp/shop-sources/api /tmp/shop-sources/web /tmp/shop-sources/worker /tmp/shop-sources/docs /tmp/shop-sources/diagrams`. Expect a new project `shop` with its System Overview (the three repos), three Repo Views, a checkout sequence View, a two-lane work split (Engineer A: web and api, Engineer B: worker), `onboarding.md`, and two drift Gaps.
 2. Change a file in the api repo (for example, add `GET /orders/:id`) and commit it, then `update-state shop`. The api View and a changes report are updated.
 3. `post-audit shop`. This writes `audit-report.md` with a coverage figure. Before step 2, it finds the missing endpoint.
 
 On Windows, copy to `c:\shop-sources` and pass `c:\shop-sources\api` and so on.
+
+The decoy folders `examples/other-billing` and `examples/other-notes` sit next to it on disk and are never added. Nothing in them is ever read; the end-to-end test checks that.
