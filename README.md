@@ -32,6 +32,8 @@ Every Skill starts with `list_projects`, then `use_project`. Sources are only ev
 3. **Build**: `get_context(gap)` gives the AI only what that Gap needs: the Big Picture, the Gap's modules, their connections and files, and the pinned specs and docs. It comes as XML, with a token count.
 4. **Close**: archive the change. The Gap closes, and the module's history keeps the change.
 
+**Approvals.** By default AI changes need approval (Settings: "AI changes need approval", or "Apply directly" for the M0 behaviour). Every MCP write lands at once as a pending change in **Approvals**, one item per agent run, e.g. "Cursor: 2 new Views, 1 amended Doc"; there is no send step. The canvas follows the AI and shows each change as it lands: new in green, amended in amber, deleted in red, faded and struck through. Open an item to see the before and after of each View (side by side or overlaid; click an amber module to see what changed) and each doc as a coloured text diff. Approve or Deny it all at once, or change by change.
+
 Badges on each module show its specs (S), docs (D), open Gaps (G) and history (H). Click one to read it beside the canvas, with Mermaid diagrams drawn. A Mermaid flowchart in any doc becomes a draft View in one click.
 
 ## Data
@@ -44,6 +46,8 @@ Projects live in `~/.spatial-views/` (set `SPATIAL_VIEWS_HOME` to move it), as p
 - `projects/<slug>/gaps/<id>.json`: one file per Gap.
 - `projects/<slug>/pins.json`: maps doc paths to Views, modules, Features and Gaps. Your docs are never rewritten.
 - `projects/<slug>/reports/<name>.md`: onboarding and audit reports, pinned like any doc.
+- `projects/<slug>/approvals/<id>.json`: one agent run's AI changes in this project `{id, title, author, created, status: pending | approved | denied, changes[]}`, each change holding the whole before and after.
+- `projects/<slug>/settings.json`: `ai_changes` (`approval` or `direct`) and `follow`.
 
 **One repo on its own.** `npx spatial-views init` in a repo makes it a single-repo project, with its data in the repo's `.spatial/` as in 0.1.0.
 
@@ -57,6 +61,7 @@ JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `forma
 - **Gaps:** `create_gap`, `list_gaps`, `update_gap`.
 - **Pins and context:** `pin`, `list_pins`, `get_context`, `import_docs`.
 - **Projects:** `list_projects`, `create_project`, `use_project`, `get_project`, `add_source`, `remove_source`, `list_sources`, `scan_source` (read-only, size-capped), `suggest_sources` (the other repos a source points at, with evidence; read-only), `record_audit`, `save_report`. With no project in use, every other tool answers "pick a project: list_projects, then use_project".
+- **Approvals:** `list_approvals`, `get_approval` (its outcome: pending, approved, approved in part or denied), for the active project. No send step: writes land in Approvals at once.
 
 The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), [`gap-from-view`](skills/claude/gap-from-view/SKILL.md) and [`build-gap`](skills/claude/build-gap/SKILL.md), plus the audit Skills [`pre-audit`](skills/claude/pre-audit/SKILL.md), [`update-state`](skills/claude/update-state/SKILL.md) and [`post-audit`](skills/claude/post-audit/SKILL.md), are served as MCP prompts by the server, installed as Claude Code skills by `setup`, and ship as Cursor rules and a Windsurf rules file for `init`. They are designed to work alongside OpenSpec's own commands.
 

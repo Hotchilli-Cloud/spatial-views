@@ -35,9 +35,17 @@ export const NO_PROJECT_TOOLS = ["list_projects", "create_project", "use_project
  * reads only the folders added with add_source, and never writes to them.
  * Everything the project makes goes in its own folder.
  */
-export function registerProjectTools(server: McpServer, session: Session, guard: Guard, json: Out, text: (t: string) => ReturnType<Out>): void {
-  const ws = () => session.current;
-  const spatial = () => session.spatial;
+export function registerProjectTools(
+  server: McpServer,
+  session: Session,
+  guard: Guard,
+  json: Out,
+  text: (t: string) => ReturnType<Out>,
+  /** The active project as the tools see it (the server passes it with its writes staged). */
+  current: () => Workspace = () => session.current,
+): void {
+  const ws = current;
+  const spatial = () => ws().spatial;
 
   const summary = async () => {
     const w = ws();
@@ -164,7 +172,10 @@ export function registerProjectTools(server: McpServer, session: Session, guard:
         const all = await spatial().views.listViews();
         const target = view ? resolveView(all, view) : await ws().overview(false);
         if (view && !target) throw new UserError(`no View ${view}`);
-        const path = await ws().project.saveReport(name, markdown);
+        const w = ws();
+        await w.project.get();
+        // Through spatial.docs, so with approvals on the report waits for review like any doc.
+        const path = await w.spatial.docs.write(w.project.reportRel(name), markdown.endsWith("\n") ? markdown : markdown + "\n");
         if (!target) return text(`wrote ${path}; not pinned (no System Overview yet; pass view, or pin it later)`);
         await spatial().pins.add({ path, kind: "view", view_id: target.id });
         return text(`wrote ${path}, pinned to View ${target.name} (${target.id})`);

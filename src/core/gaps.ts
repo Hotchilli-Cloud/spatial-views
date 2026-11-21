@@ -62,7 +62,7 @@ export async function createGap(spatial: Spatial, input: CreateGapInput): Promis
       intent: gap.intent,
       view: view.name,
       modules: modules.map((m) => m.name),
-    });
+    }, (rel, text) => spatial.docs.write(rel, text));
     gap.openspec_change = id;
     await spatial.pins.add({ path, kind: "gap", gap_id: id });
   }

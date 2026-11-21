@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -22,6 +23,7 @@ import { createGap, listGaps, resolveGap, updateGap } from "../core/gaps.js";
 import { linkModule, slugId, unlinkModule } from "../core/links.js";
 import { resolveChangePath } from "../core/openspec.js";
 import { absPath, repoPath } from "../core/paths.js";
+import { outcome, Staging, summarizeApproval } from "../core/approvals.js";
 import { resolveDocPath } from "../core/project.js";
 import { resolveModule, resolveView } from "../core/resolve.js";
 import {
@@ -33,7 +35,7 @@ import {
   type Pin,
   type View,
 } from "../core/schema.js";
-import { Session } from "../core/home.js";
+import { Session, Workspace } from "../core/home.js";
 import { VERSION } from "../core/version.js";
 import { viewToXml } from "../core/xml.js";
 import { PROJECT_TOOL_NAMES, registerProjectTools } from "./project-tools.js";
@@ -101,6 +103,8 @@ export const TOOL_NAMES = [
   "set_lanes",
   "assign_lane",
   "add_message",
+  "list_approvals",
+  "get_approval",
   ...PROJECT_TOOL_NAMES,
 ] as const;
 
@@ -126,13 +130,53 @@ const Ref = {
   format: z.enum(["xml", "json"]).optional().describe("xml (default) or json"),
 };
 
-/** The Spatial Views MCP server: the AI draws Views, makes Gaps and pins docs in .spatial/. */
+/**
+ * The Spatial Views MCP server: the AI draws Views, makes Gaps and pins docs in .spatial/.
+ * With "AI changes need approval" on (the default, the project's settings.json), every write lands
+ * at once as a pending change in this session's Approval item instead (one agent run, one
+ * item; no send step), and reads see it on top of the live files.
+ */
 export function createServer(opts: ServerOptions = {}): McpServer {
   const session =
     opts.session ?? new Session(opts.global ? { ...(opts.home ? { home: opts.home } : {}) } : { repo: opts.root ?? process.cwd(), ...(opts.home ? { home: opts.home } : {}) });
-  /** The active project's data; refuses with "pick a project" until one is in use. */
-  const sp = () => session.spatial;
   const server = new McpServer({ name: "spatial-views", version: VERSION });
+  // The tool being run, and the Approval it wrote to (if any).
+  const call = new AsyncLocalStorage<{ tool: string; approval?: string }>();
+  // One Staging per project: this session's writes in a project wait in that project's Approvals.
+  const stagings = new Map<string, { staging: Staging; ws: Workspace }>();
+  /** The active project, with its writes going through this session's Staging for it. */
+  const ws = (): Workspace => {
+    const live = session.current;
+    let hit = stagings.get(live.spatial.dataDir);
+    if (!hit || hit.ws.slug !== live.slug) {
+      const staging = new Staging(
+        live.spatial.dataDir,
+        () => server.server.getClientVersion()?.name || "AI",
+        () => call.getStore()?.tool,
+      );
+      staging.onWrite = (p) => {
+        const ctx = call.getStore();
+        if (ctx) ctx.approval = p.id;
+      };
+      hit = { staging, ws: new Workspace(live.kind, live.slug, live.spatial.withStage(staging)) };
+      stagings.set(live.spatial.dataDir, hit);
+    }
+    return hit.ws;
+  };
+  /** The active project's data (staged); refuses with "pick a project" until one is in use. */
+  const sp = () => ws().spatial;
+  const staging = () => stagings.get(ws().spatial.dataDir)!.staging;
+
+  // Every tool runs with its name in `call`; a reply to a staged write says so.
+  const register = server.registerTool.bind(server);
+  server.registerTool = ((name: string, config: unknown, cb: (...a: unknown[]) => unknown) =>
+    register(name, config as never, (async (...a: unknown[]) => {
+      const ctx = { tool: name } as { tool: string; approval?: string };
+      const res = (await call.run(ctx, () => cb(...a))) as { content?: { type: string; text: string }[]; isError?: boolean };
+      if (ctx.approval && !res?.isError && Array.isArray(res?.content))
+        res.content.push({ type: "text", text: `(pending in Approvals as ${ctx.approval}: not live until a person approves it; get_approval for the outcome)` });
+      return res;
+    }) as never)) as typeof server.registerTool;
 
   /** Load a View by ref, change it, save it. */
   const editView = async (ref: string, change: (v: View) => View) => {
@@ -634,9 +678,44 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     async ({ path, draft_views }) => guard(async () => json(await importDocs(sp(), path, draft_views === true))),
   );
 
+  // ---- Approvals (M1) ---------------------------------------------------------
+
+  server.registerTool(
+    "list_approvals",
+    {
+      description:
+        "List Approvals, newest first: one item per agent run (MCP session), e.g. \"Cursor: 2 new Views, " +
+        "1 amended Doc\", with its status (pending, approved, denied) and the changed Views and docs. " +
+        "Every write lands in Approvals at once; there is nothing to send.",
+      inputSchema: { status: z.enum(["pending", "approved", "denied"]).optional() },
+    },
+    async ({ status }) =>
+      guard(async () => json((await staging().store.list()).filter((p) => !status || p.status === status).map(summarizeApproval))),
+  );
+
+  server.registerTool(
+    "get_approval",
+    {
+      description:
+        "Read an Approval and its outcome (pending, approved, approved in part, denied), the reviewer's " +
+        "note, and each change (target, ref, op, decision). Without id: this session's latest. " +
+        "full: true adds each change's before and after.",
+      inputSchema: { id: z.string().optional(), full: z.boolean().optional() },
+    },
+    async ({ id, full }) =>
+      guard(async () => {
+        const pid = id ?? staging().lastId;
+        if (!pid) throw new UserError("this session has no Approval yet; pass id (see list_approvals)");
+        const p = await staging().store.get(pid);
+        const changes = p.changes.map(({ before, after, ...c }) => (full ? { ...c, before, after } : c));
+        const { changes: _c, ...head } = p;
+        return json({ ...head, outcome: outcome(p), changes });
+      }),
+  );
+
   // ---- Projects (M1) ----------------------------------------------------------
 
-  registerProjectTools(server, session, guard, json, text);
+  registerProjectTools(server, session, guard, json, text, ws);
   registerSkillPrompts(server);
 
   return server;

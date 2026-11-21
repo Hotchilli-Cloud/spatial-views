@@ -80,7 +80,7 @@ describe("examples/shop, end to end", () => {
     expect(await h.data("list_projects")).toEqual([]);
     for (const t of ["list_views", "list_sources", "get_project", "list_gaps"]) {
       const r = await h.call(t);
-      expect(r, t).toEqual({ isError: true, text: "pick a project: list_projects, then use_project" });
+      expect(r, t).toMatchObject({ isError: true, text: "pick a project: list_projects, then use_project" });
     }
     expect((await h.call("get_view", { view: "system-overview" })).text).toBe("pick a project: list_projects, then use_project");
     expect((await h.call("scan_source", { source_id: decoy("other-billing") })).text).toBe("pick a project: list_projects, then use_project");

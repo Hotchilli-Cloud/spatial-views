@@ -80,7 +80,7 @@ describe("with no project in use", () => {
   it("every tool but list_projects, create_project and use_project refuses with 'pick a project'", async () => {
     const gated = TOOL_NAMES.filter((t) => !(NO_PROJECT_TOOLS as readonly string[]).includes(t));
     expect(gated.length).toBe(TOOL_NAMES.length - 3);
-    for (const t of gated) expect(await g.call(t, ARGS[t] ?? {}), t).toEqual({ isError: true, text: PICK_PROJECT });
+    for (const t of gated) expect(await g.call(t, ARGS[t] ?? {}), t).toMatchObject({ isError: true, text: PICK_PROJECT });
   });
 
   it("the canvas API answers 409 with the same words, but lists and creates projects", async () => {

@@ -717,3 +717,521 @@ body,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---- Approvals: the picture diff ------------------------------------------
+ * new = green, amended = amber, deleted = red (faded, struck through).
+ * Pastel fills with strong borders; text on a fill is always dark ink, so it
+ * reads the same on the light and the dark canvas. Amber is orange-amber,
+ * never gold/yellow on white.
+ */
+:root {
+  --sv-added-fill: #dcfce7;
+  --sv-added-border: #15803d;
+  --sv-amended-fill: #ffedd5;
+  --sv-amended-border: #c2410c;
+  --sv-deleted-fill: #fee2e2;
+  --sv-deleted-border: #b91c1c;
+  --sv-diff-ink: #111827;
+  --sv-bg: #fff;
+  --sv-surface: #f9fafb;
+  --sv-text: #1f2937;
+  --sv-line: #e5e7eb;
+}
+[data-theme="dark"] {
+  --sv-added-border: #4ade80;
+  --sv-amended-border: #fb923c;
+  --sv-deleted-border: #f87171;
+  --sv-bg: #0f172a;
+  --sv-surface: #1e293b;
+  --sv-text: #e5e7eb;
+  --sv-line: #334155;
+  color-scheme: dark;
+}
+/* A plain dark theme for the shell, so the diff colours can be checked on it. */
+[data-theme="dark"] body,
+[data-theme="dark"] #root {
+  background: var(--sv-bg);
+  color: var(--sv-text);
+}
+[data-theme="dark"] .sv-header,
+[data-theme="dark"] .sv-panel,
+[data-theme="dark"] .sv-picker {
+  background: var(--sv-surface);
+  color: var(--sv-text);
+  border-color: var(--sv-line);
+}
+[data-theme="dark"] .sv-tool,
+[data-theme="dark"] .sv-btn {
+  color: var(--sv-text);
+  background: transparent;
+  border-color: var(--sv-line);
+}
+[data-theme="dark"] .sv-tool:hover,
+[data-theme="dark"] .sv-btn:hover {
+  background: #334155;
+}
+[data-theme="dark"] .sv-tool.is-on {
+  background: #1e3a8a;
+  color: #dbeafe;
+  border-color: #3b82f6;
+}
+[data-theme="dark"] .sv-module {
+  background: #1e293b;
+  border-color: #64748b;
+  color: var(--sv-text);
+}
+[data-theme="dark"] .react-flow {
+  --xy-background-color: var(--sv-bg);
+  --xy-edge-stroke: #94a3b8;
+  --xy-edge-label-background-color: var(--sv-surface);
+  --xy-edge-label-color: var(--sv-text);
+  --xy-controls-button-background-color: var(--sv-surface);
+  --xy-controls-button-color: var(--sv-text);
+  background: var(--sv-bg);
+}
+[data-theme="dark"] .sv-muted,
+[data-theme="dark"] .sv-crumb-sep {
+  color: #94a3b8;
+}
+
+.sv-body[hidden] {
+  display: none;
+}
+
+.sv-module.sv-diff {
+  border-width: 2px;
+  color: var(--sv-diff-ink);
+}
+.sv-module.sv-diff-added {
+  background: var(--sv-added-fill);
+  border-color: var(--sv-added-border);
+}
+.sv-module.sv-diff-amended {
+  background: var(--sv-amended-fill);
+  border-color: var(--sv-amended-border);
+  cursor: pointer;
+}
+.sv-module.sv-diff-deleted {
+  background: var(--sv-deleted-fill);
+  border-color: var(--sv-deleted-border);
+  border-style: dashed;
+  opacity: 0.6;
+}
+.sv-module.sv-diff-deleted .sv-module-name {
+  text-decoration: line-through;
+}
+.react-flow__edge.sv-edge-added .react-flow__edge-path {
+  stroke: var(--sv-added-border);
+  stroke-width: 2.5;
+}
+.react-flow__edge.sv-edge-amended .react-flow__edge-path {
+  stroke: var(--sv-amended-border);
+  stroke-width: 2.5;
+}
+.react-flow__edge.sv-edge-deleted {
+  opacity: 0.6;
+}
+.react-flow__edge.sv-edge-deleted .react-flow__edge-path {
+  stroke: var(--sv-deleted-border);
+  stroke-width: 2.5;
+  stroke-dasharray: 6 4;
+}
+.react-flow__edge.sv-edge-deleted .react-flow__edge-text {
+  text-decoration: line-through;
+}
+
+.sv-chip-added,
+.sv-chip-amended,
+.sv-chip-deleted {
+  color: var(--sv-diff-ink);
+  border: 1px solid;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 12px;
+}
+.sv-chip-added {
+  background: var(--sv-added-fill);
+  border-color: var(--sv-added-border);
+}
+.sv-chip-amended {
+  background: var(--sv-amended-fill);
+  border-color: var(--sv-amended-border);
+}
+.sv-chip-deleted {
+  background: var(--sv-deleted-fill);
+  border-color: var(--sv-deleted-border);
+}
+
+/* Text diffs: added green, changed amber, removed red struck through. */
+.sv-span-added,
+.sv-span-deleted {
+  color: var(--sv-diff-ink);
+  border-radius: 3px;
+  padding: 0 2px;
+  text-decoration: none;
+}
+.sv-span-added {
+  background: var(--sv-added-fill);
+  box-shadow: inset 0 -2px 0 var(--sv-added-border);
+}
+.sv-span-deleted {
+  background: var(--sv-deleted-fill);
+  text-decoration: line-through;
+  text-decoration-color: var(--sv-deleted-border);
+  text-decoration-thickness: 2px;
+}
+.sv-docdiff {
+  font-size: 15px;
+  line-height: 1.6;
+  padding: 4px 0;
+}
+.sv-dl {
+  padding: 1px 10px;
+  border-left: 4px solid transparent;
+  min-height: 1.2em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sv-dl-h1 { font-size: 24px; font-weight: 600; margin-top: 8px; }
+.sv-dl-h2 { font-size: 20px; font-weight: 600; margin-top: 6px; }
+.sv-dl-h3,
+.sv-dl-h4,
+.sv-dl-h5,
+.sv-dl-h6 { font-size: 16px; font-weight: 600; }
+.sv-dl-li { padding-left: 28px; position: relative; }
+.sv-dl-li::before { content: "•"; position: absolute; left: 14px; }
+.sv-dl-code { font-family: ui-monospace, monospace; font-size: 13px; }
+.sv-dl-blank { min-height: 0.6em; }
+.sv-line-added {
+  background: var(--sv-added-fill);
+  border-left-color: var(--sv-added-border);
+  color: var(--sv-diff-ink);
+}
+.sv-line-amended {
+  background: var(--sv-amended-fill);
+  border-left-color: var(--sv-amended-border);
+  color: var(--sv-diff-ink);
+}
+.sv-line-deleted {
+  background: var(--sv-deleted-fill);
+  border-left-color: var(--sv-deleted-border);
+  color: var(--sv-diff-ink);
+  text-decoration: line-through;
+  text-decoration-color: var(--sv-deleted-border);
+  opacity: 0.75;
+}
+
+/* Follow mode on the canvas */
+.sv-follow {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--sv-bg);
+}
+.sv-follow-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 2px solid var(--sv-amended-border);
+  font-size: 14px;
+}
+.sv-follow-bar > span {
+  margin-right: auto;
+}
+.sv-follow .sv-diff-canvas {
+  flex: 1;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.sv-count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 12px;
+}
+
+/* The review screen */
+.sv-review {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  background: var(--sv-bg);
+  color: var(--sv-text);
+}
+.sv-review-list {
+  width: 280px;
+  flex: none;
+  border-right: 1px solid var(--sv-line);
+  overflow: auto;
+}
+.sv-review-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+}
+.sv-review-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+}
+.sv-review-list-head h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.sv-pad {
+  padding: 0 12px;
+}
+.sv-review-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: none;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.sv-review-row:hover {
+  background: var(--sv-surface);
+}
+.sv-review-row.is-on {
+  border-color: #3b82f6;
+  background: var(--sv-surface);
+}
+.sv-review-row-title {
+  font-weight: 500;
+  font-size: 14px;
+}
+.sv-review-row-meta {
+  font-size: 12px;
+  opacity: 0.8;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.sv-status {
+  font-size: 12px;
+  border-radius: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--sv-line);
+}
+.sv-status-approved {
+  background: var(--sv-added-fill);
+  border-color: var(--sv-added-border);
+  color: var(--sv-diff-ink);
+}
+.sv-status-denied {
+  background: var(--sv-deleted-fill);
+  border-color: var(--sv-deleted-border);
+  color: var(--sv-diff-ink);
+}
+.sv-status-pending {
+  background: var(--sv-amended-fill);
+  border-color: var(--sv-amended-border);
+  color: var(--sv-diff-ink);
+}
+.sv-review-main {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 16px 20px 40px;
+}
+.sv-review-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.sv-review-head h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+.sv-review-actions {
+  display: flex;
+  gap: 8px;
+}
+.sv-btn.sv-btn-approve {
+  background: #15803d;
+  border-color: #15803d;
+  color: #fff;
+}
+.sv-btn.sv-btn-approve:hover {
+  background: #166534;
+}
+.sv-btn.sv-btn-deny {
+  border-color: var(--sv-deleted-border);
+  color: inherit;
+}
+.sv-error {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--sv-deleted-border);
+  background: var(--sv-deleted-fill);
+  color: var(--sv-diff-ink);
+  border-radius: 6px;
+}
+.sv-change {
+  border: 1px solid var(--sv-line);
+  border-radius: 8px;
+  margin: 12px 0;
+  padding: 10px 12px;
+}
+.sv-change.is-denied {
+  opacity: 0.55;
+}
+.sv-change-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sv-change-head h3 {
+  margin: 0;
+  font-size: 15px;
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.sv-change-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.sv-counts {
+  display: flex;
+  gap: 6px;
+}
+.sv-seg {
+  display: inline-flex;
+  border: 1px solid var(--sv-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.sv-seg button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.sv-seg button + button {
+  border-left: 1px solid var(--sv-line);
+}
+.sv-seg button[aria-pressed="true"] {
+  background: #2563eb;
+  color: #fff;
+}
+.sv-diff-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.sv-diff-canvas {
+  position: relative;
+  height: 380px;
+  border: 1px solid var(--sv-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.sv-diff-none {
+  display: grid;
+  place-items: center;
+  opacity: 0.7;
+}
+.sv-diff-label {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 5;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.sv-module-changes {
+  margin-top: 8px;
+  border: 2px solid var(--sv-amended-border);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.sv-module-changes-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.sv-fields {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.sv-fields th {
+  text-align: left;
+  font-weight: 500;
+  padding: 2px 12px 2px 0;
+}
+.sv-fields td {
+  padding: 2px 8px 2px 0;
+}
+.sv-gapcard {
+  border: 2px solid var(--sv-line);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.sv-card-added {
+  background: var(--sv-added-fill);
+  border-color: var(--sv-added-border);
+  color: var(--sv-diff-ink);
+}
+.sv-card-amended {
+  border-color: var(--sv-amended-border);
+}
+.sv-card-deleted {
+  background: var(--sv-deleted-fill);
+  border-color: var(--sv-deleted-border);
+  color: var(--sv-diff-ink);
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.sv-gapcard-title {
+  font-weight: 600;
+}
+.sv-pinlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+}
+.sv-pinlist li {
+  padding: 2px 8px;
+  border-left: 4px solid transparent;
+  margin: 2px 0;
+}
+.sv-settings fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 12px;
+}
+.sv-settings legend {
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.sv-settings label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  margin: 4px 0;
+}

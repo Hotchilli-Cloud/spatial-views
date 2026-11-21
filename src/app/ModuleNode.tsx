@@ -1,4 +1,5 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
+import type { DiffStatus } from "../core/diff.js";
 import type { LinkState } from "../core/links.js";
 
 export type BadgeKind = "spec" | "doc" | "gap" | "history";
@@ -10,6 +11,8 @@ export type ModuleNodeData = {
   badges?: Badges;
   highlight?: boolean;
   onBadge?: (moduleId: string, kind: BadgeKind) => void;
+  /** In an approval's picture: new, amended or deleted. */
+  diff?: DiffStatus;
 };
 export type ModuleNodeType = Node<ModuleNodeData, "module">;
 
@@ -34,8 +37,11 @@ export function ModuleNode({ id, data, selected }: NodeProps<ModuleNodeType>) {
   const shown = (Object.keys(BADGE) as BadgeKind[]).filter((k) => (badges?.[k] ?? 0) > 0);
   return (
     <div
-      className={`sv-module${data.highlight ? " is-highlight" : ""}${selected ? " is-selected" : ""}`}
+      className={`sv-module${data.highlight ? " is-highlight" : ""}${selected ? " is-selected" : ""}${
+        data.diff && data.diff !== "same" ? ` sv-diff sv-diff-${data.diff}` : ""
+      }`}
       data-testid="sv-module"
+      data-diff={data.diff && data.diff !== "same" ? data.diff : undefined}
       data-linked={link.kind}
       data-highlight={data.highlight ? "true" : undefined}
     >

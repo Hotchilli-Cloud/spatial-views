@@ -1,5 +1,5 @@
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { UserError } from "./errors.js";
 import type { GapState } from "./schema.js";
 
@@ -145,17 +145,18 @@ export async function readChange(root: string, entry: ChangeEntry): Promise<Chan
 export async function createChange(
   root: string,
   input: { id: string; title: string; intent: string; view: string; modules: string[] },
+  write: (rel: string, text: string) => Promise<unknown> = async (rel, text) => {
+    await mkdir(dirname(join(root, rel)), { recursive: true });
+    await writeFile(join(root, rel), text, "utf8");
+  },
 ): Promise<string> {
   const rel = `openspec/changes/${input.id}`;
   if (await findChange(root, input.id)) throw new UserError(`an OpenSpec change ${input.id} already exists`);
-  const dir = join(root, rel);
-  await mkdir(dir, { recursive: true });
   const where = input.modules.map((m) => `- ${m} (View: ${input.view})`).join("\n");
-  await writeFile(
-    join(dir, "proposal.md"),
+  await write(
+    `${rel}/proposal.md`,
     `# ${input.title}\n\n## Why\n${input.intent || "TBD"}\n\n## What Changes\n- TBD\n\n## Impact\n${where || "- TBD"}\n`,
-    "utf8",
   );
-  await writeFile(join(dir, "tasks.md"), `## 1. Implementation\n- [ ] 1.1 TBD\n`, "utf8");
+  await write(`${rel}/tasks.md`, `## 1. Implementation\n- [ ] 1.1 TBD\n`);
   return rel;
 }

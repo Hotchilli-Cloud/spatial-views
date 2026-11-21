@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer, TOOL_NAMES } from "../src/mcp/server.js";
+import { writeSettings } from "../src/core/approvals.js";
 import { ViewStore } from "../src/core/storage.js";
 
 let root: string;
@@ -34,6 +35,7 @@ beforeEach(async () => {
   });
   await store.save({ id: "auth-service", name: "Auth Service", type: "sub-view", modules: [], connections: [] });
   await store.save({ id: "billing", name: "Billing", type: "repo", modules: [{ id: "auth", name: "Auth Service", x: 0, y: 0 }], connections: [] });
+  await writeSettings(join(root, ".spatial"), { ai_changes: "direct" });
   const [c, s] = InMemoryTransport.createLinkedPair();
   await createServer({ root }).connect(s);
   client = new Client({ name: "test", version: "0.0.0" });

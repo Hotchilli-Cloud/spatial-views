@@ -3,10 +3,10 @@ import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 /**
- * What changed in `.spatial/`: a View or Gap file (by id), the pin map, or an
- * open_view request from MCP (`.spatial-local/open.json`).
+ * What changed in `.spatial/`: a View, Gap or approval file (by id), the pin
+ * map, the settings, or an open_view request from MCP (`.spatial-local/open.json`).
  */
-export type SpatialEvent = { type: "view" | "gap" | "pins" | "open"; id: string; removed: boolean };
+export type SpatialEvent = { type: "view" | "gap" | "pins" | "open" | "approval" | "settings"; id: string; removed: boolean };
 /** @deprecated the old name, kept for callers that only watch Views. */
 export type ViewEvent = SpatialEvent;
 type Listener = (e: SpatialEvent) => void;
@@ -61,6 +61,8 @@ export class ViewWatcher {
         { type: "gap", dir: join(dataDir, "gaps"), match: jsonId },
         { type: "pins", dir: dataDir, match: only("pins.json", "pins") },
         { type: "open", dir: localDir, match: only("open.json", "open") },
+        { type: "approval", dir: join(dataDir, "approvals"), match: jsonId },
+        { type: "settings", dir: dataDir, match: only("settings.json", "settings") },
       ],
       pollMs,
     );
