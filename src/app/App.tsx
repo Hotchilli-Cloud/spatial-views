@@ -43,6 +43,8 @@ import type { ProjectTree, TreeItem } from "./api.js";
 import { diffView } from "../core/diff.js";
 import type { Version } from "../core/versions.js";
 import { addChild, arrived, discard, edit, isDirty, openDraft, pinOp, pinsWith, same, type Draft } from "./draft.js";
+import { docName, homeOf, isNavState, navKey, parseHash, routeHash, type NavState, type OpenDoc } from "./nav.js";
+import ArrowLeft from "lucide-react/icons/arrow-left";
 
 const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
 
@@ -59,17 +61,8 @@ const byHand = (v: View): View => {
 };
 type Toast = { text: string; canUndo: boolean };
 
-/** The breadcrumb trail lives in the URL hash (#/high-level/auth-service), so a reload keeps the place. */
-const readHash = () =>
-  location.hash
-    .replace(/^#\/?/, "")
-    .split("/")
-    .filter(Boolean)
-    .map(decodeURIComponent);
-const writeHash = (trail: string[]) => {
-  const h = `#/${trail.map(encodeURIComponent).join("/")}`;
-  if (location.hash !== h) history.replaceState(null, "", h);
-};
+/** How a move is written to the browser's history: a new entry, over this one, or not at all (back/forward). */
+type NavMode = "push" | "replace" | "none";
 
 export interface AppProps {
   projects: ProjectListing[];
@@ -93,7 +86,12 @@ export function App(props: AppProps) {
   const setPropsOpen = (open: boolean) => setBar(open ? "properties" : null);
   /** The Project panel's tree, and the project doc open beside the canvas. */
   const [tree, setTree] = useState<ProjectTree | null>(null);
-  const [openDoc, setOpenDoc] = useState<{ path: string; name: string } | null>(null);
+  const [openDoc, setOpenDoc] = useState<OpenDoc | null>(null);
+  const openDocRef = useRef<OpenDoc | null>(null);
+  openDocRef.current = openDoc;
+  /** This tab's place in its history, and a step we are taking back ourselves (a cancelled leave). */
+  const navIdx = useRef(isNavState(history.state) ? history.state.idx : 0);
+  const reverting = useRef(false);
   /** The Toolbox: module types from toolbox.yaml and types/*.yaml. */
   const [toolbox, setToolbox] = useState<ToolboxData | null>(null);
   const refreshToolbox = useCallback(() => void api.toolbox().then(setToolbox, () => undefined), []);
@@ -198,27 +196,68 @@ export function App(props: AppProps) {
     setPending(l.filter((p) => p.status === "pending").length);
   }, []);
 
+  const trailRef = useRef<string[]>([]);
+  trailRef.current = trail;
+
+  /** Write where we are to the browser's history (#/view/<id> or #/doc/<path>). */
+  const writeRoute = useCallback((nextTrail: string[], doc: OpenDoc | null, mode: NavMode, overView = false) => {
+    if (mode === "none") return;
+    if (mode === "push") navIdx.current += 1;
+    const state: NavState = { sv: 1, idx: navIdx.current, trail: nextTrail, doc, ...(overView ? { overView } : {}) };
+    if (mode === "push") history.pushState(state, "", routeHash(nextTrail, doc));
+    else history.replaceState(state, "", routeHash(nextTrail, doc));
+  }, []);
+
+  /** Open a View (closing any Doc, unless one is given to open over it). */
   const goTo = useCallback(
-    async (nextTrail: string[], keepHighlight = false) => {
+    async (nextTrail: string[], opts: { keepHighlight?: boolean; mode?: NavMode; doc?: OpenDoc | null } = {}) => {
       const id = nextTrail[nextTrail.length - 1];
       if (!id) return;
+      const doc = opts.doc ?? null;
       try {
-        const v = await api.get(id);
-        update(() => openDraft(v));
-        // Undo is per View and per session.
-        undo.current = new UndoStack<View | PinStep>();
-        editing.current = null;
+        // The View already open (a Doc opened or closed over it): its draft stays as it is.
+        if (draftRef.current?.view.id !== id) {
+          const v = await api.get(id);
+          update(() => openDraft(v));
+          // Undo is per View and per session.
+          undo.current = new UndoStack<View | PinStep>();
+          editing.current = null;
+        }
         setTrail(nextTrail);
-        writeHash(nextTrail);
+        setOpenDoc(doc);
+        const top = trailRef.current[trailRef.current.length - 1];
+        // Opening the View already on screen again is not a new place.
+        const mode = opts.mode === "push" || opts.mode === undefined ? (top === id && !openDocRef.current && !doc ? "replace" : "push") : opts.mode;
+        writeRoute(nextTrail, doc, mode);
         setMenu(null);
         setPreview(null);
-        if (!keepHighlight) (setHighlight(new Set()), setActiveGap(null));
+        if (!opts.keepHighlight) (setHighlight(new Set()), setActiveGap(null));
       } catch {
         show("Linked view not found");
       }
     },
-    [show, update],
+    [show, update, writeRoute],
   );
+
+  /** Open a Doc over the View: a new place in history. */
+  const openDocAt = useCallback(
+    (doc: OpenDoc) => {
+      const cur = openDocRef.current;
+      if (cur?.path === doc.path) return setOpenDoc(doc);
+      setOpenDoc(doc);
+      writeRoute(trailRef.current, doc, "push", !cur);
+    },
+    [writeRoute],
+  );
+
+  /** Back to the View under the Doc: a step back when that is where we came from, else a new place. */
+  const closeDoc = useCallback(() => {
+    if (!openDocRef.current) return;
+    const st = history.state as unknown;
+    if (isNavState(st) && st.overView && st.doc && st.idx > 0) return history.back();
+    setOpenDoc(null);
+    writeRoute(trailRef.current, null, "push");
+  }, [writeRoute]);
 
   /** Leave the open View (another View, a project, drill down): with unsaved changes, ask first. */
   const leave = useCallback((go: () => void) => {
@@ -226,7 +265,28 @@ export function App(props: AppProps) {
     else go();
   }, []);
 
-  // Open where the URL says, else on the High Level View (or the first View there is).
+  /** Where a history entry (or a pasted URL) points: the trail down to its View, and its Doc. */
+  const resolve = useCallback(async (st: unknown, hash: string, list: ViewSummary[]) => {
+    const known = (ids: string[]) => ids.filter((id) => list.some((v) => v.id === id));
+    const home = homeOf(list);
+    const homeTrail = home ? [home.id] : [];
+    if (isNavState(st)) {
+      const t = known(st.trail);
+      return { trail: t.length ? t : homeTrail, doc: st.doc };
+    }
+    const p = parseHash(hash);
+    if (!p) return { trail: homeTrail, doc: null };
+    if ("doc" in p) return { trail: trailRef.current.length ? trailRef.current : homeTrail, doc: { path: p.doc, name: docName(p.doc) } };
+    if ("view" in p) {
+      if (!list.some((v) => v.id === p.view)) return { trail: homeTrail, doc: null };
+      const t = await api.trail(p.view).catch(() => [p.view]);
+      return { trail: known(t).length ? known(t) : [p.view], doc: null };
+    }
+    const t = known(p.trail);
+    return { trail: t.length ? t : homeTrail, doc: null };
+  }, []);
+
+  // Open where the URL says, else on the project's System Overview (or the first View there is).
   useEffect(() => {
     void api.flags().then((f) => setExp(f.experimental), () => undefined);
     refreshToolbox();
@@ -234,13 +294,53 @@ export function App(props: AppProps) {
     void api.settings().then(setSettings, () => undefined);
     void refreshPending().catch(() => undefined);
     void refreshViews().then(async (list) => {
-      const fromHash = readHash().filter((id) => list.some((v) => v.id === id));
-      const root = list.find((v) => v.type === "high-level") ?? list[0];
-      if (fromHash.length) await goTo(fromHash);
-      else if (root) await goTo([root.id]);
+      const at = await resolve(history.state, location.hash, list);
+      if (at.trail.length) await goTo(at.trail, { mode: "replace", doc: at.doc });
       setLoaded(true);
     });
-  }, [refreshViews, refreshSide, refreshPending, goTo, refreshToolbox]);
+  }, [refreshViews, refreshSide, refreshPending, goTo, refreshToolbox, resolve]);
+
+  // Browser back and forward: go where the entry says. Leaving a View with unsaved changes asks first;
+  // the step is undone while it asks, and taken again on Save or Don't save.
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      if (reverting.current) return void (reverting.current = false);
+      const to = isNavState(e.state) ? e.state.idx : navIdx.current + 1;
+      const apply = async () => {
+        const list = await refreshViews().catch(() => views);
+        const at = await resolve(e.state, location.hash, list);
+        navIdx.current = to;
+        if (!isNavState(e.state)) writeRoute(at.trail, at.doc, "replace");
+        if (at.trail.length) await goTo(at.trail, { mode: "none", doc: at.doc });
+      };
+      const st = e.state as unknown;
+      const target = isNavState(st) ? st.trail[st.trail.length - 1] : undefined;
+      const leavingView = target !== draftRef.current?.view.id;
+      const delta = to - navIdx.current;
+      if (leavingView && isDirty(draftRef.current) && isNavState(st) && delta !== 0) {
+        reverting.current = true;
+        history.go(-delta);
+        setLeaving({ go: () => history.go(delta) });
+        return;
+      }
+      void apply();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [goTo, resolve, refreshViews, writeRoute, views]);
+
+  /** Back: a step back in this tab's history; at its start, out of the Doc, then up the trail. */
+  const canBack = navIdx.current > 0 || !!openDoc || trail.length > 1;
+  const back = useCallback(() => {
+    if (navIdx.current > 0) return history.back();
+    if (openDocRef.current) return closeDoc();
+    const t = trailRef.current;
+    if (t.length > 1) leave(() => void goTo(t.slice(0, -1)));
+  }, [closeDoc, goTo, leave]);
+  const goHome = useCallback(() => {
+    const home = homeOf(views);
+    if (home) leave(() => void goTo([home.id]));
+  }, [views, goTo, leave]);
 
   // Live: the server streams events whenever .spatial/ changes (MCP, git, an editor).
   const viewRef = useRef<View | null>(null);
@@ -256,8 +356,8 @@ export function App(props: AppProps) {
         const open = viewRef.current;
         if (!open) {
           // Nothing on screen yet: open the first View that turns up.
-          const root = list?.find((v) => v.type === "high-level") ?? list?.[0];
-          if (root) await goTo([root.id]);
+          const root = list ? homeOf(list) : undefined;
+          if (root) await goTo([root.id], { mode: "replace" });
           return;
         }
         if (e.id !== open.id) return;
@@ -615,6 +715,17 @@ export function App(props: AppProps) {
     show("Undone");
   }, [show, setPin, update]);
 
+  const backRef = useRef(back);
+  backRef.current = back;
+  /** Backspace is not Back while something is selected (it deletes) or a dialog or menu is open. */
+  const navBlocked = useRef<(key: string) => boolean>(() => false);
+  navBlocked.current = (key: string) =>
+    !!leaving ||
+    !!pickerFor ||
+    !!dialog ||
+    !!menu ||
+    showSettings ||
+    (key === "Backspace" && (nodesRef.current.some((n) => n.selected) || selectedEdges.size > 0));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -626,7 +737,15 @@ export function App(props: AppProps) {
         void saveDraft();
         return;
       }
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      // Back and forward. Backspace with modules or connections selected deletes them instead.
+      const nav = navKey(e);
+      if (nav && !navBlocked.current(e.key)) {
+        e.preventDefault();
+        if (nav === "back") backRef.current();
+        else history.forward();
+        return;
+      }
       const mod = e.ctrlKey || e.metaKey;
       if (mod && !e.shiftKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -682,7 +801,7 @@ export function App(props: AppProps) {
   const focusGap = (g: Gap) => {
     const mark = () => (setHighlight(new Set(g.module_ids)), setActiveGap(g.id));
     if (g.view_id === view?.id) return mark();
-    leave(() => void (async () => (await goTo(await api.trail(g.view_id).catch(() => [g.view_id]), true), mark()))());
+    leave(() => void (async () => (await goTo(await api.trail(g.view_id).catch(() => [g.view_id]), { keepHighlight: true }), mark()))());
   };
 
   const makeFeature = async (name: string) => {
@@ -753,6 +872,7 @@ export function App(props: AppProps) {
   ];
 
   const nameOf = (id: string) => views.find((v) => v.id === id)?.name ?? id;
+  const projectName = props.projects.find((p) => p.slug === props.project)?.name ?? props.project;
   const milestones = [...new Set(gaps.map((g) => g.milestone).filter((m): m is string => !!m))].sort();
   const top = panel[panel.length - 1];
   const TITLES: Partial<Record<PanelState["kind"], string>> = { gaps: "Gaps", sources: "Sources", docs: "Docs", versions: "History" };
@@ -776,6 +896,24 @@ export function App(props: AppProps) {
           onSwitch={(slug) => leave(() => props.onSwitch(slug))}
           onNew={() => leave(props.onNew)}
         />
+        <div className="sv-nav" data-testid="sv-nav">
+          <button
+            type="button"
+            className="sv-icon-btn sv-nav-back"
+            aria-label="Back"
+            title="Back (Alt+Left)"
+            data-testid="sv-back"
+            disabled={!canBack}
+            onClick={back}
+          >
+            <ArrowLeft size={16} aria-hidden />
+          </button>
+          <span className="sv-crumb">
+            <button type="button" data-testid="sv-crumb-project" title="System Overview" onClick={goHome}>
+              {projectName}
+            </button>
+            <span className="sv-crumb-sep">›</span>
+          </span>
         <nav className="sv-crumbs" aria-label="Breadcrumbs" data-testid="sv-crumbs">
           {trail.map((id, i) => (
             <span key={`${id}-${i}`} className="sv-crumb">
@@ -783,6 +921,10 @@ export function App(props: AppProps) {
               {i < trail.length - 1 ? (
                 <button type="button" onClick={() => leave(() => void goTo(trail.slice(0, i + 1)))}>
                   {nameOf(id)}
+                </button>
+              ) : openDoc ? (
+                <button type="button" onClick={closeDoc}>
+                  {view?.name ?? nameOf(id)}
                 </button>
               ) : view ? (
                 <button
@@ -804,7 +946,16 @@ export function App(props: AppProps) {
               )}
             </span>
           ))}
+          {openDoc && (
+            <span className="sv-crumb">
+              <span className="sv-crumb-sep">›</span>
+              <span aria-current="page" data-testid="sv-crumb-doc">
+                {openDoc.name}
+              </span>
+            </span>
+          )}
         </nav>
+        </div>
         {view?.draft && <span className="sv-chip sv-chip-draft">draft</span>}
         {dirty && (
           <div className="sv-save" role="group" aria-label="Unsaved changes" data-testid="sv-unsaved">
@@ -894,7 +1045,7 @@ export function App(props: AppProps) {
             {...(tree ? { docTypes: tree.doc_types } : {})}
             onNewDoc={(type) =>
               void api.newDoc(type).then(
-                (item) => (setOpenDoc({ path: item.ref, name: item.group ? `${item.group} / ${item.name}` : item.name }), void refreshTree().catch(() => undefined)),
+                (item) => (openDocAt({ path: item.ref, name: item.group ? `${item.group} / ${item.name}` : item.name }), void refreshTree().catch(() => undefined)),
                 (e: Error) => show(e.message),
               )
             }
@@ -1121,7 +1272,8 @@ export function App(props: AppProps) {
               key={openDoc.path}
               path={openDoc.path}
               name={openDoc.name}
-              onClose={() => setOpenDoc(null)}
+              backTo={view?.name ?? "the View"}
+              onClose={closeDoc}
               onSaved={() => void refreshTree().catch(() => undefined)}
               onError={show}
             />
@@ -1198,14 +1350,14 @@ export function App(props: AppProps) {
               tree={tree}
               activeView={view?.id ?? null}
               activeDoc={openDoc?.path ?? null}
-              onOpenDoc={(i: TreeItem) => setOpenDoc({ path: i.ref, name: i.group ? `${i.group} / ${i.name}` : i.name })}
+              onOpenDoc={(i: TreeItem) => openDocAt({ path: i.ref, name: i.group ? `${i.group} / ${i.name}` : i.name })}
               onOpenView={(id) => leave(() => void api.trail(id).then((t) => goTo(t), () => goTo([id])))}
               onChanged={async () => {
                 await Promise.all([refreshTree(), refreshViews()]);
               }}
               onRenamed={(i: TreeItem, name) => setOpenDoc((d) => (d && d.path === i.ref ? { ...d, name } : d))}
             onDeleted={(i: TreeItem) => {
-                if (i.kind === "doc" && openDoc?.path === i.ref) setOpenDoc(null);
+                if (i.kind === "doc" && openDoc?.path === i.ref) (setOpenDoc(null), writeRoute(trail, null, "replace"));
                 if (i.kind === "view" && view?.id === i.ref)
                   void refreshViews().then((list) => {
                     const next = list.find((v) => v.type === "high-level") ?? list[0];
@@ -1224,6 +1376,7 @@ export function App(props: AppProps) {
           collapsed={barCollapsed}
           onOpen={(p) => (setReview(null), setPanel([]), setBar(p))}
           onSettings={() => setShowSettings(true)}
+          onHome={() => (setReview(null), goHome())}
           onCollapse={setBarCollapsed}
         />
       </div>

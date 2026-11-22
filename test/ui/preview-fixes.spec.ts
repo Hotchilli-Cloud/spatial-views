@@ -131,11 +131,12 @@ test("edge labels: none overlaps another label or a module, none is clipped, a l
   await shot(page, "labels");
 });
 
-test("icon bar: Settings, Properties and Project; one panel at a time; collapse and expand with the arrow", async ({ page }) => {
+test("icon bar: Settings, Home, Properties and Project; one panel at a time; collapse and expand with the arrow", async ({ page }) => {
   await openShop(page);
   const bar = page.getByTestId("sv-rbar");
-  await expect(bar.getByRole("button")).toHaveText(["", "", "", ""]);
+  await expect(bar.getByRole("button")).toHaveText(["", "", "", "", ""]);
   await expect(bar.getByRole("button", { name: "Settings" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "System Overview" })).toBeVisible();
   // Properties is open by default.
   await expect(page.getByTestId("sv-rbar-properties")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("sv-props")).toBeVisible();

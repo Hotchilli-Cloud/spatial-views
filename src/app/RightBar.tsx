@@ -1,6 +1,7 @@
 import ChevronLeft from "lucide-react/icons/chevron-left";
 import ChevronRight from "lucide-react/icons/chevron-right";
 import FolderTree from "lucide-react/icons/folder-tree";
+import House from "lucide-react/icons/house";
 import Settings from "lucide-react/icons/settings";
 import SlidersHorizontal from "lucide-react/icons/sliders-horizontal";
 import type { LucideIcon } from "lucide-react";
@@ -14,7 +15,7 @@ const PANELS: { id: BarPanel; label: string; Icon: LucideIcon }[] = [
 ];
 
 /**
- * The icon bar down the right edge, as in the desktop app: Settings at the top,
+ * The icon bar down the right edge, as in the desktop app: Settings and Home (System Overview) at the top,
  * then one icon per panel (Properties, Project). Click an icon to open its panel
  * (and close any other), click it again to close it. The arrow at the bottom
  * collapses the bar to a thin strip.
@@ -24,6 +25,8 @@ export function RightBar(props: {
   collapsed: boolean;
   onOpen: (p: BarPanel | null) => void;
   onSettings: () => void;
+  /** Back to the project's System Overview. */
+  onHome: () => void;
   onCollapse: (collapsed: boolean) => void;
 }) {
   if (props.collapsed)
@@ -45,6 +48,9 @@ export function RightBar(props: {
     <nav className="sv-rbar" aria-label="Side bar" data-testid="sv-rbar">
       <button type="button" className="sv-rbar-btn" aria-label="Settings" title="Settings" data-testid="sv-rbar-settings" onClick={props.onSettings}>
         <Settings size={18} aria-hidden />
+      </button>
+      <button type="button" className="sv-rbar-btn" aria-label="System Overview" title="System Overview" data-testid="sv-rbar-home" onClick={props.onHome}>
+        <House size={18} aria-hidden />
       </button>
       <span className="sv-rbar-sep" aria-hidden />
       {PANELS.map(({ id, label, Icon }) => (

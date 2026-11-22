@@ -1,3 +1,4 @@
+import ArrowLeft from "lucide-react/icons/arrow-left";
 import X from "lucide-react/icons/x";
 import { useEffect, useRef, useState } from "react";
 import { withTitle } from "../core/heading.js";
@@ -9,7 +10,15 @@ import { Markdown } from "./Markdown.js";
  * its preview (Mermaid drawn) on the right. Save with the button or Ctrl+S;
  * every save is a new version of the doc.
  */
-export function DocEditor(props: { path: string; name: string; onClose: () => void; onSaved: () => void; onError: (msg: string) => void }) {
+export function DocEditor(props: {
+  path: string;
+  name: string;
+  /** The View under the Doc, named on the Back button. */
+  backTo: string;
+  onClose: () => void;
+  onSaved: () => void;
+  onError: (msg: string) => void;
+}) {
   const [text, setText] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [preview, setPreview] = useState("");
@@ -58,6 +67,9 @@ export function DocEditor(props: { path: string; name: string; onClose: () => vo
   return (
     <section className="sv-doc-editor" aria-label={`Doc: ${props.name}`} data-testid="sv-doc-editor">
       <header className="sv-doc-editor-head">
+        <button type="button" className="sv-btn sv-doc-back" data-testid="sv-doc-back" onClick={props.onClose}>
+          <ArrowLeft size={14} aria-hidden /> Back to {props.backTo}
+        </button>
         <h2 title={path}>{props.name}</h2>
         <span className="sv-path">{path}</span>
         {dirty && <span className="sv-save-note">Unsaved</span>}

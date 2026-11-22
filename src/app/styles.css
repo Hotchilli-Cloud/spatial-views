@@ -57,6 +57,25 @@ body,
   color: #9ca3af;
   padding: 0 2px;
 }
+/* Back, the project, then the trail: always in the top bar, a Doc open or not. */
+.sv-nav {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.sv-nav-back {
+  margin-right: 4px;
+}
+.sv-nav-back:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.sv-doc-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
 /* The body (or the Approvals review) and the icon bar on its right */
 .sv-main {
   flex: 1;
