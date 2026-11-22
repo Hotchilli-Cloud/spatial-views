@@ -35,6 +35,7 @@ Build the picture of the system with the `spatial-views` MCP tools. People see i
 8. `open_view` the top View, and report: the Views drawn, which specs went on which modules, and anything left unpinned.
 
 ### Rules
+- **Types**: `list_types` once, then give each module the `type` that fits (Frontend, API, Service, Auth, Database, Queue, External, Doc, or a project type) and fill in the properties you know. If none fits, say so; only `create_type` when a person asks.
 - **Layout**: leave out `x` and `y` on `add_module`. The View is laid out for you as you add modules and connections (layered, left to right, orthogonal lines). On a View a person has arranged, only what you add is placed. Call `layout_view` only when a person asks to tidy a View.
 - Names a person would use, not file names. One module per real boundary.
 - Don't invent parts that aren't in the code or the docs; say what you could not place.
@@ -75,6 +76,7 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
 8. `open_view` the System Overview, and report: the sources (given and added from suggestions), the Views drawn, the docs pinned, the suggestions not added, anything you could not place, and each place the docs and the code disagree (the doc and line, and the file and line). Report drift only: don't change anything for it.
 
 ### Rules
+- **Types**: `list_types` once, then give each module the `type` that fits (Frontend, API, Service, Auth, Database, Queue, External, Doc, or a project type) and fill in the properties you know. If none fits, say so; only `create_type` when a person asks.
 - Leave out `x` and `y` on `add_module`: the layout places each module as you draw. Never call `layout_view` unless a person asks.
 - Draw only what the code, docs or diagrams show. If you infer something, say so in the module's `description`.
 - Use names a person would use, not file names. Keep each View to 3 to 12 modules.

@@ -49,6 +49,7 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
 <!-- /default -->
 
 ## Rules
+- **Types**: `list_types` once, then give each module the `type` that fits (Frontend, API, Service, Auth, Database, Queue, External, Doc, or a project type) and fill in the properties you know. If none fits, say so; only `create_type` when a person asks.
 - Leave out `x` and `y` on `add_module`: the layout places each module as you draw. Never call `layout_view` unless a person asks.
 - Draw only what the code, docs or diagrams show. If you infer something, say so in the module's `description`.
 - Use names a person would use, not file names. Keep each View to 3 to 12 modules.

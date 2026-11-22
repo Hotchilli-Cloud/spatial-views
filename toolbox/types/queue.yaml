@@ -1,0 +1,9 @@
+name: Queue
+description: A queue, topic or event bus between parts.
+icon: list-ordered
+color: orange
+size: { w: 170, h: 48 }
+properties:
+  - { name: kind, type: enum, options: [Queue, Topic, Stream], default: Queue }
+  - { name: broker, type: string, label: Broker, default: SQS }
+  - { name: messages, type: text, label: Messages }
