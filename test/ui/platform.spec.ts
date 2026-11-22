@@ -93,7 +93,7 @@ test("the System Overview: Frontend, API, Auth, Products and Pricing, each drill
 
   // Drill into Pricing: its Sub View, 3 to 6 typed modules.
   await nodes.filter({ hasText: "Pricing" }).dblclick();
-  await expect(page.getByTestId("sv-crumbs")).toHaveText("System Overview›Pricing");
+  await expect(page.getByTestId("sv-crumbs").locator(".sv-crumb")).toHaveText(["System Overview", "Pricing"]);
   const sub = page.locator(".react-flow__node-module");
   await expect(sub).toHaveCount(4);
   await expect(page.locator(".sv-module.sv-typed")).toHaveCount(4);
