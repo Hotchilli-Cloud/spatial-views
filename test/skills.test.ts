@@ -16,8 +16,10 @@ describe("the Skills", () => {
 
   it("only name MCP tools that exist", async () => {
     const params = new Set(["from_module", "in_view", "draft_views", "confirm_view", "last_audit_sha", "candidate_paths"]);
+    // check-ui uses Microsoft's Playwright MCP, which the user adds themselves.
+    const playwright = new Set(["browser_navigate", "browser_resize", "browser_take_screenshot", "browser_snapshot", "browser_emulate_media"]);
     for (const s of await readSkills(skillsDir)) {
-      const named = [...s.body.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]!).filter((n) => /^[a-z]+_[a-z_]+$/.test(n) && !params.has(n));
+      const named = [...s.body.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]!).filter((n) => /^[a-z]+_[a-z_]+$/.test(n) && !params.has(n) && !playwright.has(n));
       for (const n of named) expect(TOOL_NAMES as readonly string[], `${s.name} names ${n}`).toContain(n);
     }
   });

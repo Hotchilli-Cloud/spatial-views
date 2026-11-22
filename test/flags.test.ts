@@ -40,7 +40,7 @@ describe("the experimental flag", () => {
   });
 
   it("without it, the Skills have no Gap Skills, no work split and no drift Gaps, and their steps run 1, 2, 3", async () => {
-    expect(skillNames(false)).toEqual(["draw-system", "pre-audit", "update-state", "post-audit"]);
+    expect(skillNames(false)).toEqual(["draw-system", "pre-audit", "update-state", "post-audit", "check-ui"]);
     const off = Object.fromEntries((await readSkills(skillsDir, false)).map((s) => [s.name, s]));
     for (const s of Object.values(off)) {
       for (const t of ["set_lanes", "assign_lane", "create_gap", "update_gap", "list_gaps", "<!--", "description_experimental"])

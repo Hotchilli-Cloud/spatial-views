@@ -148,7 +148,20 @@ To move your projects, run `npx spatial-views migrate --to postgres` (or `--to f
 - **Versions:** `list_versions`, `get_version`, `restore_version`, `name_version`, for a View or a doc. Every save (by a person or the AI) writes a version; restore writes the old one as a new version, so nothing is deleted. `name_version` without `n` snapshots the View as it is now ("before pre-audit"). On the canvas: the View's name in the breadcrumb → Version history, or Properties with nothing selected.
 - **Approvals:** `list_approvals`, `get_approval` (its state in words, e.g. "amended pending approval #12 (3 revisions, from v4)", its outcome: pending, approved, approved in part or denied, and its revisions), for the active project. No send step: writes to approved content land in Approvals at once; new and never-approved content is written directly.
 
-The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), plus the audit Skills [`pre-audit`](skills/claude/pre-audit/SKILL.md), [`update-state`](skills/claude/update-state/SKILL.md) and [`post-audit`](skills/claude/post-audit/SKILL.md), are served as MCP prompts by the server, installed as Claude Code skills by `setup`, and ship as Cursor rules and a Windsurf rules file for `init`. They are designed to work alongside OpenSpec's own commands.
+The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), plus the audit Skills [`pre-audit`](skills/claude/pre-audit/SKILL.md), [`update-state`](skills/claude/update-state/SKILL.md) and [`post-audit`](skills/claude/post-audit/SKILL.md), and [`check-ui`](skills/claude/check-ui/SKILL.md) (open the page being built, screenshot it and compare it with the View or spec it was built from; it reports only), are served as MCP prompts by the server, installed as Claude Code skills by `setup`, and ship as Cursor rules and a Windsurf rules file for `init`. They are designed to work alongside OpenSpec's own commands.
+
+### Check the UI with Playwright MCP
+
+`check-ui` drives a browser through Microsoft's [Playwright MCP](https://github.com/microsoft/playwright-mcp) (`@playwright/mcp`, Apache-2.0). It is not bundled with Spatial Views: you add it yourself, next to the `spatial-views` server.
+
+- **Claude Code:** `claude mcp add playwright -- npx @playwright/mcp@latest`
+- **Cursor** (`.cursor/mcp.json`) and **Windsurf** (`~/.codeium/windsurf/mcp_config.json`): add to `mcpServers`:
+
+  ```json
+  {"mcpServers": {"playwright": {"command": "npx", "args": ["@playwright/mcp@latest"]}}}
+  ```
+
+Then ask for `check-ui <url> <view or spec>`, for example `check-ui http://localhost:5173/settings "Settings screen"`. Without the Playwright tools, the Skill stops and points here; it never installs anything.
 
 ## Experimental: Gaps and Features
 
