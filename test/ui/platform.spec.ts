@@ -110,3 +110,47 @@ test("the System Overview: Frontend, API, Auth, Products and Pricing, each drill
   await page.waitForTimeout(400);
   if (process.env.SV_SHOTS) await page.screenshot({ path: `${process.env.SV_SHOTS}/platform-pricing.png` });
 });
+
+// fix/navigation (Tony, 22 Nov 2026): stuck on API in Platform after opening a Doc from it. The
+// breadcrumb comes from the data (the module whose linked_view_id is this View, up to the System
+// Overview), so it survives a direct URL, a Doc opened and closed, a reload and a save.
+test("open #/view/api-repo directly: Platform › System Overview › API, and System Overview goes there", async ({ page }) => {
+  // As in Tony's Platform: the API module links to api-repo, and a later View is also typed high-level.
+  await call("create_view", { name: "API", id: "api-repo", type: "repo", from_module: "api", in_view: "system-overview" });
+  await call("create_view", { name: "Login sequence", id: "seq-login", type: "high-level" });
+  const post = (path: string, body: unknown) =>
+    fetch(`http://127.0.0.1:${PORT}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  await post("/api/projects/use", { project: "platform" });
+  expect((await post("/api/tree/new-doc", { type: "prd", title: "API notes" })).ok).toBe(true);
+  await page.goto(`http://127.0.0.1:${PORT}/#/view/api-repo`);
+  const crumbs = page.getByTestId("sv-crumbs");
+  const project = page.getByTestId("sv-crumb-project");
+  const expectTrail = async () => {
+    await expect(project).toHaveText("platform");
+    await expect(crumbs).toHaveText("System Overview›API");
+  };
+  await expectTrail();
+
+  // A Doc opened over it and closed again.
+  const bar = page.getByTestId("sv-rbar-project");
+  if ((await bar.getAttribute("aria-pressed")) !== "true") await bar.click();
+  await page.locator('[data-testid="sv-tree-item"][data-kind="doc"]').first().click();
+  await expect(page.getByTestId("sv-doc-editor")).toBeVisible();
+  await expect(page).toHaveURL(/#\/view\/api-repo\/doc\//);
+  await expect(crumbs).toHaveText(/^System Overview›API›/);
+  await page.reload();
+  await expect(page.getByTestId("sv-doc-editor")).toBeVisible();
+  await expect(crumbs).toHaveText(/^System Overview›API›/);
+  await page.getByTestId("sv-doc-back").click();
+  await expect(page.getByTestId("sv-doc-editor")).toHaveCount(0);
+  await expectTrail();
+
+  // A save of the View (as at 13:45), then a reload.
+  await call("add_module", { view: "api-repo", name: "Health check", type: "service" });
+  await page.reload();
+  await expectTrail();
+
+  await crumbs.getByRole("button", { name: "System Overview" }).click();
+  await expect(page).toHaveURL(/#\/view\/system-overview$/);
+  await expect(crumbs).toHaveText("System Overview");
+});

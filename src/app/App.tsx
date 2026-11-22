@@ -198,6 +198,8 @@ export function App(props: AppProps) {
 
   const trailRef = useRef<string[]>([]);
   trailRef.current = trail;
+  /** Counts View opens, so a late breadcrumb refresh never overwrites a newer place. */
+  const navSeq = useRef(0);
 
   /** Write where we are to the browser's history (#/view/<id> or #/doc/<path>). */
   const writeRoute = useCallback((nextTrail: string[], doc: OpenDoc | null, mode: NavMode, overView = false) => {
@@ -208,13 +210,19 @@ export function App(props: AppProps) {
     else history.replaceState(state, "", routeHash(nextTrail, doc));
   }, []);
 
-  /** Open a View (closing any Doc, unless one is given to open over it). */
+  /**
+   * Open a View (closing any Doc, unless one is given to open over it). Only the last id counts:
+   * the breadcrumb is worked out from the data (the modules that link down to the View), never
+   * from click history, so a reload, a pasted link, a Doc or a save cannot lose the way up.
+   */
   const goTo = useCallback(
-    async (nextTrail: string[], opts: { keepHighlight?: boolean; mode?: NavMode; doc?: OpenDoc | null } = {}) => {
-      const id = nextTrail[nextTrail.length - 1];
+    async (wanted: string[], opts: { keepHighlight?: boolean; mode?: NavMode; doc?: OpenDoc | null } = {}) => {
+      const id = wanted[wanted.length - 1];
       if (!id) return;
+      navSeq.current += 1;
       const doc = opts.doc ?? null;
       try {
+        const nextTrail = await api.trail(id).then((t) => (t[t.length - 1] === id ? t : [id]), () => [id]);
         // The View already open (a Doc opened or closed over it): its draft stays as it is.
         if (draftRef.current?.view.id !== id) {
           const v = await api.get(id);
@@ -276,12 +284,12 @@ export function App(props: AppProps) {
     }
     const p = parseHash(hash);
     if (!p) return { trail: homeTrail, doc: null };
-    if ("doc" in p) return { trail: trailRef.current.length ? trailRef.current : homeTrail, doc: { path: p.doc, name: docName(p.doc) } };
     if ("view" in p) {
-      if (!list.some((v) => v.id === p.view)) return { trail: homeTrail, doc: null };
-      const t = await api.trail(p.view).catch(() => [p.view]);
-      return { trail: known(t).length ? known(t) : [p.view], doc: null };
+      const doc = p.doc ? { path: p.doc, name: docName(p.doc) } : null;
+      if (!list.some((v) => v.id === p.view)) return { trail: homeTrail, doc };
+      return { trail: [p.view], doc };
     }
+    if ("doc" in p) return { trail: trailRef.current.length ? trailRef.current : homeTrail, doc: { path: p.doc, name: docName(p.doc) } };
     const t = known(p.trail);
     return { trail: t.length ? t : homeTrail, doc: null };
   }, []);
@@ -360,6 +368,13 @@ export function App(props: AppProps) {
           if (root) await goTo([root.id], { mode: "replace" });
           return;
         }
+        // Any View's links may move the way up to this one: work the breadcrumb out again.
+        const seq = navSeq.current;
+        void api.trail(open.id).then((t) => {
+          // Not if the person has gone somewhere since.
+          if (seq !== navSeq.current || trailRef.current[trailRef.current.length - 1] !== open.id) return;
+          if (t[t.length - 1] === open.id && t.join("/") !== trailRef.current.join("/")) setTrail(t);
+        }, () => undefined);
         if (e.id !== open.id) return;
         if (e.removed) return show("This view was removed");
         // Our own Save coming back: Save checks the store again when it is done.

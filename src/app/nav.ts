@@ -1,5 +1,5 @@
 /**
- * Where the app is, as a hash route: #/view/<id> for a View, #/doc/<path> for a Doc open over it.
+ * Where the app is, as a hash route: #/view/<id> for a View, #/view/<id>/doc/<path> for a Doc open over it.
  * Every View and Doc open pushes one, so browser back and forward walk them. The full place
  * (the breadcrumb trail, the Doc) rides in history.state; the hash is what survives a copy and paste.
  */
@@ -15,7 +15,7 @@ export interface NavState {
   overView?: boolean;
 }
 
-export type Parsed = { view: string } | { doc: string } | { trail: string[] } | null;
+export type Parsed = { view: string; doc?: string } | { doc: string } | { trail: string[] } | null;
 
 const enc = encodeURIComponent;
 
@@ -23,14 +23,16 @@ export function parseHash(hash: string): Parsed {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   if (parts.length === 0) return null;
   if (parts.length === 2 && parts[0] === "view") return { view: parts[1]! };
+  if (parts.length >= 4 && parts[0] === "view" && parts[2] === "doc") return { view: parts[1]!, doc: parts.slice(3).join("/") };
+  // The old Doc form, without its View.
   if (parts.length >= 2 && parts[0] === "doc") return { doc: parts.slice(1).join("/") };
   // The old form: the whole trail (#/high-level/auth-service).
   return { trail: parts };
 }
 
 export function routeHash(trail: string[], doc: OpenDoc | null): string {
-  if (doc) return `#/doc/${enc(doc.path)}`;
   const id = trail[trail.length - 1];
+  if (doc) return id ? `#/view/${enc(id)}/doc/${enc(doc.path)}` : `#/doc/${enc(doc.path)}`;
   return id ? `#/view/${enc(id)}` : "#/";
 }
 

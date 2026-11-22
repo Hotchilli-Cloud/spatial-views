@@ -79,6 +79,41 @@ export function pathTo(views: readonly View[], rootId: string, targetId: string)
   return steps;
 }
 
+/**
+ * The breadcrumb trail to a View, from the data alone (never click history): climb from the View
+ * to the modules that link to it, and their Views, up to the System Overview (else the root View,
+ * else the topmost View that nothing links to). Shortest way up wins. Ends with `targetId`.
+ */
+export function trailTo(views: readonly View[], targetId: string): string[] {
+  const top = views.find((v) => v.id === "system-overview") ?? rootView(views);
+  const parents = new Map<string, string[]>();
+  for (const v of views)
+    for (const m of v.modules)
+      if (m.linked_view_id && m.linked_view_id !== v.id) parents.set(m.linked_view_id, [...(parents.get(m.linked_view_id) ?? []), v.id]);
+  // Breadth first, upwards: `down` says, for each ancestor, the next View on the way down to the target.
+  const down = new Map<string, string>();
+  const seen = new Set([targetId]);
+  const queue = [targetId];
+  let highest: string | null = null;
+  let end: string | null = top && top.id === targetId ? targetId : null;
+  while (queue.length && !end) {
+    const at = queue.shift()!;
+    const ups = parents.get(at) ?? [];
+    if (!ups.length && !highest) highest = at;
+    for (const p of ups) {
+      if (seen.has(p)) continue;
+      seen.add(p);
+      down.set(p, at);
+      if (p === top?.id) end = p;
+      queue.push(p);
+    }
+  }
+  const from = end ?? highest ?? targetId;
+  const trail = [from];
+  for (let at = from; at !== targetId; ) trail.push((at = down.get(at)!));
+  return trail;
+}
+
 /** Which pins touch a Gap: its own, its View's, its modules', and Features that hold its modules. */
 export function pinsForGap(pins: readonly Pin[], gap: Gap, view: View | null): Map<string, string[]> {
   const mods = new Set(gap.module_ids);

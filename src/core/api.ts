@@ -5,7 +5,7 @@ import { folderId, newDoc, newView, placeItem, projectTree, renameDoc, restoreIt
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { z, ZodError } from "zod";
-import { pathTo, rootView } from "./context.js";
+import { trailTo } from "./context.js";
 import { docSources, draftViewFromDoc, importDocs, mermaidBlocks, walkMarkdown } from "./docs.js";
 import { UserError } from "./errors.js";
 import { createGap, listGaps, updateGap } from "./gaps.js";
@@ -193,19 +193,13 @@ export function createApiHandler(target: Spatial | Session, watch?: Watcher | Wa
       if (route === "GET /api/open") {
         const want = await readOpen(spatial.localDir);
         if (!want.view_id || !(await store.has(want.view_id))) return send(404, { error: "nothing to open" }), true;
-        const views = await store.listViews();
-        const root = rootView(views);
-        const steps = root ? pathTo(views, root.id, want.view_id) : [];
-        return send(200, { view_id: want.view_id, at: want.at, trail: [...steps.map((s) => s.view_id), want.view_id] }), true;
+        return send(200, { view_id: want.view_id, at: want.at, trail: trailTo(await store.listViews(), want.view_id) }), true;
       }
 
       if (route === "GET /api/trail") {
         const target = url.searchParams.get("view") ?? "";
         if (!(await store.has(target))) throw new NotFoundError(`no View ${target}`);
-        const views = await store.listViews();
-        const root = rootView(views);
-        const steps = root ? pathTo(views, root.id, target) : [];
-        return send(200, [...steps.map((s) => s.view_id), target]), true;
+        return send(200, trailTo(await store.listViews(), target)), true;
       }
 
       // ---- Settings and approvals

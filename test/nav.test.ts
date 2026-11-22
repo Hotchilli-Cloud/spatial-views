@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { docName, homeOf, navKey, parseHash, routeHash } from "../src/app/nav.js";
 
 describe("hash routes", () => {
-  it("writes #/view/<id> and #/doc/<path>, and reads them back", () => {
+  it("writes #/view/<id> and #/view/<id>/doc/<path>, and reads them back", () => {
     expect(routeHash(["system-overview", "api"], null)).toBe("#/view/api");
-    expect(routeHash(["api"], { path: "specs/prd/checkout.md", name: "Checkout" })).toBe("#/doc/specs%2Fprd%2Fcheckout.md");
+    expect(routeHash(["api"], { path: "specs/prd/checkout.md", name: "Checkout" })).toBe("#/view/api/doc/specs%2Fprd%2Fcheckout.md");
+    expect(parseHash("#/view/api/doc/specs%2Fprd%2Fcheckout.md")).toEqual({ view: "api", doc: "specs/prd/checkout.md" });
     expect(parseHash("#/view/api")).toEqual({ view: "api" });
     expect(parseHash("#/doc/specs%2Fprd%2Fcheckout.md")).toEqual({ doc: "specs/prd/checkout.md" });
     expect(parseHash("#/doc/specs/prd/checkout.md")).toEqual({ doc: "specs/prd/checkout.md" });

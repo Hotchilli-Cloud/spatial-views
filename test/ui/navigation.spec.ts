@@ -62,7 +62,7 @@ test("open a Doc, the breadcrumb stays, and Back to the View closes it", async (
   await expect(crumbs(page)).toHaveText("High Level›Auth Service internals");
 
   await openArchitectureDoc(page);
-  await expect(page).toHaveURL(/#\/doc\/docs%2Farchitecture\.md$/);
+  await expect(page).toHaveURL(/#\/view\/auth-service\/doc\/docs%2Farchitecture\.md$/);
   await expect(crumbs(page)).toBeVisible();
   await expect(nav(page).getByTestId("sv-crumb-project")).toBeVisible();
   await expect(crumbs(page)).toHaveText(/^High Level›Auth Service internals›Architecture$/);
