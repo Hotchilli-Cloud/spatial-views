@@ -1,5 +1,6 @@
 import X from "lucide-react/icons/x";
 import { useEffect, useRef, useState } from "react";
+import { withTitle } from "../core/heading.js";
 import { api } from "./api.js";
 import { Markdown } from "./Markdown.js";
 
@@ -24,6 +25,16 @@ export function DocEditor(props: { path: string; name: string; onClose: () => vo
       (e: Error) => onError(e.message),
     );
   }, [path, onError]);
+
+  // Renamed in the Project panel while open: the server set the heading, so set it here too (unsaved edits stay).
+  const named = useRef(props.name);
+  useEffect(() => {
+    if (named.current === props.name) return;
+    named.current = props.name;
+    const t = (x: string | null) => (x === null ? x : withTitle(x, props.name));
+    setText(t);
+    setSaved(t);
+  }, [props.name]);
 
   // The preview follows the text after a short pause (Mermaid redraws are slow).
   useEffect(() => {

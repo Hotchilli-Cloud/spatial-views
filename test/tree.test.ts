@@ -121,7 +121,10 @@ describe("Spec format", () => {
     expect((await call("GET", "/api/project-doc?path=openspec/changes/add-cache/specs/add-cache/spec.md")).body.text).toContain("## ADDED Requirements");
     t = await tree();
     const change = t.items.filter((i: { group?: string }) => i.group === "add-cache").map((i: { name: string }) => i.name);
-    expect(change.sort()).toEqual(["proposal", "spec: add-cache", "tasks"]);
+    expect(change).toEqual(["proposal", "spec: add-cache", "tasks"]);
+    // Each change's files are listed together.
+    const groups = t.items.filter((i: { group?: string }) => i.group).map((i: { group: string }) => i.group);
+    expect(groups).toEqual([...groups].sort());
     // Specs and Changes follow openspec/: nothing is moved into them by hand.
     expect((await call("POST", "/api/tree/place", { kind: "doc", ref: "docs/x.md", folder: "openspec-specs" })).status).toBe(400);
 

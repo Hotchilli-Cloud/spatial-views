@@ -30,7 +30,9 @@ export function ProjectPanel(props: {
   onOpenView: (id: string) => void;
   /** Something changed: reload the tree (and the Views). */
   onChanged: () => Promise<void>;
-  /** An item was deleted: close it if it is open. */
+  /** A doc was renamed: its editor, if open, follows. */
+  onRenamed?: (item: TreeItem, name: string) => void;
+    /** An item was deleted: close it if it is open. */
   onDeleted: (item: TreeItem) => void;
   onError: (msg: string) => void;
   onClose: () => void;
@@ -78,7 +80,10 @@ export function ProjectPanel(props: {
   const rename = (item: TreeItem, name: string) =>
     run(async () => {
       if (!name.trim() || name.trim() === item.name) return;
-      if (item.kind === "doc") await api.renameDoc(item.ref, name.trim());
+      if (item.kind === "doc") {
+        await api.renameDoc(item.ref, name.trim());
+        props.onRenamed?.(item, name.trim());
+      }
       else await api.save({ ...(await api.get(item.ref)), name: name.trim() });
     });
   const saveFolder = (id: string | null, name: string) =>
