@@ -84,6 +84,8 @@ export interface Storage {
   get<T = unknown>(kind: Kind, project: string, id: string): Promise<Item<T> | null>;
   /** Every object of a kind in a project, by id. For `project`, `project` is ignored: every project. */
   list<T = unknown>(kind: Kind, project: string, opts?: ListOptions): Promise<Item<T>[]>;
+  /** The ids only (no data read), sorted: cheap, for the next version number. */
+  listIds(kind: Kind, project: string, opts?: ListOptions): Promise<string[]>;
   put<T = unknown>(kind: Kind, project: string, id: string, data: T, opts?: WriteOptions): Promise<Item<T>>;
   /** False when there was nothing to delete (and no version was expected). */
   delete(kind: Kind, project: string, id: string, opts?: WriteOptions): Promise<boolean>;

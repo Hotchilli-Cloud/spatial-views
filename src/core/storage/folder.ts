@@ -202,6 +202,12 @@ export class FolderStore implements Storage {
     return out;
   }
 
+  async listIds(kind: Kind, project: string, opts: ListOptions = {}): Promise<string[]> {
+    if (kind === "project") return (await this.list(kind, project, opts)).map((x) => x.id);
+    if (!this.holds(project)) return [];
+    return (await this.ids(kind, project, opts.prefix)).filter((id) => !opts.prefix || id.startsWith(opts.prefix)).sort();
+  }
+
   private async ids(kind: Kind, project: string, prefix?: string): Promise<string[]> {
     const { dataDir, docRoot } = this.place(project);
     const ls = (d: string) => readdir(d).catch(() => [] as string[]);

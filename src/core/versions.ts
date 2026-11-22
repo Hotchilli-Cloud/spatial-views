@@ -151,7 +151,20 @@ export class Versions<T> {
   }
 
   async latest(of: string): Promise<Version<T> | null> {
-    return (await this.list(of)).at(-1) ?? null;
+    return this.newest(of);
+  }
+
+  /** The newest version, reading only the ids and that one version. */
+  private async newest(of: string): Promise<Version<T> | null> {
+    const ids = await this.storage.listIds(this.kind, this.project, { prefix: `${of}@` });
+    let top = 0;
+    for (const id of ids) {
+      const at = id.lastIndexOf("@");
+      if (id.slice(0, at) === of) top = Math.max(top, Number(id.slice(at + 1)));
+    }
+    if (!top) return null;
+    const it = await this.storage.get(this.kind, this.project, this.vid(of, top));
+    return it ? this.read(it.data) : null;
   }
 
   /**
@@ -159,7 +172,7 @@ export class Versions<T> {
    * the same as the latest version: a save that changed nothing adds nothing).
    */
   async op(of: string, data: T, meta: SaveMeta = {}): Promise<Op | null> {
-    const last = await this.latest(of);
+    const last = await this.newest(of);
     if (last && !meta.restored_from && canonical(last.data) === canonical(data)) return null;
     const v: Version<T> = {
       n: (last?.n ?? 0) + 1,
@@ -192,6 +205,8 @@ export class Versions<T> {
    */
   async prune(of: string, keep: number | undefined): Promise<number> {
     if (!keep || keep < 1) return 0;
+    // Under the cap: nothing to read.
+    if ((await this.storage.listIds(this.kind, this.project, { prefix: `${of}@` })).length <= keep) return 0;
     const all = await this.list(of);
     const cut = all.length - keep;
     let gone = 0;

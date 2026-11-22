@@ -134,6 +134,18 @@ export class PostgresStore implements Storage {
     return r.rows.map((row) => item<T>(kind, row));
   }
 
+  async listIds(kind: Kind, project: string, opts: ListOptions = {}): Promise<string[]> {
+    const args: unknown[] = [];
+    const where: string[] = [];
+    if (kind !== "project") where.push(`project_id = $${args.push(project)}`);
+    if (opts.prefix) where.push(`starts_with(id, $${args.push(opts.prefix)})`);
+    const r = await this.pool.query<{ id: string }>(
+      `SELECT id FROM ${TABLE[kind]} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id COLLATE "C"`,
+      args,
+    );
+    return r.rows.map((row) => row.id);
+  }
+
   private async putOn<T>(q: Q, kind: Kind, project: string, id: string, data: T, expected: string | null | undefined, by?: string): Promise<Item<T>> {
     checkId(kind, id);
     if (kind === "project" && id !== project) throw new TypeError("a project's id is its slug");
