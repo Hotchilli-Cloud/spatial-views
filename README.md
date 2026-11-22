@@ -6,6 +6,8 @@ Specs tell the AI *what* to build. A Spatial View shows *where* it sits in the s
 
 It comes from the [Spatial Context paper](https://spatialthinking.ai/spatial-context-paper.pdf) (January 2025) at [spatialthinking.ai](https://spatialthinking.ai): the Big Picture plus the Little Picture, so the AI stops guessing.
 
+![The System Overview of examples/platform, as pre-audit draws it](docs/shots/platform-system-overview.png)
+
 ## Quick start
 
 ```bash
@@ -13,15 +15,15 @@ npx spatial-views setup  # once: the MCP server for Cursor, Claude Code and Wind
 npx spatial-views        # the canvas on http://127.0.0.1:4317
 ```
 
-Install once, then point the AI at a project, not your whole disk. It starts with no projects. A project lists the folders it may read (its sources), and the server reads nothing else. The exact MCP config for each editor is in [docs/install.md](docs/install.md). To try the three commands, use [examples/shop](examples/shop): three repos, docs and diagrams, with two deliberate drifts. For a single repo that uses OpenSpec, see [examples/shop-openspec](examples/shop-openspec).
+Install once, then point the AI at a project, not your whole disk. It starts with no projects. A project lists the folders it may read (its sources), and the server reads nothing else. The exact MCP config for each editor is in [docs/install.md](docs/install.md). To try it, use [examples/platform](examples/platform): five repos (Frontend, API, Auth, Products, Pricing) and a PRD and an SDD for each. For a single repo that uses OpenSpec, see [examples/shop-openspec](examples/shop-openspec).
 
 ## Three commands
 
 After `setup`, in Cursor, Claude Code or Windsurf:
 
-1. **`pre-audit shop <paths>`**, for example `pre-audit shop c:\git\api c:\git\web c:\git\worker c:\git\docs c:\git\diagrams`. It creates the project, adds each path as a source (repo, docs or diagrams), reads them, and draws the System Overview (one module per repo), one Repo View per repo, and sequence Views for the main flows. It pins the docs, writes `onboarding.md`, and reports wherever the docs and code disagree.
-2. **`update-state shop`**. It re-reads only what changed since the last audit, updates the Views and file pointers, flags new drift, and writes a short changes report.
-3. **`post-audit shop`**. Did we build what the specs say? It lists every requirement in the pinned specs and docs, finds evidence for each (a file, test or View) or marks it missing, and writes `audit-report.md` with a coverage figure.
+1. **`pre-audit platform <paths>`**, for example `pre-audit platform c:\platform\frontend c:\platform\api c:\platform\auth c:\platform\products c:\platform\pricing c:\platform\docs`. It creates the project, adds each path as a source, reads them, draws the System Overview (one typed module per repo, connected), creates a Sub View for each, and pins each doc to the module it describes. Nothing else.
+2. **`update-state platform`**. It re-reads only what changed since the last audit, updates the Views and file pointers, flags new drift, and writes a short changes report.
+3. **`post-audit platform`**. Did we build what the specs say? It lists every requirement in the pinned specs and docs, finds evidence for each (a file, test or View) or marks it missing, and writes `audit-report.md` with a coverage figure.
 
 Every Skill starts with `list_projects`, then `use_project`. Sources are only ever read, and the server refuses any path outside them (symlinks and `..` included), saying which sources are allowed. A doc in a source is pinned as `<source_id>:<path>`, for example `docs:prd.md`.
 
@@ -109,7 +111,7 @@ If it can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\you`
 npm install
 npm run build      # the canvas (Vite) and the CLI / MCP server (tsc)
 npm test           # unit tests (vitest)
-npm run test:ui    # Playwright: projects, and the end-to-end flow on examples/shop-openspec
+npm run test:ui    # Playwright: the canvas, the examples/platform System Overview screenshot, and the flow on examples/shop-openspec
 ```
 
 ## Credits

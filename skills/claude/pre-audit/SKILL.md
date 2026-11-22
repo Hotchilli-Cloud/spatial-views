@@ -1,6 +1,6 @@
 ---
 name: pre-audit
-description: In one go, create the project (if missing) from one or more repos, docs and diagram folders, suggest the related repos it points at, and draw the picture - the System Overview, one Repo View per repo, sequence Views for the main flows - pin the docs and write onboarding.md. Use for "pre-audit <project> <path...>" (one path is enough) on an empty or new project.
+description: In one go, create the project (if missing) from one or more repos and doc folders, and draw it - the System Overview (one module per repo, connected), a Sub View for each - and pin each doc to the module it describes. Nothing else. Use for "pre-audit <project> <path...>" on an empty or new project.
 description_experimental: In one go, create the project (if missing) from one or more repos, docs and diagram folders, suggest the related repos it points at, and draw the picture - the System Overview, one Repo View per repo, sequence Views for the main flows, swim lanes for the work split - pin the docs, write onboarding.md, and raise a draft Gap for every place docs and code disagree. Use for "pre-audit <project> <path...>" (one path is enough) on an empty or new project.
 ---
 
@@ -10,7 +10,7 @@ description_experimental: In one go, create the project (if missing) from one or
 
 `pre-audit <project> <path> [<path> ...]`. One path is enough: `pre-audit XYZ c:\git\1`. Several work too: `pre-audit payments c:\git\api c:\git\web c:\git\worker c:\git\docs c:\git\diagrams`.
 
-This one command does it all. The user never has to say "create the project", "create the System Overview" or "add the repos": do each of those yourself, in order, without asking. The only question you ask is the one in step 3, and only once.
+This one command does it all. The user never has to say "create the project", "create the System Overview" or "add the repos": do each of those yourself, in order, without asking.
 
 Use the `spatial-views` MCP tools. The sources are only read: never write, move or reformat anything in them. Everything you make goes in the project's own folder (`~/.spatial-views/projects/<slug>/`).
 
@@ -19,6 +19,16 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
 2. Every tool now works on that project only, and reads only the folders you add. Nothing else on disk is read, even if it sits next to them.
 
 ## Steps
+<!-- default -->
+1. **Sources.** For each path given, `add_source` with the full path. It is a repo if it has `.git`, else docs. Pass `kind` when the folder name doesn't say which. Paths can be Windows or POSIX. Each repo gets a module on the System Overview. If no path was given and the project has no sources, ask for one path, then go on.
+2. **Read.** `scan_source` on each source. Repos: the parts, entry points, HTTP routes, queues, stores, and how the repos call each other. Docs: read each PRD and SDD (and any other `.md`): which part of the system it is about.
+3. **System Overview.** It already has one module per repo. `list_types` once, then `update_module` each repo module: the name a person would use ("Pricing", not `pricing-svc`), its `type` and a one-line `description`. `connect` the modules that call each other, with short labels (`https`, `/products`, `products.changed`). Keep the System Overview to the repos and the connections between them.
+4. **Sub Views.** For each repo module, `create_view` with `type: "sub-view"` and `from_module` set to it, named after it. Add its main parts with `add_module` (3 to 6 modules, each with its `type` and the properties you know), `connect` them with short labels, and `add_file_pointer` on each (`<source_id>:<path>`).
+5. **Pin.** `pin` each doc to the module it describes: an area's PRD and SDD go on that area's module on the System Overview (`docs:pricing/SDD.md` on Pricing). A doc about the whole system goes on the System Overview itself.
+6. **Record.** `record_audit` with `kind: "pre-audit"`. This sets each source's last audit commit.
+7. `open_view` the System Overview, and report in a few lines: the Views drawn, the docs pinned, and anything you could not place.
+<!-- /default -->
+<!-- experimental -->
 1. **Sources.** For each path given, `add_source` with the full path. It is a repo if it has `.git`, else docs or diagrams. Pass `kind` when the folder name doesn't say which. Paths can be Windows or POSIX. Each repo gets a module on the System Overview. If no path was given and the project has no sources, ask for one path, then go on.
 2. **Read.** `scan_source` on each source:
    - Repos: services, entry points, manifests, HTTP routes, queues, DB use, and how the repos call each other (cross-repo calls with a target). Open the entry points and route files the scan points at when you need more.
@@ -33,31 +43,27 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
    - One **Repo View** per repo (`create_view`, `type: "repo"`, with `from_module` set to its System Overview module): its main parts, with `add_file_pointer` on each module. Write pointers as `<source_id>:<path>`.
    - A **sequence View** for each main flow, such as checkout (`create_view` with `kind: "sequence"`). Add the participants left to right with `add_module`, then the calls in order with `add_message` (`async` for queues, `reply` for responses).
 5. **Pin.** `pin` each doc to the View or modules it describes. A doc in a source is `<source_id>:<path>`, for example `docs:pbis/PBI-2.md`.
-<!-- experimental -->
 6. **Work split.** `set_lanes` on the System Overview: one lane per engineer or team (Engineer A, Engineer B, ...), from the docs or a sensible split. `assign_lane` each module. Connections between lanes are drawn as dependencies, showing who waits on whom.
-<!-- /experimental -->
 7. **Onboarding.** `save_report` named `onboarding`: what the system is, its parts, where to start reading (entry points and docs), and the main flows. It is pinned to the System Overview.
-<!-- experimental -->
 8. **Drift.** Compare the docs and diagrams with the code. Each place they disagree becomes a draft Gap: `create_gap` with `draft: true`, on the modules involved, with a title that says what disagrees (for example "Documented GET /orders/:id is missing in api" or "Queue order.audit in worker is not documented"). Put the evidence in `intent`: the doc and line, and the file and line.
-<!-- /experimental -->
 9. **Record.** `record_audit` with `kind: "pre-audit"` and `report: "onboarding"`. This sets each source's last audit commit.
-<!-- experimental -->
 10. `open_view` the System Overview, and report: the sources (given and added from suggestions), the Views drawn, the lanes, the docs pinned, the drift Gaps raised, the suggestions not added, and anything you could not place.
+
 <!-- /experimental -->
-<!-- default -->
-10. `open_view` the System Overview, and report: the sources (given and added from suggestions), the Views drawn, the docs pinned, the suggestions not added, anything you could not place, and each place the docs and the code disagree (the doc and line, and the file and line). Report drift only: don't change anything for it.
-<!-- /default -->
 
 ## Rules
 - **Types**: `list_types` once, then give each module the `type` that fits (Frontend, API, Service, Auth, Database, Queue, External, Doc, or a project type) and fill in the properties you know. If none fits, say so; only `create_type` when a person asks.
 - Leave out `x` and `y` on `add_module`: the layout places each module as you draw. Never call `layout_view` unless a person asks.
 - Draw only what the code, docs or diagrams show. If you infer something, say so in the module's `description`.
-- Use names a person would use, not file names. Keep each View to 3 to 12 modules.
-- Never write to a source. Reports go only through `save_report`.
-- Read only the project's sources. If a flow leads to a folder that isn't one, say so; don't read it. `suggest_sources` is how to find it: it reads only inside the sources, and only lists the folders next to them.
+- Use names a person would use, not file names. Keep each Sub View to 3 to 6 modules.
+- Never write to a source.
+- Read only the project's sources. If a flow leads to a folder that isn't one, say so; don't read it.
+<!-- experimental -->
+- Reports go only through `save_report`. `suggest_sources` is how to find a related repo: it reads only inside the sources, and only lists the folders next to them.
+<!-- /experimental -->
 <!-- experimental -->
 - A drift Gap is a draft. A person decides whether the doc or the code is right.
 <!-- /experimental -->
 <!-- default -->
-- A person decides whether the doc or the code is right.
+- Draw and pin, nothing else: no reports, no sequence Views, no changes for drift. If the docs and the code disagree, say so in your report; a person decides which is right.
 <!-- /default -->

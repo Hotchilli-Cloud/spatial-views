@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { layoutView, moduleSize, placeNew } from "../src/core/layout.js";
+import { layoutView, moduleSize, placeNew, siblingEdges } from "../src/core/layout.js";
 import { routeAll, type Rect, type XY } from "../src/core/route.js";
 import type { View } from "../src/core/schema.js";
 import { harness, type Harness } from "./mcp-helpers.js";
@@ -82,6 +82,15 @@ describe("auto-layout (ELK, layered)", () => {
     const n = v.modules[2]!;
     expect(n.x).toBeGreaterThan(420);
     expect(noOverlaps(v)).toBe(true);
+  });
+
+  it("two modules with the same caller stay in one column, even when one calls the other", async () => {
+    const v = await layoutView(view([["api", 0, 0], ["products", 0, 0], ["pricing", 0, 0]], [["api", "products"], ["api", "pricing"], ["products", "pricing"]]));
+    const [, products, pricing] = v.modules;
+    expect(products!.x).toBe(pricing!.x);
+    expect(products!.y).toBeLessThan(pricing!.y);
+    expect(crossings(v)).toEqual([]);
+    expect([...siblingEdges(v)]).toEqual(["c3"]);
   });
 
   it("leaves sequence Views alone", async () => {

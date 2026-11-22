@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import type { ELK as ElkApi, ElkNode, ElkExtendedEdge } from "elkjs/lib/elk-api.js";
-import { routeAll, type Rect, type XY } from "./route.js";
+import { labelSize, routeAll, type Rect, type XY } from "./route.js";
 import type { Module, View } from "./schema.js";
 
 /**
@@ -55,14 +55,18 @@ const newElk = (): ElkApi => {
 async function elkLayout(view: View, opts: LayoutOptions): Promise<{ pos: Map<string, XY>; bends: Map<string, XY[]> }> {
   elk ??= newElk();
   const ids = new Set(view.modules.map((m) => m.id));
+  const siblings = siblingEdges(view);
+  const longest = Math.max(0, ...view.connections.filter((c) => !siblings.has(c.id) && c.label).map((c) => labelSize(c.label!).w));
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": opts.direction === "down" ? "DOWN" : "RIGHT",
       "elk.edgeRouting": "ORTHOGONAL",
-      "elk.spacing.nodeNode": "50",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "90",
+      // More room in a column when a labelled connection runs between two modules in it.
+      "elk.spacing.nodeNode": view.connections.some((c) => siblings.has(c.id) && c.label) ? "80" : "60",
+      // Room between layers for the longest label, so a label never sits on a module.
+      "elk.layered.spacing.nodeNodeBetweenLayers": String(Math.min(220, Math.max(90, longest + 50))),
       "elk.spacing.edgeNode": "25",
       "elk.spacing.edgeEdge": "16",
       "elk.layered.spacing.edgeNodeBetweenLayers": "25",
@@ -80,6 +84,7 @@ async function elkLayout(view: View, opts: LayoutOptions): Promise<{ pos: Map<st
     }),
     edges: view.connections
       .filter((c) => ids.has(c.from) && ids.has(c.to) && c.from !== c.to)
+      .filter((c) => !siblings.has(c.id))
       .map((c) => ({ id: c.id, sources: [c.from], targets: [c.to] })),
   };
   const out = await elk.layout(graph);
@@ -91,6 +96,29 @@ async function elkLayout(view: View, opts: LayoutOptions): Promise<{ pos: Map<st
     if (pts.length) bends.set(e.id, pts.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })));
   }
   return { pos, bends };
+}
+
+/**
+ * Connections between two modules that share a caller (API calls both
+ * Products and Pricing, and Products tells Pricing): the layout keeps the two
+ * side by side in one column, as people draw it, rather than pushing one a
+ * layer further. These connections are left out of the layering and routed
+ * between the two.
+ */
+export function siblingEdges(view: View): Set<string> {
+  const into = new Map<string, Set<string>>();
+  for (const c of view.connections) {
+    if (c.from === c.to) continue;
+    into.set(c.to, (into.get(c.to) ?? new Set()).add(c.from));
+  }
+  const out = new Set<string>();
+  for (const c of view.connections) {
+    const a = into.get(c.from);
+    const b = into.get(c.to);
+    if (!a || !b || c.from === c.to) continue;
+    if ([...a].some((p) => p !== c.to && b.has(p))) out.add(c.id);
+  }
+  return out;
 }
 
 /** Does any segment of a path cross a module other than its two ends? */

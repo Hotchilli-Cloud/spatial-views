@@ -1,0 +1,103 @@
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "@playwright/test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { drawPlatform, SOURCES } from "../platform-plan";
+
+/**
+ * The demo (Direction, 22 Nov 2026): examples/platform, drawn the way pre-audit
+ * draws it, through the real MCP server, on a global install. The System
+ * Overview must look like a diagram a senior engineer would put in a deck: the
+ * screenshot is compared with the one checked in (platform.spec.ts-snapshots/).
+ * Run with --update-snapshots after a deliberate change to the drawing.
+ */
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PORT = 4395;
+const CLI = join(HERE, "..", "..", "dist", "cli", "index.js");
+let home: string;
+let disk: string;
+let cwd: string;
+let canvas: ChildProcess;
+let ai: Client;
+
+async function call(name: string, args: Record<string, unknown> = {}) {
+  const res = (await ai.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+  return { isError: res.isError === true, text: res.content.map((c) => c.text).join("\n") };
+}
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=demo", "-c", "user.email=demo@example.com", "-c", "commit.gpgsign=false", ...args], { cwd });
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+  home = mkdtempSync(join(tmpdir(), "sv-ui-home-"));
+  disk = mkdtempSync(join(tmpdir(), "sv-ui-platform-"));
+  cwd = mkdtempSync(join(tmpdir(), "sv-ui-cwd-"));
+  cpSync(join(HERE, "..", "..", "examples", "platform"), disk, { recursive: true });
+  for (const r of SOURCES.filter((s) => s !== "docs")) {
+    git(join(disk, r), "init", "-q");
+    git(join(disk, r), "add", ".");
+    git(join(disk, r), "commit", "-qm", "initial");
+  }
+  const env = { ...process.env, SPATIAL_VIEWS_HOME: home };
+  canvas = spawn(process.execPath, [CLI, "--port", String(PORT)], { stdio: "ignore", env, cwd });
+  for (let i = 0; i < 100; i++) {
+    if (await fetch(`http://127.0.0.1:${PORT}/api/projects`).then((r) => r.ok, () => false)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  ai = new Client({ name: "editor", version: "0.0.0" });
+  await ai.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, "mcp", "--global"], env, cwd }));
+
+  // pre-audit platform <paths>: the project, its sources, then the drawing.
+  await call("create_project", { name: "platform" });
+  // Apply directly (the Approvals flow is covered by approvals.spec.ts).
+  writeFileSync(join(home, "projects", "platform", "settings.json"), JSON.stringify({ ai_changes: "direct", follow: false }));
+  for (const s of SOURCES) await call("add_source", { path: join(disk, s) });
+  await drawPlatform(call);
+  await call("record_audit", { kind: "pre-audit" });
+});
+
+test.afterAll(async () => {
+  await ai?.close();
+  canvas?.kill();
+  for (const d of [home, disk, cwd]) rmSync(d, { recursive: true, force: true });
+});
+
+test("the System Overview: Frontend, API, Auth, Products and Pricing, each drilling down to its Sub View", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await page.goto(`http://127.0.0.1:${PORT}/`);
+  // The canvas starts on its own project list: open the one the AI made.
+  await page.getByRole("list", { name: "Projects" }).getByRole("button", { name: "platform" }).click();
+  const nodes = page.locator(".react-flow__node-module");
+  await expect(nodes).toHaveCount(5);
+  for (const n of ["Frontend", "API", "Auth", "Products", "Pricing"]) await expect(nodes.filter({ hasText: n })).toHaveCount(1);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(5);
+  // Every module drills down, and carries its two docs.
+  await expect(page.locator('.sv-module[data-linked="linked"]')).toHaveCount(5);
+  await expect(page.getByTestId("sv-badge-doc")).toHaveCount(5);
+  for (const b of await page.getByTestId("sv-badge-doc").all()) await expect(b).toHaveAccessibleName("2 docs");
+  // No lanes, Gaps or lasso anywhere.
+  await expect(page.getByTestId("sv-lane")).toHaveCount(0);
+  await expect(page.getByTestId("sv-badge-gap")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await page.waitForTimeout(400);
+  const canvasArea = page.locator(".sv-canvas");
+  if (process.env.SV_SHOTS) await page.screenshot({ path: `${process.env.SV_SHOTS}/platform-system-overview.png` });
+  await expect(canvasArea).toHaveScreenshot("platform-system-overview.png", { maxDiffPixelRatio: 0.01, animations: "disabled" });
+
+  // Drill into Pricing: its Sub View, 3 to 6 typed modules.
+  await nodes.filter({ hasText: "Pricing" }).dblclick();
+  await expect(page.getByTestId("sv-crumbs")).toHaveText("System Overview›Pricing");
+  const sub = page.locator(".react-flow__node-module");
+  await expect(sub).toHaveCount(4);
+  await expect(page.locator(".sv-module.sv-typed")).toHaveCount(4);
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await page.waitForTimeout(400);
+  if (process.env.SV_SHOTS) await page.screenshot({ path: `${process.env.SV_SHOTS}/platform-pricing.png` });
+});

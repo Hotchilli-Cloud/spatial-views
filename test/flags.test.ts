@@ -49,13 +49,16 @@ describe("the experimental flag", () => {
       const nums = [...steps.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
       expect(nums, s.name).toEqual(nums.map((_, i) => i + 1));
     }
-    expect(off["pre-audit"]!.body).toContain("Report drift only");
+    // pre-audit draws the System Overview, the Sub Views, and pins the docs: nothing else.
+    const pre = off["pre-audit"]!.body;
+    for (const t of ["`update_module`", "`create_view`", "Sub View", "`pin`", "`record_audit`", "`list_types`"]) expect(pre, t).toContain(t);
+    for (const t of ["save_report", "suggest_sources", "add_message", "onboarding", "kind: \"sequence\""]) expect(pre, t).not.toContain(t);
     // With the flag, the full Skills come back as written.
     const on = Object.fromEntries((await readSkills(skillsDir, true)).map((s) => [s.name, s]));
     expect(on["pre-audit"]!.body).toContain("`set_lanes`");
     expect(on["pre-audit"]!.description).toContain("swim lanes");
     expect(on["post-audit"]!.body).toContain("`create_gap`");
-    expect(on["pre-audit"]!.body).not.toContain("Report drift only");
+    expect(on["pre-audit"]!.body).toContain("`suggest_sources`");
   });
 
   it("keeps a plain Skill as it is", () => {
