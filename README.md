@@ -31,6 +31,8 @@ The AI draws the system as Views (System Overview, then Repo and Sub-views), and
 
 Connections are drawn orthogonally: straight segments with right-angle bends, leaving each module on the side that faces the other, with one label on the longest clear segment. Drag from a module's handle (any side) to another module to connect them. Select a connection to see its bends: double-click the line to add one, drag a bend or a segment to move it, and double-click a bend to remove it. Bends are saved on the connection (`bends` in the View JSON). Modules snap to a 10px grid; Ctrl+Z undoes and Ctrl+Shift+Z (or Ctrl+Y) redoes.
 
+**Layout.** When the AI draws a View, it is laid out as it grows: layered, left to right, evenly spaced, with orthogonal lines (MCP `layout: auto`, the default; `layout: keep` moves nothing). Once you move anything, the positions are yours: the AI then only places the modules it adds. **Tidy layout** (in the canvas controls, or `layout_view` when you ask the AI) lays out the whole View; Ctrl+Z puts it back.
+
 **Approvals.** An audit that changed nothing makes no Approval: its report is written straight to `reports/`. By default AI changes need approval (Settings: "AI changes need approval", or "Apply directly" for the M0 behaviour). Every MCP write lands at once as a pending change in **Approvals**, one item per agent run, e.g. "Cursor: 2 new Views, 1 amended Doc"; there is no send step. The canvas follows the AI and shows each change as it lands: new in green, amended in amber, deleted in red, faded and struck through. Open an item to see the before and after of each View (side by side or overlaid; click an amber module to see what changed) and each doc as a coloured text diff. Approve or Deny it all at once, or change by change.
 
 Badges on each module show its specs (S), docs (D) and history (H). Click one to read it beside the canvas, with Mermaid diagrams drawn. A Mermaid flowchart in any doc becomes a draft View in one click.
@@ -102,3 +104,5 @@ npm run test:ui    # Playwright: projects, and the end-to-end flow on examples/s
 ## License
 
 MIT. "Spatial Views" is a trademark of Anthony Turner / NodeMax Limited. Use the code freely, but please don't name a product "Spatial Views".
+
+**Third-party: ELK.** Auto-layout uses [elkjs](https://github.com/kieler/elkjs) (the Eclipse Layout Kernel), licensed EPL-2.0 (or GPL-3.0-or-later). It is a separate, unmodified npm dependency, installed from npm and run only by the server in Node. It is never bundled into the canvas: `vite.config.ts` stubs it out of the browser build. EPL-2.0 is file-level copyleft and allows use alongside code under other licences, so Spatial Views stays MIT. If you change elkjs itself, those changes fall under EPL-2.0.

@@ -1,3 +1,4 @@
+import { layoutView } from "./layout.js";
 import { flags } from "./flags.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -37,6 +38,7 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *   GET  /api/views/:id          one View (JSON)
  *   PUT  /api/views/:id          save a View
  *   GET  /api/home               {view_id}: the View the project always opens on (root_view_id, else System Overview)
+ *   POST /api/views/:id/layout   Tidy layout: lay the View out ({direction?: right | down, sizes?: {id: {w, h}}})
  *   GET  /api/open               the View open_view asked for, with its breadcrumb trail
  *   GET  /api/trail?view=        the breadcrumb trail from the top View down to a View
  *   GET  /api/gaps               every Gap (states follow their OpenSpec change)
@@ -269,6 +271,20 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
       }
 
       // ---- Views
+      // Tidy layout (a person asked): lay out the whole View on the server, where ELK runs.
+      const lm = /^POST \/api\/views\/([^/]+)\/layout$/.exec(route);
+      if (lm) {
+        const b = z
+          .object({
+            direction: z.enum(["right", "down"]).optional(),
+            sizes: z.record(z.string(), z.object({ w: z.number().positive(), h: z.number().positive() })).optional(),
+          })
+          .parse(await readJson(req));
+        const v = await store.get(decodeURIComponent(lm[1]!));
+        if (v.kind === "sequence") return send(400, { error: "a sequence View is laid out already" }), true;
+        const laid = await layoutView(v, { ...(b.direction ? { direction: b.direction } : {}), ...(b.sizes ? { sizes: b.sizes } : {}) });
+        return send(200, await store.save({ ...laid, auto_layout: true })), true;
+      }
       const m = /^\/api\/views(?:\/([^/]+))?$/.exec(path);
       if (!m) return send(404, { error: "not found" }), true;
       const id = m[1] ? decodeURIComponent(m[1]) : undefined;

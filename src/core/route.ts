@@ -99,7 +99,7 @@ export function simplify(points: readonly XY[]): XY[] {
  * An orthogonal path from `s` (leaving along `sAxis`) through each bend to `e`
  * (arriving along `eAxis`). A bend is a corner the path passes through.
  */
-export function orthogonal(s: XY, sAxis: Axis, bends: readonly XY[], e: XY, eAxis: Axis): XY[] {
+export function orthogonal(s: XY, sAxis: Axis, bends: readonly XY[], e: XY, eAxis: Axis, mid = 0.5): XY[] {
   const out: XY[] = [s];
   let axis = sAxis; // the axis the path leaves the current point along
   const seq = [...bends, e];
@@ -112,10 +112,10 @@ export function orthogonal(s: XY, sAxis: Axis, bends: readonly XY[], e: XY, eAxi
       if ((eAxis === "h" && alongH) || (eAxis === "v" && alongV)) out.push(b);
       else if (axis !== eAxis) out.push(axis === "h" ? { x: b.x, y: a.y } : { x: a.x, y: b.y }, b);
       else if (axis === "h") {
-        const mx = (a.x + b.x) / 2;
+        const mx = a.x + (b.x - a.x) * mid;
         out.push({ x: mx, y: a.y }, { x: mx, y: b.y }, b);
       } else {
-        const my = (a.y + b.y) / 2;
+        const my = a.y + (b.y - a.y) * mid;
         out.push({ x: a.x, y: my }, { x: b.x, y: my }, b);
       }
       break;
@@ -162,6 +162,59 @@ function selfLoop(r: Rect): XY[] {
   return [out, { x: out.x + 2 * STUB, y: out.y }, { x: out.x + 2 * STUB, y: r.y - 2 * STUB }, { x: into.x, y: r.y - 2 * STUB }, into];
 }
 
+const stubOf = (p: XY, side: Side): XY => ({ x: p.x + NORMAL[side].x * STUB, y: p.y + NORMAL[side].y * STUB });
+
+/** How many modules a path runs through (its own two only between their stubs). */
+function crossCount(points: readonly XY[], rects: ReadonlyMap<string, Rect>): number {
+  let n = 0;
+  for (const r of rects.values()) {
+    const hit = points.slice(1).some((b, i) => {
+      const a = points[i]!;
+      return Math.max(a.x, b.x) > r.x + 1 && Math.min(a.x, b.x) < r.x + r.w - 1 && Math.max(a.y, b.y) > r.y + 1 && Math.min(a.y, b.y) < r.y + r.h - 1;
+    });
+    if (hit) n++;
+  }
+  return n;
+}
+
+/**
+ * The sides (and where the middle run goes) for a connection with no bends:
+ * the facing sides unless that runs through a module, then an L, the other
+ * axis, or the middle run moved along: the first with the fewest modules crossed.
+ */
+function bestShape(rects: ReadonlyMap<string, Rect>, from: string, to: string): { source: Side; target: Side; mid: number } {
+  const a = rects.get(from)!;
+  const b = rects.get(to)!;
+  const ca = centre(a);
+  const cb = centre(b);
+  const h: Side = cb.x >= ca.x ? "right" : "left";
+  const v: Side = cb.y >= ca.y ? "bottom" : "top";
+  const facing = { source: facingSide(a, b), target: facingSide(b, a) };
+  const shapes: { source: Side; target: Side; mid: number }[] = [
+    { ...facing, mid: 0.5 },
+    { source: h, target: OPPOSITE[v], mid: 0.5 },
+    { source: v, target: OPPOSITE[h], mid: 0.5 },
+    { source: axisOf(facing.source) === "h" ? v : h, target: axisOf(facing.source) === "h" ? OPPOSITE[v] : OPPOSITE[h], mid: 0.5 },
+    ...[0.2, 0.35, 0.65, 0.8].map((mid) => ({ ...facing, mid })),
+  ];
+  let best = shapes[0]!;
+  let bestScore = Infinity;
+  for (const sh of shapes) {
+    const sp = portAt(a, sh.source, 0.5);
+    const tp = portAt(b, sh.target, 0.5);
+    const inner = orthogonal(stubOf(sp, sh.source), axisOf(sh.source), [], stubOf(tp, sh.target), axisOf(sh.target), sh.mid);
+    const pts = simplify(inner);
+    // A stub that has to turn back into its own module is no good.
+    const back = crossCount(pts, new Map([["a", a], ["b", b]]));
+    const others = new Map([...rects].filter(([id]) => id !== from && id !== to));
+    // Fewest modules crossed wins; on a tie, the earlier shape (the facing sides first).
+    const score = crossCount(pts, others) + back;
+    if (score < bestScore) (best = sh), (bestScore = score);
+    if (score === 0) break;
+  }
+  return best;
+}
+
 /**
  * Route every connection on a View. `rects` holds each module's box (top-left,
  * width, height). A connection whose module is missing is left out.
@@ -169,7 +222,7 @@ function selfLoop(r: Rect): XY[] {
 export function routeAll(rects: ReadonlyMap<string, Rect>, edges: readonly EdgeInput[]): Map<string, Route> {
   type End = { edge: EdgeInput; node: string; side: Side; toward: XY; end: "source" | "target" };
   const ends: End[] = [];
-  const sides = new Map<string, { source: Side; target: Side }>();
+  const sides = new Map<string, { source: Side; target: Side; mid: number }>();
   for (const e of edges) {
     const a = rects.get(e.from);
     const b = rects.get(e.to);
@@ -177,9 +230,9 @@ export function routeAll(rects: ReadonlyMap<string, Rect>, edges: readonly EdgeI
     const bends = e.bends ?? [];
     const first = bends[0];
     const last = bends[bends.length - 1];
-    const source = facingSide(a, first ?? b);
-    const target = facingSide(b, last ?? a);
-    sides.set(e.id, { source, target });
+    const pick = bends.length ? { source: facingSide(a, first!), target: facingSide(b, last!), mid: 0.5 } : bestShape(rects, e.from, e.to);
+    const { source, target } = pick;
+    sides.set(e.id, pick);
     ends.push({ edge: e, node: e.from, side: source, toward: first ?? centre(b), end: "source" });
     ends.push({ edge: e, node: e.to, side: target, toward: last ?? centre(a), end: "target" });
   }
@@ -222,7 +275,7 @@ export function routeAll(rects: ReadonlyMap<string, Rect>, edges: readonly EdgeI
       // Facing sides almost level: one straight line, no wiggle.
       if (!bends.length && OPPOSITE[sourceSide] === targetSide && near(axisOf(sourceSide) === "h" ? sp.y : sp.x, axisOf(sourceSide) === "h" ? tp.y : tp.x))
         points = [sp, tp];
-      else points = [sp, ...orthogonal(s1, axisOf(sourceSide), bends, t1, axisOf(targetSide)), tp];
+      else points = [sp, ...orthogonal(s1, axisOf(sourceSide), bends, t1, axisOf(targetSide), s.mid), tp];
     }
     points = simplify(points);
     const route: Route = { id: e.id, points, sourceSide, targetSide };

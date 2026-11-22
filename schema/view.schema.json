@@ -206,6 +206,9 @@
         ]
       }
     },
+    "auto_layout": {
+      "type": "boolean"
+    },
     "draft": {
       "type": "boolean"
     },

@@ -20,7 +20,7 @@ import { SettingsPanel } from "./Settings.js";
 import { useTheme } from "./theme.js";
 import type { ProjectListing } from "./api.js";
 import { DiffCanvas, ApprovalReview, viewDiffOf } from "./Approvals.js";
-import { ArrowLeft, ChevronLeft, ChevronRight, ClipboardCheck, FileText, FolderGit2, LassoSelect, Lock, LockOpen, Maximize, Settings as SettingsIcon, Target, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, ClipboardCheck, FileText, FolderGit2, LassoSelect, LayoutGrid, Lock, LockOpen, Maximize, Settings as SettingsIcon, Target, X, ZoomIn, ZoomOut } from "lucide-react";
 import { Icon } from "./Icon.js";
 import { fetchHome, homeOf, isNavState, navKey, parseHash, routeHash, type NavState } from "./nav.js";
 
@@ -29,6 +29,12 @@ const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
 type CanvasNode = ModuleNodeType | ExtraNode;
 
 type Menu = { moduleId: string; x: number; y: number };
+
+/** A person arranged something: the positions are theirs now, and the AI's layout leaves them be. */
+const byHand = (v: View): View => {
+  const { auto_layout: _auto, ...rest } = v;
+  return rest;
+};
 type Toast = { text: string; canUndo: boolean };
 
 /** How a View open lands in the browser's history: a new entry, in place of this one, or not at all (back/forward). */
@@ -369,13 +375,31 @@ export function App(props: AppProps) {
     if (!view) return;
     const clean = cleanBends(bends);
     void commit({
-      ...view,
+      ...byHand(view),
       connections: view.connections.map((c) => {
         if (c.id !== id) return c;
         const { bends: _old, ...rest } = c;
         return clean.length ? { ...rest, bends: clean } : rest;
       }),
     });
+  };
+
+  /** Tidy layout: a person asked, so every module may move. Undo puts them back. */
+  const tidy = async () => {
+    if (!view || view.kind === "sequence") return;
+    const sizes = Object.fromEntries(
+      nodes.filter((n) => n.type === "module" && n.measured?.width && n.measured.height).map((n) => [n.id, { w: n.measured!.width!, h: n.measured!.height! }]),
+    );
+    try {
+      const laid = await api.layout(view.id, { sizes });
+      undo.current.push(view);
+      setView(laid);
+      await refreshViews();
+      show("Tidied", true);
+      setTimeout(() => void flow.current?.fitView({ duration: 200 }), 60);
+    } catch (e) {
+      show((e as Error).message);
+    }
   };
 
   const runRedo = useCallback(async () => {
@@ -720,7 +744,7 @@ export function App(props: AppProps) {
               const pos = new Map(dragged.filter((n) => n.type === "module").map((n) => [n.id, n.position]));
               const lanes = (view.lanes ?? []).length > 0;
               void commit({
-                ...view,
+                ...byHand(view),
                 modules: view.modules.map((m) => {
                   const p = pos.get(m.id);
                   if (!p) return m;
@@ -763,6 +787,11 @@ export function App(props: AppProps) {
               >
                 <Icon icon={locked ? Lock : LockOpen} />
               </ControlButton>
+              {view && view.kind !== "sequence" && (
+                <ControlButton onClick={() => void tidy()} title="Tidy layout" aria-label="Tidy layout" data-testid="sv-tidy">
+                  <Icon icon={LayoutGrid} />
+                </ControlButton>
+              )}
             </Controls>
           </ReactFlow>
           {lasso && (

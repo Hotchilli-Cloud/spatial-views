@@ -75,6 +75,8 @@ export const ViewSchema = z.object({
   modules: z.array(ModuleSchema).default([]),
   connections: z.array(ConnectionSchema).default([]),
   features: z.array(FeatureSchema).optional(),
+  /** The positions are still the auto-layout's: the AI may lay the View out again. Cleared once a person moves anything. */
+  auto_layout: z.boolean().optional(),
   /** A View drafted by import (from a Mermaid flowchart), not yet reviewed. */
   draft: z.boolean().optional(),
   /** Where a drafted View came from: `<path>#<n>` (the n-th Mermaid block). */

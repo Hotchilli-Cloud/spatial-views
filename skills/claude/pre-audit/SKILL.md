@@ -49,6 +49,7 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
 <!-- /default -->
 
 ## Rules
+- Leave out `x` and `y` on `add_module`: the layout places each module as you draw. Never call `layout_view` unless a person asks.
 - Draw only what the code, docs or diagrams show. If you infer something, say so in the module's `description`.
 - Use names a person would use, not file names. Keep each View to 3 to 12 modules.
 - Never write to a source. Reports go only through `save_report`.

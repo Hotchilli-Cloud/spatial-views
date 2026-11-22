@@ -92,6 +92,19 @@ describe("orthogonal routing", () => {
     ]);
   });
 
+  it("goes round a module in the way rather than through it", () => {
+    // b sits right where the step's middle run would go.
+    const rects = new Map([["a", box(0, 0)], ["b", box(220, 60, 120, 120)], ["c", box(480, 200)]]);
+    const r = routeAll(rects, [{ id: "c1", from: "a", to: "c" }]).get("c1")!;
+    expect(orthogonalPath(r.points)).toBe(true);
+    const bx = rects.get("b")!;
+    const through = r.points.slice(1).some((q, i) => {
+      const p = r.points[i]!;
+      return Math.max(p.x, q.x) > bx.x && Math.min(p.x, q.x) < bx.x + bx.w && Math.max(p.y, q.y) > bx.y && Math.min(p.y, q.y) < bx.y + bx.h;
+    });
+    expect(through, JSON.stringify(r.points)).toBe(false);
+  });
+
   it("routes a connection to itself round a corner", () => {
     const r = routeAll(new Map([["a", box(0, 0)]]), [{ id: "c1", from: "a", to: "a" }]).get("c1")!;
     expect(orthogonalPath(r.points)).toBe(true);
