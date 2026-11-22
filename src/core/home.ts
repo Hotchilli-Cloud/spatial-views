@@ -1,3 +1,5 @@
+import { afterAiChange, typeSizes } from "./layout.js";
+import { loadTypes } from "./types.js";
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -207,7 +209,8 @@ export class Workspace {
     const views = await this.spatial.views.listViews();
     const hit = views.find((v) => v.id === SYSTEM_OVERVIEW.id) ?? views.find((v) => v.type === "high-level");
     if (hit || !create) return hit ?? null;
-    return this.spatial.views.save({ ...SYSTEM_OVERVIEW, type: "high-level", modules: [], connections: [] });
+    // Drawn by the AI as sources are added: laid out until a person moves something.
+    return this.spatial.views.save({ ...SYSTEM_OVERVIEW, type: "high-level", auto_layout: true, modules: [], connections: [] });
   }
 
   /** Add a source; a repo also gets a module on the System Overview. */
@@ -217,9 +220,9 @@ export class Workspace {
     if (r.source.kind === "repo") {
       const v = (await this.overview())!;
       if (!v.modules.some((m) => m.id === r.source.id)) {
-        await this.spatial.views.save(
-          addModule(v, { id: r.source.id, name: r.source.name ?? r.source.id, description: `repo: ${r.source.path}` }).view,
-        );
+        const next = addModule(v, { id: r.source.id, name: r.source.name ?? r.source.id, description: `repo: ${r.source.path}` }).view;
+        const sizes = typeSizes(next, await loadTypes(this.spatial.dataDir));
+        await this.spatial.views.save(await afterAiChange(next, "auto", new Set([r.source.id]), { sizes }));
       }
       module = `${v.id}/${r.source.id}`;
     }
