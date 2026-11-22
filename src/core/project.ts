@@ -1,17 +1,17 @@
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { basename, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
 import { ProjectSchema, type Audit, type AuditKind, type Project, type Source, type SourceKind } from "./schema.js";
 import { UserError } from "./errors.js";
 import { absPath, repoPath } from "./paths.js";
 import { describeRoots, isInside, realInside, realPath, rootOf, ScopeError, type Root } from "./scope.js";
-import { NotFoundError, Spatial } from "./storage.js";
+import { ConflictError, folderRef, NotFoundError, Spatial, type ProjectRef } from "./storage.js";
 
 /**
  * A Project (PRD §9.1): its `project.json` lists the sources it reads (repos,
  * docs folders, diagram folders). Views, Gaps, pins and audit reports live in
- * the project's data folder (`~/.spatial-views/projects/<slug>/`, or a repo's
- * `.spatial/` for a single-repo project). Sources stay where they are on disk
- * and are only ever read.
+ * the project's storage (the folder store: the project's data folder (`~/.spatial-views/projects/<slug>/`, or a repo's
+ * `.spatial/` for a single-repo project; or Postgres). Sources stay where they
+ * are on disk and are only ever read (they are not project data).
  */
 
 export {
@@ -94,13 +94,6 @@ export async function gitHead(repo: string): Promise<string | undefined> {
   return undefined;
 }
 
-async function writeJson(file: string, data: unknown): Promise<void> {
-  await mkdir(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-  await writeFile(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
-  await rename(tmp, file);
-}
-
 const REPORT = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 export interface ProjectStoreOptions {
@@ -108,21 +101,25 @@ export interface ProjectStoreOptions {
   fallbackName?: string;
   /** Refuse relative source paths (a home project has no folder they could be relative to). */
   absoluteSources?: boolean;
+  /** The backend and the project's id in it (default: the folder store over `dataDir`). */
+  ref?: ProjectRef;
 }
 
-/** `<data>/project.json`, its sources and audits, and `<data>/reports/`. */
+/** The project (`<data>/project.json` in the folder store), its sources and audits, and its reports. */
 export class ProjectStore {
   readonly file: string;
   readonly reportsDir: string;
   readonly dataDir: string;
   /** The reports folder as stored in pins and audits: `reports` (home) or `.spatial/reports` (repo). */
   readonly reportsRel: string;
+  readonly ref: ProjectRef;
 
   constructor(
     readonly root: string,
     dataDir = join(root, ".spatial"),
     private readonly opts: ProjectStoreOptions = {},
   ) {
+    this.ref = opts.ref ?? folderRef(dataDir, root);
     this.dataDir = dataDir;
     this.file = join(dataDir, "project.json");
     this.reportsDir = join(dataDir, "reports");
@@ -133,35 +130,56 @@ export class ProjectStore {
   static of(spatial: Spatial): ProjectStore {
     return new ProjectStore(spatial.root, spatial.dataDir, {
       ...(spatial.mode === "repo" ? { fallbackName: basename(resolve(spatial.root)) } : { absoluteSources: true }),
+      ref: spatial.ref,
     });
   }
 
   async exists(): Promise<boolean> {
-    return (await stat(this.file).catch(() => null)) !== null;
+    return (await this.ref.storage.get("project", this.ref.project, this.ref.project)) !== null;
+  }
+
+  private async item(): Promise<{ value: Project; version: string | null }> {
+    const it = await this.ref.storage.get("project", this.ref.project, this.ref.project);
+    if (!it) {
+      if (this.opts.fallbackName) return { value: { name: this.opts.fallbackName, created: "", sources: [], audits: [] }, version: null };
+      throw new NotFoundError(`no project here: ${this.file} is missing (create_project or npx spatial-views new <name>)`);
+    }
+    return { value: ProjectSchema.parse(it.data), version: it.version };
   }
 
   async get(): Promise<Project> {
-    let raw: string;
-    try {
-      raw = await readFile(this.file, "utf8");
-    } catch {
-      if (this.opts.fallbackName) return { name: this.opts.fallbackName, created: "", sources: [], audits: [] };
-      throw new NotFoundError(`no project here: ${this.file} is missing (create_project or npx spatial-views new <name>)`);
-    }
-    return ProjectSchema.parse(JSON.parse(raw));
+    return (await this.item()).value;
   }
 
-  async save(p: Project): Promise<Project> {
+  async save(p: Project, opts: { expected?: string | null } = {}): Promise<Project> {
     const clean = ProjectSchema.parse(p);
-    await writeJson(this.file, clean);
+    await this.ref.storage.put("project", this.ref.project, this.ref.project, clean, opts);
     return clean;
+  }
+
+  /** Read, change and save, retrying if another client saved in between. */
+  private async change<R>(fn: (p: Project) => Promise<R> | R): Promise<R> {
+    for (let n = 1; ; n++) {
+      const cur = await this.item();
+      const out = await fn(cur.value);
+      try {
+        await this.save(cur.value, { expected: cur.version });
+        return out;
+      } catch (err) {
+        if (!(err instanceof ConflictError) || n >= 5) throw err;
+      }
+    }
   }
 
   async create(name: string, now = new Date(), slug?: string): Promise<Project> {
     if (!name.trim()) throw new UserError("a project needs a name");
     if (await this.exists()) throw new UserError(`a project already exists in ${this.dataDir}`);
-    await mkdir(this.reportsDir, { recursive: true });
-    return this.save({ name: name.trim(), ...(slug ? { slug } : {}), created: now.toISOString(), sources: [], audits: [] });
+    try {
+      return await this.save({ name: name.trim(), ...(slug ? { slug } : {}), created: now.toISOString(), sources: [], audits: [] }, { expected: null });
+    } catch (err) {
+      if (err instanceof ConflictError) throw new UserError(`a project already exists in ${this.dataDir}`);
+      throw err;
+    }
   }
 
   /** Each source as a scope root: its id and where it is on this machine. */
@@ -189,7 +207,6 @@ export class ProjectStore {
     input: { path: string; kind?: SourceKind; id?: string; name?: string },
     now = new Date(),
   ): Promise<{ source: Source; added: boolean }> {
-    const p = await this.get();
     if (this.opts.absoluteSources && !isAbsolute(input.path.trim()) && !WIN_ABS.test(input.path.trim()))
       throw new UserError(`${input.path}: give the full path of the folder (c:\\git\\api or /home/me/api)`);
     const abs = localPath(this.root, input.path);
@@ -200,6 +217,20 @@ export class ProjectStore {
       throw new UserError(`${input.path} is the project folder or inside it; a source must be outside the project`);
     if (isInside(real, project) || isInside(real, await realPath(this.dataDir)))
       throw new UserError(`${input.path} holds the project's own data; a source must be a folder the project only reads`);
+    const kind = input.kind ?? (await detectKind(abs));
+    const first = await this.get();
+    const known = first.sources.find((s) => resolve(this.sourcePath(s)) === resolve(abs));
+    if (known) return { source: known, added: false };
+    return this.change((p) => this.addTo(p, input, abs, kind, now));
+  }
+
+  private addTo(
+    p: Project,
+    input: { path: string; kind?: SourceKind; id?: string; name?: string },
+    abs: string,
+    kind: SourceKind,
+    now: Date,
+  ): { source: Source; added: boolean } {
     const same = p.sources.find((s) => resolve(this.sourcePath(s)) === resolve(abs));
     if (same) return { source: same, added: false };
     let id = input.id ?? slug(lastSegment(input.path));
@@ -209,21 +240,20 @@ export class ProjectStore {
     const source: Source = {
       id,
       name: input.name?.trim() || lastSegment(input.path),
-      kind: input.kind ?? (await detectKind(abs)),
+      kind,
       path: input.path.trim(),
       added: now.toISOString(),
     };
     p.sources.push(source);
-    await this.save(p);
     return { source, added: true };
   }
 
   /** Take a source off the project. The folder itself is not touched. */
   async removeSource(ref: string): Promise<Source> {
     const s = await this.source(ref);
-    const p = await this.get();
-    p.sources = p.sources.filter((x) => x.id !== s.id);
-    await this.save(p);
+    await this.change((p) => {
+      p.sources = p.sources.filter((x) => x.id !== s.id);
+    });
     return s;
   }
 
@@ -235,22 +265,27 @@ export class ProjectStore {
     input: { kind: AuditKind; report?: string; sources?: string[]; shas?: Record<string, string> },
     now = new Date(),
   ): Promise<{ audit: Audit; sources: Source[] }> {
-    const p = await this.get();
     const at = now.toISOString();
-    const ids = input.sources ?? p.sources.map((s) => s.id);
-    for (const id of [...ids, ...Object.keys(input.shas ?? {})])
-      if (!p.sources.some((s) => s.id === id)) throw new NotFoundError(`no source ${id}`);
-    if (input.report) await this.reportPath(input.report);
-    const touched: Source[] = [];
-    for (const s of p.sources) {
-      if (!ids.includes(s.id) && !input.shas?.[s.id]) continue;
-      s.last_audit_sha = input.shas?.[s.id] ?? (s.kind === "repo" ? await gitHead(this.sourcePath(s)) : undefined) ?? at;
-      touched.push(s);
-    }
-    const audit: Audit = { kind: input.kind, at, ...(input.report ? { report: this.reportRel(input.report) } : {}) };
-    p.audits.push(audit);
-    await this.save(p);
-    return { audit, sources: touched };
+    if (input.report) this.reportName(input.report);
+    return this.change(async (p) => {
+      const ids = input.sources ?? p.sources.map((s) => s.id);
+      for (const id of [...ids, ...Object.keys(input.shas ?? {})])
+        if (!p.sources.some((s) => s.id === id)) throw new NotFoundError(`no source ${id}`);
+      const touched: Source[] = [];
+      for (const s of p.sources) {
+        if (!ids.includes(s.id) && !input.shas?.[s.id]) continue;
+        s.last_audit_sha = input.shas?.[s.id] ?? (s.kind === "repo" ? await gitHead(this.sourcePath(s)) : undefined) ?? at;
+        touched.push(s);
+      }
+      const audit: Audit = { kind: input.kind, at, ...(input.report ? { report: this.reportRel(input.report) } : {}) };
+      p.audits.push(audit);
+      return { audit, sources: touched };
+    });
+  }
+
+  /** A report's id in the store: its name without `.md`. */
+  reportId(name: string): string {
+    return this.reportName(name).slice(0, -3);
   }
 
   private reportName(name: string): string {
@@ -270,13 +305,16 @@ export class ProjectStore {
     return join(this.reportsDir, this.reportName(name));
   }
 
-  /** Write a report into the project's reports/, never anywhere else. */
+  /** Write a report into the project's reports, never anywhere else. */
   async saveReport(name: string, markdown: string): Promise<string> {
     await this.get();
-    const file = await this.reportPath(name);
-    await mkdir(this.reportsDir, { recursive: true });
-    await writeFile(file, markdown.endsWith("\n") ? markdown : markdown + "\n", "utf8");
+    await this.ref.storage.put("report", this.ref.project, this.reportId(name), markdown.endsWith("\n") ? markdown : markdown + "\n");
     return this.reportRel(name);
+  }
+
+  /** A report's markdown, or null. */
+  async readReport(name: string): Promise<string | null> {
+    return (await this.ref.storage.get<string>("report", this.ref.project, this.reportId(name)))?.data ?? null;
   }
 }
 
@@ -299,7 +337,7 @@ const SOURCE_REF = /^([A-Za-z0-9_-]{2,}):(?![\\/]{2})(.+)$/;
 export async function resolveDocPath(
   at: Spatial | string,
   path: string,
-): Promise<{ rel: string; abs: string; source?: string }> {
+): Promise<{ rel: string; abs: string; source?: string; report?: string }> {
   const spatial = typeof at === "string" ? new Spatial(at) : at;
   const raw = path.trim();
   if (!raw) throw new UserError("a path is needed");
@@ -338,8 +376,11 @@ export async function resolveDocPath(
       throw new ScopeError(`${path}: say which source it is in, as <source_id>:<path>. Allowed: ${describeRoots(allowed)}`);
     const abs = resolve(spatial.root, rel);
     if (!isInside(resolve(store.reportsDir), abs)) throw new ScopeError(`${path} is outside the project's reports`);
-    await realInside(own, abs, allowed);
-    return { rel: relative(resolve(spatial.root), abs).split(sep).join("/"), abs };
+    if (spatial.storage.backend === "folder") await realInside(own, abs, allowed);
+    const out = relative(resolve(spatial.root), abs).split(sep).join("/");
+    const name = out.slice(store.reportsRel.length + 1);
+    // A report is project data: read it through the store (readDoc), not from disk.
+    return { rel: out, abs, ...(/^[^/]+\.md$/i.test(name) ? { report: store.reportId(name) } : {}) };
   }
 
   let rel: string;
@@ -351,4 +392,21 @@ export async function resolveDocPath(
   const abs = absPath(spatial.root, rel);
   await realInside(own, abs, allowed);
   return { rel, abs };
+}
+
+/**
+ * The text of a path from resolveDocPath: a report through the project's store,
+ * anything else (a file in a source, or in the repo) from where it is. Null when
+ * there is nothing there.
+ */
+export async function readDoc(spatial: Spatial, doc: { abs: string; report?: string }): Promise<string | null> {
+  if (doc.report) return ProjectStore.of(spatial).readReport(doc.report);
+  if (!(await stat(doc.abs).catch(() => null))?.isFile()) return null;
+  return readFile(doc.abs, "utf8").catch(() => null);
+}
+
+/** Whether a path from resolveDocPath is there (a report in the store, or a file or folder on disk). */
+export async function docExists(spatial: Spatial, doc: { abs: string; report?: string }): Promise<boolean> {
+  if (doc.report) return (await ProjectStore.of(spatial).readReport(doc.report)) !== null;
+  return (await stat(doc.abs).catch(() => null)) !== null;
 }

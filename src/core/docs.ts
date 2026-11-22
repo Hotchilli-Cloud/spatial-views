@@ -5,7 +5,7 @@ import { slugId } from "./links.js";
 import { flowToView, isFlowchart, parseFlowchart } from "./mermaid.js";
 import { hasOpenSpec, listChanges, listSpecs } from "./openspec.js";
 import { absPath, repoPath } from "./paths.js";
-import { resolveDocPath } from "./project.js";
+import { readDoc, resolveDocPath } from "./project.js";
 import { realInside } from "./scope.js";
 import type { View } from "./schema.js";
 import type { Spatial } from "./storage.js";
@@ -81,9 +81,8 @@ export function mermaidBlocks(md: string): MermaidBlock[] {
 export async function draftViewFromDoc(spatial: Spatial, path: string, index: number): Promise<View> {
   const doc = await resolveDocPath(spatial, path);
   const rel = doc.rel;
-  const md = await readFile(doc.abs, "utf8").catch(() => {
-    throw new UserError(`cannot read ${rel}`);
-  });
+  const md = await readDoc(spatial, doc);
+  if (md === null) throw new UserError(`cannot read ${rel}`);
   const block = mermaidBlocks(md).find((b) => b.index === index);
   if (!block) throw new UserError(`${rel} has no Mermaid block ${index}`);
   const flow = block.flowchart ? parseFlowchart(block.code) : null;

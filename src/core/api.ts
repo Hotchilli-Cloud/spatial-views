@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { z, ZodError } from "zod";
 import { pathTo, rootView } from "./context.js";
 import { docSources, draftViewFromDoc, importDocs, mermaidBlocks, walkMarkdown } from "./docs.js";
@@ -16,18 +16,34 @@ import {
   summarizeApproval,
   writeSettings,
 } from "./approvals.js";
-import { resolveDocPath } from "./project.js";
+import { docExists, readDoc, resolveDocPath } from "./project.js";
 import { DecisionSchema, GapStateSchema, PinSchema, SettingsSchema, ViewSchema } from "./schema.js";
 import { Session } from "./home.js";
 import { NoProjectError } from "./scope.js";
+import { readStorageConfig, storageInfo, StorageKindSchema, writeStorageConfig, type StorageKind } from "./storage/config.js";
 import { NotFoundError, Spatial } from "./storage.js";
-import type { SpatialEvent, ViewWatcher } from "./watch.js";
+import { readOpen } from "./storage/local.js";
+import type { EventSourceLike } from "./storage/events.js";
+import type { SpatialEvent } from "./watch.js";
 
+/** A project's live changes (ProjectEvents, or a ViewWatcher over its folder). */
+export type Watcher = Pick<EventSourceLike, "subscribe" | "close">;
 /** Makes the watcher for a project's data, when the canvas switches project. */
-export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
+export type WatcherFactory = (spatial: Spatial) => Watcher;
+
+/** Settings → Storage: where the choice is saved, and which backend is running now. */
+export interface StorageApi {
+  /** The home folder (its config.json holds the choice). Without it, the storage routes answer 404. */
+  home?: string;
+  env?: NodeJS.ProcessEnv;
+  /** The backend this process opened. */
+  running?: StorageKind;
+}
 
 /**
  * The canvas's local HTTP API over the active project (127.0.0.1 only):
+ *   GET  /api/storage            {kind, from, where, url_set, running}: the saved choice (never the URL)
+ *   PUT  /api/storage            {kind: folder | postgres, url?}: save it (used from the next start)
  *   GET  /api/projects           {projects, active}: every project, and the active one's slug
  *   POST /api/projects           create a project ({name}) and switch to it
  *   POST /api/projects/use       switch project ({project}: slug or name)
@@ -64,14 +80,14 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  * Only requests addressed to this machine are answered (a Host check against
  * DNS rebinding), and writes must be JSON (so another site's page can't post here).
  */
-export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher | WatcherFactory) {
+export function createApiHandler(target: Spatial | Session, watch?: Watcher | WatcherFactory, opts: StorageApi = {}) {
   const session = target instanceof Session ? target : Session.fixed(target);
   // Live events come from the active project's watcher; switching project swaps it.
   const listeners = new Set<(name: string, data: unknown) => void>();
   const emit = (name: string, data: unknown) => listeners.forEach((fn) => fn(name, data));
-  let watcher: ViewWatcher | null = null;
+  let watcher: Watcher | null = null;
   let off: (() => void) | null = null;
-  const attach = (w: ViewWatcher | null) => {
+  const attach = (w: Watcher | null) => {
     off?.();
     watcher = w;
     // `open` is EventSource's own connection event, so open_view requests go out as `open_view`.
@@ -116,6 +132,16 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
     }
     const route = `${req.method} ${path}`;
     try {
+      // ---- Storage (Settings → Storage; works with no project active)
+      if ((route === "GET /api/storage" || route === "PUT /api/storage") && opts.home) {
+        if (route === "PUT /api/storage") {
+          const body = z.object({ kind: StorageKindSchema, url: z.string().optional() }).strict().parse(await readJson(req));
+          await writeStorageConfig(opts.home, body);
+        }
+        const info = storageInfo(await readStorageConfig(opts.home, opts.env ?? process.env));
+        return send(200, { ...info, ...(opts.running ? { running: opts.running } : {}) }), true;
+      }
+
       // ---- Projects (work with no project active)
       if (route === "GET /api/projects") {
         const projects = await session.list();
@@ -135,12 +161,11 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
       // Everything else is the active project's.
       const spatial = session.spatial;
       const store = spatial.views;
-      const approvals = new ApprovalStore(spatial.dataDir);
+      const approvals = new ApprovalStore(spatial);
       if (route === "GET /api/project") return send(200, await session.current.info()), true;
 
       if (route === "GET /api/open") {
-        const raw = await readFile(spatial.openFile, "utf8").catch(() => null);
-        const want = raw ? (JSON.parse(raw) as { view_id?: string; at?: string }) : {};
+        const want = await readOpen(spatial.localDir);
         if (!want.view_id || !(await store.has(want.view_id))) return send(404, { error: "nothing to open" }), true;
         const views = await store.listViews();
         const root = rootView(views);
@@ -158,10 +183,10 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
       }
 
       // ---- Settings and approvals
-      if (route === "GET /api/settings") return send(200, await readSettings(spatial.dataDir)), true;
+      if (route === "GET /api/settings") return send(200, await readSettings(spatial)), true;
       if (route === "PUT /api/settings") {
         const patch = SettingsSchema.partial().strict().parse(await readJson(req));
-        return send(200, await writeSettings(spatial.dataDir, patch)), true;
+        return send(200, await writeSettings(spatial, patch)), true;
       }
       if (route === "GET /api/approvals") return send(200, (await approvals.list()).map(summarizeApproval)), true;
       const prM = /^(GET|POST) \/api\/approvals\/([^/]+)(?:\/(approve|deny)|\/changes\/([^/]+))?$/.exec(route);
@@ -216,9 +241,8 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
         const doc = await resolveDocPath(spatial, pin.path);
         pin.path = doc.rel;
         if (route.endsWith("/remove")) return send(200, { removed: await spatial.pins.remove(pin) }), true;
-        const real = doc.source ? doc.abs : (await resolveDocPath(spatial, await resolveChangePath(spatial.root, pin.path))).abs;
-        if (!(await stat(real).catch(() => null)))
-          throw new UserError(`${pin.path} does not exist`);
+        const real = doc.source || doc.report ? doc : await resolveDocPath(spatial, await resolveChangePath(spatial.root, pin.path));
+        if (!(await docExists(spatial, real))) throw new UserError(`${pin.path} does not exist`);
         return send(200, { added: await spatial.pins.add(pin) }), true;
       }
 
@@ -243,9 +267,8 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
         const rel = doc.source ? doc.rel : await resolveChangePath(spatial.root, doc.rel);
         if (!rel.toLowerCase().endsWith(".md") || rel.startsWith(".spatial-local/"))
           throw new UserError("only .md docs are served");
-        const text = await readFile(doc.source ? doc.abs : (await resolveDocPath(spatial, rel)).abs, "utf8").catch(() => {
-          throw new NotFoundError(`no doc ${rel}`);
-        });
+        const text = await readDoc(spatial, doc.source || doc.report ? doc : await resolveDocPath(spatial, rel));
+        if (text === null) throw new NotFoundError(`no doc ${rel}`);
         const mermaid = mermaidBlocks(text).map(({ index, title, flowchart }) => ({ index, title, flowchart }));
         return send(200, { path: rel, text, mermaid }), true;
       }
