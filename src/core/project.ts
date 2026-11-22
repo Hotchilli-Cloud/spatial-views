@@ -1,8 +1,8 @@
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
+import { basename, dirname, join, posix, relative, resolve, sep, win32 } from "node:path";
 import { ProjectSchema, type Audit, type AuditKind, type Project, type Source, type SourceKind } from "./schema.js";
 import { UserError } from "./errors.js";
-import { absPath, repoPath } from "./paths.js";
+import { absPath, isAnyAbs, nativeAbs, repoPath, samePath } from "./paths.js";
 import { describeRoots, isInside, realInside, realPath, rootOf, ScopeError, type Root } from "./scope.js";
 import { NotFoundError, Spatial } from "./storage.js";
 
@@ -27,22 +27,18 @@ export {
   type SourceKind,
 } from "./schema.js";
 
-const WIN_ABS = /^[A-Za-z]:[\\/]|^\\\\/;
-
 /**
- * Where a source path is on this machine. Windows paths work on Windows, and on
- * WSL / Linux a drive path `c:\git\api` maps to `/mnt/c/git/api`. Relative
- * paths are taken from the project folder.
+ * Where a source path is on this machine. Both spellings work everywhere: on
+ * WSL / Linux a drive path `c:\git\api` maps to `/mnt/c/git/api`, and on
+ * Windows `/mnt/c/git/api` maps to `c:\git\api`. Relative paths are taken
+ * from the project folder.
  */
 export function localPath(projectRoot: string, p: string, platform: NodeJS.Platform = process.platform): string {
   const raw = p.trim();
   if (!raw) throw new UserError("a path is needed");
+  const abs = nativeAbs(raw, platform);
+  if (abs) return abs;
   if (platform === "win32") return win32.resolve(projectRoot, raw);
-  if (WIN_ABS.test(raw)) {
-    if (raw.startsWith("\\\\")) throw new UserError(`${p}: network paths are not supported here`);
-    const drive = raw[0]!.toLowerCase();
-    return posix.join("/mnt", drive, ...raw.slice(3).split(/[\\/]+/).filter(Boolean));
-  }
   return posix.resolve(projectRoot, raw.replace(/\\/g, "/"));
 }
 
@@ -190,7 +186,7 @@ export class ProjectStore {
     now = new Date(),
   ): Promise<{ source: Source; added: boolean }> {
     const p = await this.get();
-    if (this.opts.absoluteSources && !isAbsolute(input.path.trim()) && !WIN_ABS.test(input.path.trim()))
+    if (this.opts.absoluteSources && !isAnyAbs(input.path))
       throw new UserError(`${input.path}: give the full path of the folder (c:\\git\\api or /home/me/api)`);
     const abs = localPath(this.root, input.path);
     if (!(await isDir(abs))) throw new UserError(`${input.path} is not a folder (looked at ${abs})`);
@@ -200,7 +196,7 @@ export class ProjectStore {
       throw new UserError(`${input.path} is the project folder or inside it; a source must be outside the project`);
     if (isInside(real, project) || isInside(real, await realPath(this.dataDir)))
       throw new UserError(`${input.path} holds the project's own data; a source must be a folder the project only reads`);
-    const same = p.sources.find((s) => resolve(this.sourcePath(s)) === resolve(abs));
+    const same = p.sources.find((s) => samePath(resolve(this.sourcePath(s)), resolve(abs)));
     if (same) return { source: same, added: false };
     let id = input.id ?? slug(lastSegment(input.path));
     if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new UserError(`${id}: an id is letters, digits, - and _`);
@@ -324,7 +320,7 @@ export async function resolveDocPath(
     if (spatial.mode === "home") throw new ScopeError(`${path}: no source ${m[1]}. Allowed: ${describeRoots(allowed)}`);
   }
 
-  if (isAbsolute(raw) || WIN_ABS.test(raw)) {
+  if (isAnyAbs(raw)) {
     const abs = localPath(spatial.root, raw);
     const hit = await rootOf(sources, abs);
     if (hit) return inSource(hit.root, hit.rel);

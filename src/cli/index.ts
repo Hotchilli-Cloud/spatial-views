@@ -7,6 +7,9 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createServer } from "../mcp/server.js";
 import { createApiHandler } from "../core/api.js";
 import { homeDir, Session } from "../core/home.js";
+import { homedir } from "node:os";
+import { doctor } from "../core/doctor.js";
+import { resolveLaunch } from "../core/launch.js";
 import { findWindowsHome, IDES, setup, type Ide } from "../core/setup.js";
 import { ViewWatcher } from "../core/watch.js";
 import { VERSION } from "../core/version.js";
@@ -20,6 +23,9 @@ Usage:
                                Claude Code and Windsurf (the WSL form when in WSL), and the Skills
                                to ~/.claude/skills (--cursor / --claude / --windsurf for some;
                                --force replaces; --dry-run shows what it would write)
+  npx spatial-views doctor     start each spatial-views entry in the IDE configs exactly as written,
+                               run MCP initialize and tools/list, and print OK or the fix.
+                               Exits non-zero on any failure (--timeout <seconds>, default 60)
   npx spatial-views            open the canvas on http://127.0.0.1:4317: your projects, or the repo
                                in --dir (or here, when it has .spatial/)
   npx spatial-views mcp        run the MCP server on stdio. --global: no project until use_project
@@ -85,8 +91,9 @@ const dirAt = args.indexOf("--dir");
 const dirGiven = dirAt >= 0 && !!args[dirAt + 1];
 const root = resolve(dirGiven ? args[dirAt + 1]! : process.cwd());
 const self = fileURLToPath(import.meta.url);
-// Run through npx: write npx into the config. Run from a clone: write this file's path.
-const launch = /[\\/](_npx|node_modules)[\\/]/.test(self) ? ["npx", "-y", "spatial-views"] : ["node", self];
+// What an IDE runs, absolute: cmd /c npx on Windows, else node plus this file or npx-cli.js.
+const resolved = resolveLaunch({ platform: process.platform, execPath: process.execPath, cli: self });
+const launch = resolved.argv;
 if (args.includes("--help") || args.includes("-h")) {
   console.log(HELP);
 } else if (args.includes("--version")) {
@@ -109,15 +116,28 @@ if (args.includes("--help") || args.includes("-h")) {
   const log = await setup({
     launch,
     ides: pick.length ? pick : (IDES as Ide[]),
+    env: resolved.env,
     wsl,
-    // WSL Remote mode starts user MCP servers inside WSL: absolute node + CLI path, no `wsl`.
-    nativeLaunch: [process.execPath, self],
     windowsHome: wsl ? await findWindowsHome() : null,
     skillsDir: fileURLToPath(new URL("../../skills/", import.meta.url)),
     force: args.includes("--force"),
     dryRun: args.includes("--dry-run"),
   });
   console.log(log.join("\n"));
+} else if (args[0] === "doctor") {
+  const pick = IDES.filter((i) => args.includes(`--${i}`));
+  const wsl = detectWsl();
+  const t = args.indexOf("--timeout");
+  const secs = t >= 0 ? Number(args[t + 1]) : 60;
+  const r = await doctor({
+    ides: pick.length ? pick : IDES,
+    home: homedir(),
+    wsl,
+    windowsHome: wsl ? await findWindowsHome() : null,
+    timeoutMs: (Number.isFinite(secs) && secs > 0 ? secs : 60) * 1000,
+  });
+  console.log(r.lines.join("\n"));
+  process.exitCode = r.ok ? 0 : 1;
 } else if (args[0] === "skills") {
   // For this repo: rebuild skills/cursor and skills/windsurf from skills/claude.
   for (const f of await writeGenerated(fileURLToPath(new URL("../../skills/", import.meta.url)))) console.log(`wrote skills/${f}`);
