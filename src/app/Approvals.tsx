@@ -3,7 +3,7 @@ import { Background, Controls, ReactFlow, type Edge } from "@xyflow/react";
 import { diffGap, diffPins, diffText, diffView, type DiffStatus, type FieldChange, type ViewDiff } from "../core/diff.js";
 import { linkState } from "../core/links.js";
 import type { Gap, PinsFile, Approval, ApprovalChange, Settings, View, ViewSummary } from "../core/schema.js";
-import { api, type ApprovalSummary } from "./api.js";
+import { api, type ApprovalSummary, type StorageInfo, type StorageKind } from "./api.js";
 import { extraNodeTypes, flowEdges, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type ExtraNode } from "./LaneNodes.js";
 import { ModuleNode, type ModuleNodeType } from "./ModuleNode.js";
 
@@ -71,6 +71,7 @@ export function SettingsDialog(props: {
             <input type="checkbox" checked={s?.follow !== false} onChange={(e) => props.onChange({ follow: e.target.checked })} />
             Follow the AI on the canvas
           </label>
+          <StorageSettings />
           <fieldset>
             <legend>Theme</legend>
             {(["system", "light", "dark"] as const).map((t) => (
@@ -88,6 +89,59 @@ export function SettingsDialog(props: {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Settings → Storage: Folder (one person) or Postgres (teams). Used from the next start. */
+function StorageSettings() {
+  const [info, setInfo] = useState<StorageInfo | null>(null);
+  const [kind, setKind] = useState<StorageKind>("folder");
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void api.storage().then(
+      (i) => (setInfo(i), setKind(i.kind)),
+      () => setInfo(null),
+    );
+  }, []);
+  if (!info) return null;
+  const locked = info.from === "env";
+  const dirty = kind !== info.kind || url.trim() !== "";
+  const save = () =>
+    void api.saveStorage({ kind, ...(kind === "postgres" && url.trim() ? { url: url.trim() } : {}) }).then(
+      (i) => (setInfo(i), setKind(i.kind), setUrl(""), setError(null)),
+      (e) => setError((e as Error).message),
+    );
+  return (
+    <fieldset aria-label="Storage">
+      <legend>Storage</legend>
+      {(["folder", "postgres"] as const).map((k) => (
+        <label key={k}>
+          <input type="radio" name="storage" disabled={locked} checked={kind === k} onChange={() => setKind(k)} />
+          {k === "folder" ? "Folder" : "Postgres"}
+        </label>
+      ))}
+      {kind === "postgres" && !locked && (
+        <input
+          type="password"
+          className="sv-settings-url"
+          aria-label="Database URL"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={info.where ? `saved: ${info.where}` : "postgres://host:5432/db"}
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+      )}
+      {locked && <div className="sv-settings-note">Set by SPATIAL_VIEWS_STORAGE{info.where ? ` (${info.where})` : ""}</div>}
+      {!locked && dirty && (
+        <button type="button" className="sv-btn" onClick={save}>
+          Save
+        </button>
+      )}
+      {info.running && info.running !== info.kind && !dirty && <div className="sv-settings-note">Restart Spatial Views to switch</div>}
+      {error && <div className="sv-settings-note">{error}</div>}
+    </fieldset>
   );
 }
 

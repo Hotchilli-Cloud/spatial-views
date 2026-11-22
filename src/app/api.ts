@@ -57,6 +57,16 @@ export interface ApprovalSummary {
   docs: string[];
 }
 
+export type StorageKind = "folder" | "postgres";
+/** Settings → Storage: the saved choice and the running backend (never the URL, only host/db). */
+export interface StorageInfo {
+  kind: StorageKind;
+  from: "env" | "config" | "default";
+  where?: string;
+  url_set: boolean;
+  running?: StorageKind;
+}
+
 export const api = {
   /** Server-Sent Events: `view`, `gap`, `pins`, `approval`, `settings` and `open_view` when the project's data changes; `project` on a switch. */
   eventsUrl: "/api/events",
@@ -87,6 +97,8 @@ export const api = {
     send("POST", "/api/import", { path }).then((r) => json<{ source: string; docs: string[]; flowcharts: unknown[] }>(r)),
   draftView: (path: string, index: number) => send("POST", "/api/draft-view", { path, index }).then((r) => json<View>(r)),
 
+  storage: () => fetch("/api/storage").then((r) => json<StorageInfo>(r)),
+  saveStorage: (body: { kind: StorageKind; url?: string }) => send("PUT", "/api/storage", body).then((r) => json<StorageInfo>(r)),
   settings: () => fetch("/api/settings").then((r) => json<Settings>(r)),
   saveSettings: (patch: Partial<Settings>) => send("PUT", "/api/settings", patch).then((r) => json<Settings>(r)),
   approvals: () => fetch("/api/approvals").then((r) => json<ApprovalSummary[]>(r)),
