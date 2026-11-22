@@ -41,6 +41,8 @@ import { Icon } from "./Icon.js";
 import { fetchHome, homeOf, isNavState, navKey, parseHash, routeHash, type NavState } from "./nav.js";
 
 const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
+/** The Properties panel's width (styles.css .sv-props). */
+const PROPS_WIDTH = 300;
 
 type CanvasNode = ModuleNodeType | ExtraNode;
 
@@ -73,8 +75,6 @@ export function App(props: AppProps) {
   const [changeCount, setChangeCount] = useState(0);
   /** SPATIAL_VIEWS_EXPERIMENTAL=1: Gaps, Features and the lasso. Off by default. */
   const [exp, setExp] = useState(false);
-  /** The Properties panel on the right (always there for a flow View; it can be collapsed). */
-  const [propsOpen, setPropsOpen] = useState(true);
   /** The toolboxes (toolboxes/*.yaml: built-in, user, project), one icon each on the bar. */
   const [toolbox, setToolbox] = useState<ToolboxData | null>(null);
   // A toolbox file with a mistake (new since the last load) shows as a toast naming the file and line.
@@ -677,6 +677,39 @@ export function App(props: AppProps) {
         : selMods.length > 1
           ? { many: selMods }
           : {};
+  /**
+   * The panel opens a moment after something is selected, so the second click
+   * of a double-click (drill down) still lands on the module; it closes at once
+   * when nothing is selected, and follows the selection while it is open.
+   */
+  const hasTarget = !!(propsTarget.module || propsTarget.connection || propsTarget.many);
+  const [propsReady, setPropsReady] = useState(false);
+  useEffect(() => {
+    if (!hasTarget) return setPropsReady(false);
+    if (propsReady) return;
+    const t = setTimeout(() => setPropsReady(true), 220);
+    return () => clearTimeout(t);
+  }, [hasTarget, propsReady]);
+  const propsShown = hasTarget && propsReady;
+  /** The panel is over the canvas: when it opens on modules under it, pan them into view beside it. */
+  const propsIds = (propsTarget.module ? [propsTarget.module.id] : (propsTarget.many?.map((m) => m.id) ?? [])).join(" ");
+  useEffect(() => {
+    const f = flow.current;
+    const box = canvasRef.current?.getBoundingClientRect();
+    if (!propsShown || !propsIds || !f || !box) return;
+    const rects = propsIds
+      .split(" ")
+      .map((id) => canvasRef.current!.querySelector(`.react-flow__node[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect())
+      .filter((r): r is DOMRect => !!r);
+    if (!rects.length) return;
+    const right = Math.max(...rects.map((r) => r.right));
+    const left = Math.min(...rects.map((r) => r.left));
+    const room = box.right - PROPS_WIDTH - 24;
+    const shift = Math.min(right - room, left - box.left - 24);
+    if (shift <= 0) return;
+    const vp = f.getViewport();
+    void f.setViewport({ ...vp, x: vp.x - shift }, { duration: 200 });
+  }, [propsShown, propsIds]);
   const docPaths = [
     ...(docs?.docs.flatMap((d) => d.files) ?? []),
     ...(docs?.openspec?.specs.map((x) => x.path) ?? []),
@@ -1017,15 +1050,8 @@ export function App(props: AppProps) {
             </div>
           )}
         </main>
-        {view && !seq && !propsOpen && !top && (
-          <aside className="sv-props is-closed" aria-label="Properties">
-            <button type="button" className="sv-icon-btn" aria-label="Show properties" title="Properties" onClick={() => setPropsOpen(true)}>
-              ‹
-            </button>
-          </aside>
-        )}
-        {/* Properties steps aside while Docs, Sources or another side panel is open. */}
-        {view && !seq && propsOpen && !top && (
+        {/* Over the canvas, left of the Toolbox bar; it steps aside while Docs, Sources or a doc is open. */}
+        {view && !seq && propsShown && !top && (
           <Properties
             key={`${view.id}:${propsTarget.module?.id ?? propsTarget.connection?.id ?? (propsTarget.many ? "many" : "view")}`}
             view={view}
@@ -1045,7 +1071,7 @@ export function App(props: AppProps) {
             }}
             onOpenDoc={(path) => openPanel({ kind: "doc", path })}
             onDeleteConnection={(id) => (setSelectedEdges(new Set()), void commit(removeConnection(view, id), "Deleted"))}
-            onClose={() => setPropsOpen(false)}
+            onClose={() => (select([]), setSelectedEdges(new Set()))}
           />
         )}
         {top && (

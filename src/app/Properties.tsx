@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import type { Connection, Module, Pin, View, ViewType } from "../core/schema.js";
+import X from "lucide-react/icons/x";
+import type { Connection, Module, Pin, View } from "../core/schema.js";
 import type { ModuleType, PropertyDef } from "../core/types.js";
 import { alignModules, type Align } from "./guides.js";
 import { TypeIcon } from "./TypeIcon.js";
 
 /**
- * The Properties panel, on the right: the selected module (name, type,
+ * The Properties panel: it slides out from the right, beside the Toolbox bar,
+ * when something is selected, and closes when nothing is. It shows the selected module (name, type,
  * description, its type's properties, file pointers, pinned docs) or the
  * selected connection (label, route). Every edit applies at once and can be
  * undone; typing in one field is one undo step.
@@ -30,16 +32,9 @@ export interface PropertiesProps {
   onPin: (path: string, pinned: boolean) => void;
   onOpenDoc: (path: string) => void;
   onDeleteConnection: (id: string) => void;
-  /** Collapse the panel. */
+  /** Close the panel (it clears the selection). */
   onClose: () => void;
 }
-
-const VIEW_TYPES: [ViewType, string][] = [
-  ["high-level", "System Overview"],
-  ["repo", "Repo"],
-  ["sub-view", "Sub View"],
-  ["feature", "Feature"],
-];
 
 const ALIGN: [Align, string][] = [
   ["left", "Left"],
@@ -183,8 +178,8 @@ export function Properties(p: PropertiesProps & { size?: (id: string) => { w: nu
     <div className="sv-props-head">
       {icon}
       <h2>{title}</h2>
-      <button type="button" className="sv-icon-btn" aria-label="Hide properties" onClick={p.onClose}>
-        ›
+      <button type="button" className="sv-icon-btn" aria-label="Close properties" title="Close" onClick={p.onClose}>
+        <X size={16} aria-hidden />
       </button>
     </div>
   );
@@ -213,36 +208,7 @@ export function Properties(p: PropertiesProps & { size?: (id: string) => { w: nu
     );
   }
 
-  if (!p.module && !p.connection) {
-    const v = p.view;
-    return (
-      <aside className="sv-props" aria-label="Properties" data-testid="sv-props">
-        {head("View")}
-        <LiveText
-          key={`view-name-${v.id}`}
-          label="Name"
-          testid="sv-prop-view-name"
-          required
-          value={v.name}
-          onApply={(name) => p.onChange({ ...v, name: name.trim() }, `view-name:${v.id}`)}
-          onDone={p.onFieldDone}
-        />
-        <label className="sv-field">
-          <span>Kind</span>
-          <select data-testid="sv-prop-view-type" value={v.type} onChange={(e) => p.onChange({ ...v, type: e.target.value as ViewType })}>
-            {VIEW_TYPES.map(([t, label]) => (
-              <option key={t} value={t}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="sv-props-sub">
-          {v.modules.length} modules, {v.connections.length} connections
-        </p>
-      </aside>
-    );
-  }
+  if (!p.module && !p.connection) return null;
 
   if (p.connection) {
     const c = p.connection;

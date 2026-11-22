@@ -2,20 +2,40 @@ import { expect, test, type Page } from "@playwright/test";
 import { module, readViewFile, repoFile, reset } from "./helpers";
 
 // Direction, 22 Nov 2026: a Properties panel for the selected module or edge (live and undoable),
-// alignment guides and multi-select move.
+// alignment guides and multi-select move. Tony, later the same day: it slides out from the right, to
+// the left of the Toolbox bar, when something is selected, and closes when nothing is.
 
 const mod = (id: string) => readViewFile("high-level").modules.find((m: { id: string }) => m.id === id);
 const conn = (id: string) => readViewFile("high-level").connections.find((c: { id: string }) => c.id === id);
 const panel = (page: Page) => page.getByTestId("sv-props");
 
 test.describe("Properties panel", () => {
-  test("with nothing selected it shows the View: rename it live", async ({ page }) => {
+  test("it slides out left of the Toolbox bar when something is selected, and closes when nothing is", async ({ page }) => {
     await reset(page);
-    await expect(panel(page).getByRole("heading", { name: "View" })).toBeVisible();
-    await page.getByTestId("sv-prop-view-name").fill("System Overview");
-    await page.getByTestId("sv-prop-view-name").press("Enter");
-    await expect(page.getByTestId("sv-crumbs")).toContainText("System Overview");
-    await expect.poll(() => readViewFile("high-level").name).toBe("System Overview");
+    await expect(module(page, "Auth Service")).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+    const canvasBefore = (await page.locator(".sv-canvas").boundingBox())!;
+
+    await module(page, "Auth Service").click();
+    await expect(panel(page).getByRole("heading", { name: "Auth Service" })).toBeVisible();
+    await page.waitForTimeout(300);
+    const box = (await panel(page).boundingBox())!;
+    const bar = (await page.getByTestId("sv-toolbox").boundingBox())!;
+    expect(Math.abs(box.x + box.width - bar.x)).toBeLessThanOrEqual(1); // right next to the bar, on its left
+    // Over the canvas: the canvas does not shrink or move.
+    expect(await page.locator(".sv-canvas").boundingBox()).toEqual(canvasBefore);
+    if (process.env.SV_SHOTS) await page.screenshot({ path: `${process.env.SV_SHOTS}/properties-open.png` });
+
+    // Click empty canvas: nothing selected, the panel closes.
+    await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
+    await expect(panel(page)).toHaveCount(0);
+
+    // Its × clears the selection too.
+    await module(page, "Auth Service").click();
+    await expect(panel(page)).toBeVisible();
+    await panel(page).getByRole("button", { name: "Close properties" }).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
   });
 
   test("a module's name, type, description and typed properties apply as you type, and undo in one step", async ({ page }) => {
