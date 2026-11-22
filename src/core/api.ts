@@ -1,3 +1,4 @@
+import { flags } from "./flags.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { z, ZodError } from "zod";
@@ -57,6 +58,7 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *                                MCP or anyone: `view`, `gap` and `approval` ({id, removed}),
  *                                `pins`, `settings`, `open_view` (open_view asked to show a View),
  *                                and `project` (the canvas switched project)
+ *   GET  /api/flags              {experimental}: SPATIAL_VIEWS_EXPERIMENTAL=1 shows lanes, Gaps and Features
  * Every other route needs an active project: with none it answers 409. Settings and
  * Approvals are the active project's (`<data>/settings.json`, `<data>/approvals/`).
  * Returns false for any other path, so the caller can serve the app.
@@ -117,6 +119,7 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
     const route = `${req.method} ${path}`;
     try {
       // ---- Projects (work with no project active)
+      if (route === "GET /api/flags") return send(200, flags()), true;
       if (route === "GET /api/projects") {
         const projects = await session.list();
         return send(200, { projects, active: projects.find((p) => p.active)?.slug ?? null }), true;

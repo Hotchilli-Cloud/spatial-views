@@ -2,7 +2,7 @@
 
 **The picture for spec-driven development.**
 
-Specs tell the AI *what* to build. A Spatial View shows *where* it sits in the system and what it touches. Spatial Views is a canvas of your architecture that people and AI edit live. OpenSpec specs and changes, any `.md` doc, and Gaps are pinned to the modules they touch, and the AI reads all of it through MCP.
+Specs tell the AI *what* to build. A Spatial View shows *where* it sits in the system and what it touches. Spatial Views is a canvas of your architecture that people and AI edit live. OpenSpec specs and changes and any `.md` doc are pinned to the modules they touch, and the AI reads all of it through MCP.
 
 It comes from the [Spatial Context paper](https://spatialthinking.ai/spatial-context-paper.pdf) (January 2025) at [spatialthinking.ai](https://spatialthinking.ai): the Big Picture plus the Little Picture, so the AI stops guessing.
 
@@ -19,22 +19,19 @@ Install once, then point the AI at a project, not your whole disk. It starts wit
 
 After `setup`, in Cursor, Claude Code or Windsurf:
 
-1. **`pre-audit shop <paths>`**, for example `pre-audit shop c:\git\api c:\git\web c:\git\worker c:\git\docs c:\git\diagrams`. It creates the project, adds each path as a source (repo, docs or diagrams), reads them, and draws the System Overview (one module per repo), one Repo View per repo, sequence Views for the main flows and a swim-lane work split. It pins the docs, writes `onboarding.md`, and raises a draft Gap wherever the docs and code disagree.
-2. **`update-state shop`**. It re-reads only what changed since the last audit, updates the Views and file pointers, closes Gaps whose code has landed, flags new drift, and writes a short changes report.
-3. **`post-audit shop`**. Did we build what the specs say? It lists every requirement in the pinned specs and docs, finds evidence for each (a file, test or View) or marks it missing, and writes `audit-report.md` with a coverage figure. Each miss becomes a Gap.
+1. **`pre-audit shop <paths>`**, for example `pre-audit shop c:\git\api c:\git\web c:\git\worker c:\git\docs c:\git\diagrams`. It creates the project, adds each path as a source (repo, docs or diagrams), reads them, and draws the System Overview (one module per repo), one Repo View per repo, and sequence Views for the main flows. It pins the docs, writes `onboarding.md`, and reports wherever the docs and code disagree.
+2. **`update-state shop`**. It re-reads only what changed since the last audit, updates the Views and file pointers, flags new drift, and writes a short changes report.
+3. **`post-audit shop`**. Did we build what the specs say? It lists every requirement in the pinned specs and docs, finds evidence for each (a file, test or View) or marks it missing, and writes `audit-report.md` with a coverage figure.
 
 Every Skill starts with `list_projects`, then `use_project`. Sources are only ever read, and the server refuses any path outside them (symlinks and `..` included), saying which sources are allowed. A doc in a source is pinned as `<source_id>:<path>`, for example `docs:prd.md`.
 
 ## How it works
 
-1. **Draw**: the AI draws the system as Views (System Overview, then Repo, Sub-view and Feature), and pins your existing specs and docs to it. Double-click a module to drill down; the breadcrumbs take you back up.
-2. **Scope**: lasso the modules a change touches, then **Make Gap**. If the repo uses OpenSpec, this also creates the OpenSpec change.
-3. **Build**: `get_context(gap)` gives the AI only what that Gap needs: the Big Picture, the Gap's modules, their connections and files, and the pinned specs and docs. It comes as XML, with a token count.
-4. **Close**: archive the change. The Gap closes, and the module's history keeps the change.
+The AI draws the system as Views (System Overview, then Repo and Sub-views), and pins your existing specs and docs to it. You and the AI edit the same picture, live. Double-click a module to drill down; the breadcrumbs take you back up.
 
-**Approvals.** By default AI changes need approval (Settings: "AI changes need approval", or "Apply directly" for the M0 behaviour). Every MCP write lands at once as a pending change in **Approvals**, one item per agent run, e.g. "Cursor: 2 new Views, 1 amended Doc"; there is no send step. The canvas follows the AI and shows each change as it lands: new in green, amended in amber, deleted in red, faded and struck through. Open an item to see the before and after of each View (side by side or overlaid; click an amber module to see what changed) and each doc as a coloured text diff. Approve or Deny it all at once, or change by change.
+**Approvals.** An audit that changed nothing makes no Approval: its report is written straight to `reports/`. By default AI changes need approval (Settings: "AI changes need approval", or "Apply directly" for the M0 behaviour). Every MCP write lands at once as a pending change in **Approvals**, one item per agent run, e.g. "Cursor: 2 new Views, 1 amended Doc"; there is no send step. The canvas follows the AI and shows each change as it lands: new in green, amended in amber, deleted in red, faded and struck through. Open an item to see the before and after of each View (side by side or overlaid; click an amber module to see what changed) and each doc as a coloured text diff. Approve or Deny it all at once, or change by change.
 
-Badges on each module show its specs (S), docs (D), open Gaps (G) and history (H). Click one to read it beside the canvas, with Mermaid diagrams drawn. A Mermaid flowchart in any doc becomes a draft View in one click.
+Badges on each module show its specs (S), docs (D) and history (H). Click one to read it beside the canvas, with Mermaid diagrams drawn. A Mermaid flowchart in any doc becomes a draft View in one click.
 
 ## Data
 
@@ -57,13 +54,16 @@ JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `forma
 
 - **Read and show:** `list_views`, `get_view`, `open_view`.
 - **Draw:** `create_view` (flow or `kind: sequence`), `add_module`, `connect`, `move_module`, `update_module`, `remove`, `link_module`, `unlink_module`, `add_file_pointer`.
-- **Swim lanes and sequences:** `set_lanes`, `assign_lane` (lanes are horizontal bands; a connection across lanes is drawn as a dependency), `add_message` (ordered calls on a sequence View).
-- **Gaps:** `create_gap`, `list_gaps`, `update_gap`.
-- **Pins and context:** `pin`, `list_pins`, `get_context`, `import_docs`.
+- **Sequences:** `add_message` (ordered calls on a sequence View).
+- **Pins:** `pin`, `list_pins`, `import_docs`.
 - **Projects:** `list_projects`, `create_project`, `use_project`, `get_project`, `add_source`, `remove_source`, `list_sources`, `scan_source` (read-only, size-capped), `suggest_sources` (the other repos a source points at, with evidence; read-only), `record_audit`, `save_report`. With no project in use, every other tool answers "pick a project: list_projects, then use_project".
 - **Approvals:** `list_approvals`, `get_approval` (its outcome: pending, approved, approved in part or denied), for the active project. No send step: writes land in Approvals at once.
 
-The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), [`gap-from-view`](skills/claude/gap-from-view/SKILL.md) and [`build-gap`](skills/claude/build-gap/SKILL.md), plus the audit Skills [`pre-audit`](skills/claude/pre-audit/SKILL.md), [`update-state`](skills/claude/update-state/SKILL.md) and [`post-audit`](skills/claude/post-audit/SKILL.md), are served as MCP prompts by the server, installed as Claude Code skills by `setup`, and ship as Cursor rules and a Windsurf rules file for `init`. They are designed to work alongside OpenSpec's own commands.
+The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), plus the audit Skills [`pre-audit`](skills/claude/pre-audit/SKILL.md), [`update-state`](skills/claude/update-state/SKILL.md) and [`post-audit`](skills/claude/post-audit/SKILL.md), are served as MCP prompts by the server, installed as Claude Code skills by `setup`, and ship as Cursor rules and a Windsurf rules file for `init`. They are designed to work alongside OpenSpec's own commands.
+
+## Experimental: lanes, Gaps and Features
+
+Swim lanes, Gaps, Features, the lasso (Make Gap, Make Feature) and the work-split and drift-Gap steps in the Skills are kept in the code but hidden. Set `SPATIAL_VIEWS_EXPERIMENTAL=1` (for both `npx spatial-views` and the MCP server) to turn them on. It adds the Lasso and Gaps buttons, lane bands and Gap badges on the canvas; the tools `set_lanes`, `assign_lane`, `create_gap`, `list_gaps`, `update_gap` and `get_context` (everything one Gap needs, as XML with a token count); and the Skills [`gap-from-view`](skills/claude/gap-from-view/SKILL.md) and [`build-gap`](skills/claude/build-gap/SKILL.md). In a SKILL.md, the parts between `<!-- experimental -->` and `<!-- /experimental -->` are served only with the flag.
 
 ## Troubleshooting
 

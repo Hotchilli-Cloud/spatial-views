@@ -20,7 +20,7 @@ export interface Harness {
 }
 
 /** A temp repo with a small system drawn, and an MCP client on the server for it (a single-repo project). */
-export async function harness(opts: { openspec?: boolean; approvals?: boolean; client?: string } = {}): Promise<Harness> {
+export async function harness(opts: { openspec?: boolean; approvals?: boolean; client?: string; experimental?: boolean } = {}): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), "sv-mcp-"));
   const home = await mkdtemp(join(tmpdir(), "sv-home-"));
   const spatial = new Spatial(root);
@@ -66,7 +66,7 @@ export async function harness(opts: { openspec?: boolean; approvals?: boolean; c
     await write("openspec/specs/caching/spec.md", "# Caching\n");
   }
   const [c, s] = InMemoryTransport.createLinkedPair();
-  await createServer({ root, home }).connect(s);
+  await createServer({ root, home, ...(opts.experimental !== undefined ? { experimental: opts.experimental } : {}) }).connect(s);
   const client = await connect(c, opts.client);
   return {
     root,

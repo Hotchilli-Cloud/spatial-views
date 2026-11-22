@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { detectWsl, generated, init, readSkills, shellQuote, SKILL_NAMES } from "../src/core/skills.js";
+import { detectWsl, generated, init, readSkills, shellQuote, SKILL_NAMES, skillNames } from "../src/core/skills.js";
 import { TOOL_NAMES } from "../src/mcp/server.js";
 
 const skillsDir = join(__dirname, "..", "skills");
@@ -45,7 +45,7 @@ describe("the Skills", () => {
   it("every Skill and rule says to stop, not to write an MCP client, when the tools are missing", async () => {
     const files = [
       ...SKILL_NAMES.map((n) => `claude/${n}/SKILL.md`),
-      ...SKILL_NAMES.map((n) => `cursor/${n}.mdc`),
+      ...skillNames(false).map((n) => `cursor/${n}.mdc`),
       "windsurf/spatial-views.md",
     ];
     for (const f of files) {
@@ -58,7 +58,7 @@ describe("the Skills", () => {
   });
 
   it("the Cursor rules and the Windsurf file match skills/claude (run `npm run skills` after a change)", async () => {
-    for (const [rel, body] of Object.entries(generated(await readSkills(skillsDir))))
+    for (const [rel, body] of Object.entries(generated(await readSkills(skillsDir, false))))
       expect(await readFile(join(skillsDir, rel), "utf8"), `skills/${rel} is stale`).toBe(body);
   });
 });
