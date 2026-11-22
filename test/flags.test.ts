@@ -9,7 +9,8 @@ import { readSkills, skillNames, skillText } from "../src/core/skills.js";
 import { createServer, EXPERIMENTAL_TOOLS, TOOL_NAMES, toolNames } from "../src/mcp/server.js";
 import { harness, type Harness } from "./mcp-helpers.js";
 
-// Direction, 22 Nov 2026: lanes, Gaps, Features and the work split are behind SPATIAL_VIEWS_EXPERIMENTAL=1, off by default.
+// Direction, 22 Nov 2026: Gaps, Features and the work split are behind SPATIAL_VIEWS_EXPERIMENTAL=1, off by default.
+// Swim lanes stay in the product: set_lanes and assign_lane are always served.
 
 const skillsDir = join(__dirname, "..", "skills");
 const OFF = {} as NodeJS.ProcessEnv;
@@ -22,9 +23,10 @@ describe("the experimental flag", () => {
     expect(flags(OFF)).toEqual({ experimental: false });
   });
 
-  it("without it, the Gap and lane tools are not served", async () => {
+  it("without it, the Gap tools are not served, and the lane tools are", async () => {
     expect(toolNames(false)).toEqual(TOOL_NAMES.filter((t) => !EXPERIMENTAL_TOOLS.includes(t)));
-    for (const t of ["create_gap", "list_gaps", "update_gap", "get_context", "set_lanes", "assign_lane"]) expect(toolNames(false)).not.toContain(t);
+    for (const t of ["create_gap", "list_gaps", "update_gap", "get_context"]) expect(toolNames(false)).not.toContain(t);
+    for (const t of ["set_lanes", "assign_lane"]) expect(toolNames(false)).toContain(t);
     const [c, s] = InMemoryTransport.createLinkedPair();
     await createServer({ global: true, experimental: false }).connect(s);
     const client = new Client({ name: "test", version: "0" });

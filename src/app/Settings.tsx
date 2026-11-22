@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Settings } from "../core/schema.js";
 import type { ThemePref } from "./theme.js";
 
@@ -12,8 +13,19 @@ export function SettingsPanel(props: {
   onPref: (p: ThemePref) => void;
   settings: Settings | null;
   onChange: (patch: Partial<Settings>) => void;
+  /** The open flow View's lanes, top to bottom; absent on a sequence View or with no View. */
+  lanes?: readonly string[];
+  onLanes?: (labels: string[]) => void;
 }) {
   const s = props.settings;
+  const [lane, setLane] = useState("");
+  const lanes = props.lanes;
+  const addLane = () => {
+    const label = lane.trim();
+    if (!label || !lanes || !props.onLanes) return;
+    props.onLanes([...lanes, label]);
+    setLane("");
+  };
   return (
     <>
       <section className="sv-section">
@@ -55,6 +67,31 @@ export function SettingsPanel(props: {
           Follow the AI on the canvas
         </label>
       </section>
+      {lanes && props.onLanes && (
+        <section className="sv-section" aria-label="Lanes" data-testid="sv-lanes-settings">
+          <h3>Lanes on this View</h3>
+          {lanes.map((l, i) => (
+            <div key={`${l}-${i}`} className="sv-lane-row">
+              <span>{l}</span>
+              <button type="button" aria-label={`Remove lane ${l}`} onClick={() => props.onLanes!(lanes.filter((_, j) => j !== i))}>
+                ×
+              </button>
+            </div>
+          ))}
+          <form
+            className="sv-lane-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              addLane();
+            }}
+          >
+            <input aria-label="Lane name" placeholder="Lane name" value={lane} onChange={(e) => setLane(e.target.value)} />
+            <button type="submit" className="sv-btn" disabled={!lane.trim()}>
+              Add lane
+            </button>
+          </form>
+        </section>
+      )}
     </>
   );
 }

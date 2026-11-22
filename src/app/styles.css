@@ -1329,6 +1329,19 @@ body,
   font-size: 13px;
   margin-bottom: 4px;
 }
+.sv-lane-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  margin: 4px 0;
+}
+.sv-lane-row > span {
+  flex: 1;
+}
+.sv-lane-row > input {
+  flex: 1;
+}
 .sv-settings label {
   display: flex;
   align-items: center;

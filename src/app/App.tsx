@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Background, ControlButton, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
 import { addFeature } from "../core/edit.js";
 import { UndoStack } from "../core/history.js";
-import { laneAt } from "../core/lanes.js";
+import { laneAt, setLanes } from "../core/lanes.js";
 import { linkModule, linkState, newSubView, unlinkModule } from "../core/links.js";
 import type { Gap, Pin, Approval, ApprovalChange, Settings, View, ViewSummary } from "../core/schema.js";
 import { api, type DocsIndex } from "./api.js";
@@ -52,7 +52,7 @@ export interface AppProps {
 export function App(props: AppProps) {
   /** Bumped on every live change, so panels that read the project read it again. */
   const [changeCount, setChangeCount] = useState(0);
-  /** SPATIAL_VIEWS_EXPERIMENTAL=1: swim lanes, Gaps, Features and the lasso. Off by default. */
+  /** SPATIAL_VIEWS_EXPERIMENTAL=1: Gaps, Features and the lasso. Off by default. */
   const [exp, setExp] = useState(false);
   const onProjectChanged = useRef(props.onProjectChanged);
   onProjectChanged.current = props.onProjectChanged;
@@ -239,7 +239,7 @@ export function App(props: AppProps) {
     if (!view) return setNodes([]);
     setNodes((prev) => {
       const selected = new Set(prev.filter((n) => n.selected).map((n) => n.id));
-      const extras: ExtraNode[] = seq ? seq.nodes : exp ? laneNodes(view) : [];
+      const extras: ExtraNode[] = seq ? seq.nodes : laneNodes(view);
       const modules = view.modules.map((m): ModuleNodeType => {
         const info = moduleInfo(view, m, pins, shownGaps, changes);
         return {
@@ -261,7 +261,7 @@ export function App(props: AppProps) {
     });
   }, [view, seq, views, pins, shownGaps, changes, highlight, onBadge, exp]);
 
-  const edges: Edge[] = useMemo(() => (!view ? [] : seq ? seq.edges : flowEdges(view, exp)), [view, seq, exp]);
+  const edges: Edge[] = useMemo(() => (!view ? [] : seq ? seq.edges : flowEdges(view)), [view, seq]);
 
   const selectedIds = nodes.filter((n) => n.selected && n.type === "module").map((n) => n.id);
   const select = (ids: string[]) => {
@@ -548,7 +548,7 @@ export function App(props: AppProps) {
               if (!view) return;
               if (view.kind === "sequence") return;
               const pos = new Map(dragged.filter((n) => n.type === "module").map((n) => [n.id, n.position]));
-              const lanes = exp && (view.lanes ?? []).length > 0;
+              const lanes = (view.lanes ?? []).length > 0;
               void commit({
                 ...view,
                 modules: view.modules.map((m) => {
@@ -647,6 +647,20 @@ export function App(props: AppProps) {
                   onPref={setPref}
                   settings={settings}
                   onChange={(patch) => void api.saveSettings(patch).then(setSettings, (e) => show((e as Error).message))}
+                  {...(view && view.kind !== "sequence"
+                    ? {
+                        lanes: (view.lanes ?? []).map((l) => l.label),
+                        onLanes: (labels: string[]) =>
+                          void commit(
+                            setLanes(
+                              view,
+                              // Keep each surviving lane's id, so its modules stay in it.
+                              labels.map((label) => view.lanes?.find((l) => l.label === label) ?? label),
+                            ),
+                            "Lanes changed",
+                          ).catch((e: Error) => show(e.message)),
+                      }
+                    : {})}
                 />}
               {top.kind === "docs" && <DocsPanel index={docs} onOpen={(p) => openPanel(p)} onImport={importFolder} />}
               {top.kind === "doc" && <DocView path={top.path} onDraft={(p, i) => void draft(p, i)} />}

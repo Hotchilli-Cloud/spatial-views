@@ -58,7 +58,7 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *                                MCP or anyone: `view`, `gap` and `approval` ({id, removed}),
  *                                `pins`, `settings`, `open_view` (open_view asked to show a View),
  *                                and `project` (the canvas switched project)
- *   GET  /api/flags              {experimental}: SPATIAL_VIEWS_EXPERIMENTAL=1 shows lanes, Gaps and Features
+ *   GET  /api/flags              {experimental}: SPATIAL_VIEWS_EXPERIMENTAL=1 shows Gaps and Features
  * Every other route needs an active project: with none it answers 409. Settings and
  * Approvals are the active project's (`<data>/settings.json`, `<data>/approvals/`).
  * Returns false for any other path, so the caller can serve the app.

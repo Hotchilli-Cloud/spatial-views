@@ -78,7 +78,7 @@ export interface ServerOptions {
   home?: string;
   /** Share a session (and so the active project) with someone else, such as the canvas. */
   session?: Session;
-  /** Serve the experimental tools (Gaps, swim lanes). Default: SPATIAL_VIEWS_EXPERIMENTAL=1. */
+  /** Serve the experimental tools (Gaps). Default: SPATIAL_VIEWS_EXPERIMENTAL=1. */
   experimental?: boolean;
 }
 
@@ -111,8 +111,8 @@ export const TOOL_NAMES = [
   ...PROJECT_TOOL_NAMES,
 ] as const;
 
-/** Tools served only with SPATIAL_VIEWS_EXPERIMENTAL=1: Gaps and swim lanes. */
-export const EXPERIMENTAL_TOOLS: readonly string[] = ["create_gap", "list_gaps", "update_gap", "get_context", "set_lanes", "assign_lane"];
+/** Tools served only with SPATIAL_VIEWS_EXPERIMENTAL=1: Gaps. Swim lanes are always served. */
+export const EXPERIMENTAL_TOOLS: readonly string[] = ["create_gap", "list_gaps", "update_gap", "get_context"];
 
 /** The tools a server serves, with or without the experimental flag. */
 export const toolNames = (exp = experimental()): string[] => TOOL_NAMES.filter((t) => exp || !EXPERIMENTAL_TOOLS.includes(t));
@@ -179,7 +179,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
 
   // Every tool runs with its name in `call`; a reply to a staged write says so.
   const register = server.registerTool.bind(server);
-  // Without the experimental flag, the Gap and lane tools are not served at all.
+  // Without the experimental flag, the Gap tools are not served at all.
   server.registerTool = ((name: string, config: unknown, cb: (...a: unknown[]) => unknown) =>
     !exp && EXPERIMENTAL_TOOLS.includes(name)
       ? undefined

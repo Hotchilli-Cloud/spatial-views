@@ -2,22 +2,22 @@ import { expect, test } from "@playwright/test";
 import { module, reset } from "./helpers";
 
 // Direction, 22 Nov 2026: by default the top bar is the project selector, the View breadcrumb,
-// then Docs, Sources, Approvals and Settings. Lanes, Gaps and the lasso are behind SPATIAL_VIEWS_EXPERIMENTAL=1.
+// then Docs, Sources, Approvals and Settings. Gaps, Features and the lasso are behind
+// SPATIAL_VIEWS_EXPERIMENTAL=1; swim lanes stay in the product (Settings: Lanes on this View).
 
 test("the top bar has the project, the breadcrumb, Docs, Sources, Approvals and Settings, and nothing else", async ({ page }) => {
   await reset(page);
   const tools = page.locator(".sv-tools button");
   await expect(tools).toHaveText(["Docs", "Sources", /^Approvals/, "Settings"]);
   await expect(page.getByTestId("sv-crumbs")).toContainText("High Level");
-  for (const name of ["Lasso", "Gaps", "Lanes"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  for (const name of ["Lasso", "Gaps"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   // SV_SHOTS=1 refreshes the picture in docs/shots (used in the PR).
   if (process.env.SV_SHOTS) await page.screenshot({ path: "docs/shots/topbar-default.png" });
 });
 
-test("no Gap badges, no lanes, and no Make Gap or Make Feature on a selection", async ({ page }) => {
+test("no Gap badges and no Make Gap or Make Feature on a selection", async ({ page }) => {
   await reset(page);
   await expect(page.getByTestId("sv-badge-gap")).toHaveCount(0);
-  await expect(page.getByTestId("sv-lane")).toHaveCount(0);
   await module(page, "Web App").click();
   await module(page, "API Gateway").click({ modifiers: ["Shift"] });
   await expect(page.getByTestId("sv-selbar")).toHaveCount(0);

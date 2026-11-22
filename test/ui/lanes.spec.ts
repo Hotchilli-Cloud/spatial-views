@@ -70,6 +70,26 @@ test.describe("swim lanes and sequence Views", () => {
     await expect(page.locator(".react-flow__edge.sv-edge-dep")).toHaveCount(2);
   });
 
+  test("Settings adds and removes a View's lanes", async ({ page }) => {
+    const plain = { ...LANES, lanes: undefined, modules: LANES.modules.map(({ lane: _l, ...m }) => m) };
+    expect((await page.request.put(`/api/views/${LANES.id}`, { data: plain })).ok()).toBe(true);
+    await page.goto(`/#/${LANES.id}`);
+    await expect(module(page, "Shop web")).toBeVisible();
+    await expect(page.getByTestId("sv-lane")).toHaveCount(0);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const box = page.getByTestId("sv-lanes-settings");
+    for (const name of ["Team A", "Team B"]) {
+      await box.getByLabel("Lane name").fill(name);
+      await box.getByRole("button", { name: "Add lane" }).click();
+      await expect(box).toContainText(name);
+    }
+    await expect.poll(() => readViewFile(LANES.id).lanes?.map((l: { label: string }) => l.label)).toEqual(["Team A", "Team B"]);
+    await expect(page.getByTestId("sv-lane")).toHaveCount(2);
+    await box.getByRole("button", { name: "Remove lane Team A" }).click();
+    await expect.poll(() => readViewFile(LANES.id).lanes?.map((l: { label: string }) => l.label)).toEqual(["Team B"]);
+    await expect(page.getByTestId("sv-lane")).toHaveCount(1);
+  });
+
   test("a sequence View draws participants, lifelines and ordered messages", async ({ page }) => {
     expect((await page.request.put(`/api/views/${SEQUENCE.id}`, { data: SEQUENCE })).ok()).toBe(true);
     await page.goto(`/#/${SEQUENCE.id}`);

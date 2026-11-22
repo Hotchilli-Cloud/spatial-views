@@ -63,10 +63,10 @@ export function laneNodes(view: View): LaneNodeType[] {
   }));
 }
 
-/** Flow edges, with connections across lanes styled as dependencies (when lanes are shown). */
-export function flowEdges(view: View, lanes = true): Edge[] {
+/** Flow edges, with connections across lanes styled as dependencies. */
+export function flowEdges(view: View): Edge[] {
   return view.connections.map((c) => {
-    const dep = lanes && isCrossLane(view, c);
+    const dep = isCrossLane(view, c);
     return {
       id: c.id,
       source: c.from,
