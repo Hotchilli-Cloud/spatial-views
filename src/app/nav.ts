@@ -41,10 +41,16 @@ export const isNavState = (s: unknown): s is NavState => !!s && typeof s === "ob
 /** A Doc's name from its path, when nothing better is known (a pasted #/doc/ link). */
 export const docName = (path: string) => (path.split("/").pop() ?? path).replace(/\.md$/i, "");
 
-/** The View a project opens on: its System Overview, else its high-level View, else the first. */
-export function homeOf<T extends { id: string; type?: string }>(views: T[]): T | undefined {
-  return views.find((v) => v.id === "system-overview") ?? views.find((v) => v.type === "high-level") ?? views[0];
+/**
+ * The View a project opens on: the server's root View (project.json root_view_id, else its System
+ * Overview), else system-overview, else a high-level View, else the first. Never the newest View.
+ */
+export function homeOf<T extends { id: string; type?: string }>(views: T[], rootId?: string | null): T | undefined {
+  return (rootId ? views.find((v) => v.id === rootId) : undefined) ?? views.find((v) => v.id === "system-overview") ?? views.find((v) => v.type === "high-level") ?? views[0];
 }
+
+/** The server's root View id for the active project (null if it cannot say). */
+export const fetchHome = (get: () => Promise<{ view_id: string | null }>) => get().then((h) => h.view_id, () => null);
 
 /** Back and forward keys: Alt+Left / Alt+Right, and Backspace outside a text field. */
 export function navKey(e: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): "back" | "forward" | null {

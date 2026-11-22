@@ -153,7 +153,8 @@ export function registerProjectTools(
       description:
         "Record that an audit ran (pre-audit, update-state or post-audit), with its report. Each source it " +
         "read gets last_audit_sha: the sha given in shas, else the repo's current commit, else the time " +
-        "(docs and diagrams). update-state reads changes since that.",
+        "(docs and diagrams). update-state reads changes since that. A pre-audit also sets the project's " +
+        "root_view_id (the System Overview), the View the project always opens on.",
       inputSchema: {
         kind: AuditKindSchema,
         report: z.string().optional().describe("a report saved with save_report (its name, or reports/<name>.md)"),
@@ -161,7 +162,13 @@ export function registerProjectTools(
         shas: z.record(z.string(), z.string()).optional().describe("source id -> commit sha"),
       },
     },
-    async (input) => guard(async () => json(await ws().project.recordAudit(input))),
+    async (input) =>
+      guard(async () => {
+        const w = ws();
+        // A pre-audit sets root_view_id: the project always opens on its System Overview.
+        const root = input.kind === "pre-audit" ? (await w.landing())?.id : undefined;
+        return json(await w.project.recordAudit({ ...input, ...(root ? { root_view_id: root } : {}) }));
+      }),
   );
 
   server.registerTool(

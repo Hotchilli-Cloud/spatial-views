@@ -43,7 +43,7 @@ import type { ProjectTree, TreeItem } from "./api.js";
 import { diffView } from "../core/diff.js";
 import type { Version } from "../core/versions.js";
 import { addChild, arrived, discard, edit, isDirty, openDraft, pinOp, pinsWith, same, type Draft } from "./draft.js";
-import { docName, homeOf, isNavState, navKey, parseHash, routeHash, type NavState, type OpenDoc } from "./nav.js";
+import { docName, fetchHome, homeOf, isNavState, navKey, parseHash, routeHash, type NavState, type OpenDoc } from "./nav.js";
 import ArrowLeft from "lucide-react/icons/arrow-left";
 
 const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
@@ -276,7 +276,7 @@ export function App(props: AppProps) {
   /** Where a history entry (or a pasted URL) points: the trail down to its View, and its Doc. */
   const resolve = useCallback(async (st: unknown, hash: string, list: ViewSummary[]) => {
     const known = (ids: string[]) => ids.filter((id) => list.some((v) => v.id === id));
-    const home = homeOf(list);
+    const home = homeOf(list, await fetchHome(api.home));
     const homeTrail = home ? [home.id] : [];
     if (isNavState(st)) {
       const t = known(st.trail);
@@ -346,8 +346,10 @@ export function App(props: AppProps) {
     if (t.length > 1) leave(() => void goTo(t.slice(0, -1)));
   }, [closeDoc, goTo, leave]);
   const goHome = useCallback(() => {
-    const home = homeOf(views);
-    if (home) leave(() => void goTo([home.id]));
+    void fetchHome(api.home).then((rootId) => {
+      const home = homeOf(views, rootId);
+      if (home) leave(() => void goTo([home.id]));
+    });
   }, [views, goTo, leave]);
 
   // Live: the server streams events whenever .spatial/ changes (MCP, git, an editor).
@@ -364,7 +366,7 @@ export function App(props: AppProps) {
         const open = viewRef.current;
         if (!open) {
           // Nothing on screen yet: open the first View that turns up.
-          const root = list ? homeOf(list) : undefined;
+          const root = list ? homeOf(list, await fetchHome(api.home)) : undefined;
           if (root) await goTo([root.id], { mode: "replace" });
           return;
         }

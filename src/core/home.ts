@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { UserError } from "./errors.js";
 import { addModule, removeModule } from "./edit.js";
+import { landingView } from "./context.js";
 import { ProjectStore } from "./project.js";
 import { describeRoots, NoProjectError, type Root } from "./scope.js";
 import type { Project, Source, View } from "./schema.js";
@@ -87,6 +88,12 @@ export class Workspace {
 
   async allowed(): Promise<string> {
     return describeRoots(await this.roots());
+  }
+
+  /** The View the project always opens on: root_view_id, else the System Overview, else the top View. */
+  async landing(): Promise<View | null> {
+    const p = await this.project.get().catch(() => null);
+    return landingView(await this.spatial.views.listViews(), p?.root_view_id);
   }
 
   /** The View sources go on: System Overview, else the first high-level View, else a new System Overview. */
@@ -173,7 +180,7 @@ export class Home {
     await ws.spatial.pins.write({ sources: [], pins: [] });
     await ws.overview();
     // The project itself last: once it is there it is listed, with its System Overview.
-    await ws.project.create(clean, now, slug);
+    await ws.project.create(clean, now, slug, SYSTEM_OVERVIEW.id);
     return ws;
   }
 }

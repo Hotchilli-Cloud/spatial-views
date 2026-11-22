@@ -158,6 +158,8 @@ export const ProjectSchema = z.object({
   /** The folder name under `~/.spatial-views/projects/` (home projects). */
   slug: z.string().optional(),
   created: z.string(),
+  /** The View the project always opens on (set by create_project and pre-audit; default system-overview). */
+  root_view_id: Id.optional(),
   sources: z.array(SourceSchema).default([]),
   audits: z.array(AuditSchema).default([]),
 });

@@ -154,3 +154,15 @@ test("open #/view/api-repo directly: Platform › System Overview › API, and S
   await expect(page).toHaveURL(/#\/view\/system-overview$/);
   await expect(crumbs).toHaveText("System Overview");
 });
+
+test("save a Sub View last, reopen the project: it lands on System Overview", async ({ page }) => {
+  // The pre-audit fixed where Platform opens.
+  const p = (await fetch(`http://127.0.0.1:${PORT}/api/project`).then((r) => r.json())) as { root_view_id?: string };
+  expect(p.root_view_id).toBe("system-overview");
+  await call("create_view", { name: "Router", id: "api-router", type: "sub-view", from_module: "health-check", in_view: "api-repo" });
+  await call("add_module", { view: "api-router", name: "Routes", type: "service" });
+  await fetch(`http://127.0.0.1:${PORT}/api/projects/use`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "platform" }) });
+  await page.goto(`http://127.0.0.1:${PORT}/`);
+  await expect(page).toHaveURL(/#\/view\/system-overview$/);
+  await expect(page.getByTestId("sv-crumbs")).toHaveText("System Overview");
+});

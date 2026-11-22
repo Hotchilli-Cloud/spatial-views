@@ -53,6 +53,20 @@ export function rootView(views: readonly View[]): View | null {
   return views.find((v) => v.type === "high-level") ?? views.find((v) => !linked.has(v.id)) ?? views[0] ?? null;
 }
 
+/** The View id a project opens on when project.json names none. */
+export const DEFAULT_ROOT_VIEW = "system-overview";
+
+/**
+ * The View a project ALWAYS opens on: project.json's root_view_id, else the System Overview, else the
+ * top View (one no other View links to). Never the newest or the last one saved or opened.
+ */
+export function landingView(views: readonly View[], rootId?: string | null): View | null {
+  const byId = (id?: string | null) => (id ? views.find((v) => v.id === id) : undefined);
+  const linked = new Set(views.flatMap((v) => v.modules.filter((m) => m.linked_view_id !== v.id).map((m) => m.linked_view_id).filter(Boolean)));
+  const top = views.filter((v) => !linked.has(v.id));
+  return byId(rootId) ?? byId(DEFAULT_ROOT_VIEW) ?? top.find((v) => v.type === "high-level") ?? top[0] ?? rootView(views);
+}
+
 /** The modules to drill through, from the root down to `targetId` (empty if it is the root or not reachable). */
 export function pathTo(views: readonly View[], rootId: string, targetId: string): GapContext["path"] {
   const byId = new Map(views.map((v) => [v.id, v]));
@@ -84,8 +98,8 @@ export function pathTo(views: readonly View[], rootId: string, targetId: string)
  * to the modules that link to it, and their Views, up to the System Overview (else the root View,
  * else the topmost View that nothing links to). Shortest way up wins. Ends with `targetId`.
  */
-export function trailTo(views: readonly View[], targetId: string): string[] {
-  const top = views.find((v) => v.id === "system-overview") ?? rootView(views);
+export function trailTo(views: readonly View[], targetId: string, rootId?: string | null): string[] {
+  const top = landingView(views, rootId);
   const parents = new Map<string, string[]>();
   for (const v of views)
     for (const m of v.modules)

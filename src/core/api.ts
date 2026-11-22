@@ -64,6 +64,7 @@ export interface StorageApi {
  *   /api/doc-versions[/:n][/restore]?path=   the same for a doc
  *   POST /api/views/:id/layout   Tidy layout: lay the View out ({direction?: right | down, sizes?: {id: {w, h}}, view?, save?});
  *                                `view` lays out that draft instead of the stored View; `save: false` returns it unsaved
+ *   GET  /api/home               {view_id}: the View the project always opens on (root_view_id, else System Overview)
  *   GET  /api/open               the View open_view asked for, with its breadcrumb trail
  *   GET  /api/trail?view=        the breadcrumb trail from the top View down to a View
  *   GET  /api/gaps               every Gap (states follow their OpenSpec change)
@@ -190,16 +191,22 @@ export function createApiHandler(target: Spatial | Session, watch?: Watcher | Wa
       const approvals = new ApprovalStore(spatial);
       if (route === "GET /api/project") return send(200, await session.current.info()), true;
 
+      // Where the project opens: always its root View (never the last one saved or opened).
+      if (route === "GET /api/home") {
+        const home = await session.current.landing();
+        return send(200, { view_id: home?.id ?? null }), true;
+      }
+
       if (route === "GET /api/open") {
         const want = await readOpen(spatial.localDir);
         if (!want.view_id || !(await store.has(want.view_id))) return send(404, { error: "nothing to open" }), true;
-        return send(200, { view_id: want.view_id, at: want.at, trail: trailTo(await store.listViews(), want.view_id) }), true;
+        return send(200, { view_id: want.view_id, at: want.at, trail: trailTo(await store.listViews(), want.view_id, (await session.current.landing())?.id) }), true;
       }
 
       if (route === "GET /api/trail") {
         const target = url.searchParams.get("view") ?? "";
         if (!(await store.has(target))) throw new NotFoundError(`no View ${target}`);
-        return send(200, trailTo(await store.listViews(), target)), true;
+        return send(200, trailTo(await store.listViews(), target, (await session.current.landing())?.id)), true;
       }
 
       // ---- Settings and approvals
