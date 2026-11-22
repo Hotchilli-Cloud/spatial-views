@@ -33,7 +33,7 @@ The AI draws the system as Views (System Overview, then Repo and Sub-views), and
 
 Connections are drawn orthogonally: straight segments with right-angle bends, leaving each module on the side that faces the other, with one label on the longest clear segment. Drag from a module's handle (any side) to another module to connect them. Select a connection to see its bends: double-click the line to add one, drag a bend or a segment to move it, and double-click a bend to remove it. Bends are saved on the connection (`bends` in the View JSON). Modules snap to a 10px grid; Ctrl+Z undoes and Ctrl+Shift+Z (or Ctrl+Y) redoes.
 
-**Toolbox and module types.** The Toolbox on the left lists module types in groups; drag one onto the canvas (or click it) to add a module of that type. Types are YAML: [`toolbox/types/*.yaml`](toolbox/types) ships Service, Frontend, API, Database, Queue, External, Auth and Doc, each with a name, a [lucide](https://lucide.dev/icons) icon, a colour token, a default size and a properties schema (name, type, default):
+**Toolbox and module types.** The Toolbox on the left lists module types in groups; drag one onto the canvas (or click it) to add a module of that type. Types are YAML: [`toolbox/types/*.yaml`](toolbox/types) ships Users, Frontend, Gateway, API, Service, Auth, Worker, Queue, Database, External and Doc, each with a name, a [lucide](https://lucide.dev/icons) icon, a colour token, a default size, a `tier` (its row in the layout, top to bottom: 0 users, 1 frontend, 2 gateway, 3 API, 4 service, 5 worker or queue, 6 data) or `side: right` (externals), and a properties schema (name, type, default):
 
 ```yaml
 # <project folder>/types/cache.yaml
@@ -41,6 +41,7 @@ name: Cache
 icon: zap
 color: red            # slate gray blue indigo violet pink red orange amber green teal cyan
 size: { w: 170, h: 48 }
+tier: 6               # its row: 0 users ... 6 data; or side: right for an external
 properties:
   - { name: engine, type: enum, options: [Redis, Memcached], default: Redis }
   - { name: ttl, type: number, label: TTL (s), default: 60 }
@@ -50,7 +51,7 @@ A project adds its own types (or replaces a default by id) in its folder's `type
 
 **Properties.** The panel on the right edits what is selected, live: a module's name, type, description, its type's properties, its files and its pinned docs; a connection's label and route (reset it, or delete the connection); with several modules selected, align them; with nothing selected, the View's name and kind. Typing in one field is one undo step, and pins undo too. While dragging, a module lines up with its neighbours' edges and centres (a guide shows the match) or snaps to the grid; Shift-click (or Ctrl/Cmd-click) several modules to move them together.
 
-**Layout.** When the AI draws a View, it is laid out as it grows: layered, left to right, evenly spaced, with orthogonal lines (MCP `layout: auto`, the default; `layout: keep` moves nothing). Once you move anything, the positions are yours: the AI then only places the modules it adds. **Tidy layout** (in the canvas controls, or `layout_view` when you ask the AI) lays out the whole View; Ctrl+Z puts it back.
+**Layout.** When the AI draws a View, it is laid out as it grows, as an architect draws it: top down, one row per module type's `tier` (users, frontend, gateway, API, services side by side, workers and queues, data at the bottom), externals in a column on the right, evenly spaced, with orthogonal lines that leave from the bottom and enter from the top (MCP `layout: auto`, the default; `layout: keep` moves nothing). Once you move anything, the positions are yours: the AI then only places the modules it adds. **Tidy layout** (in the canvas controls, or `layout_view` when you ask the AI) lays out the whole View; Ctrl+Z puts it back.
 
 **Approvals.** An audit that changed nothing makes no Approval: its report is written straight to `reports/`. By default AI changes need approval (Settings: "AI changes need approval", or "Apply directly" for the M0 behaviour). Every MCP write lands at once as a pending change in **Approvals**, one item per agent run, e.g. "Cursor: 2 new Views, 1 amended Doc"; there is no send step. The canvas follows the AI and shows each change as it lands: new in green, amended in amber, deleted in red, faded and struck through. Open an item to see the before and after of each View (side by side or overlaid; click an amber module to see what changed) and each doc as a coloured text diff. Approve or Deny it all at once, or change by change.
 

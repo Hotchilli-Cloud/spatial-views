@@ -1,0 +1,9 @@
+name: Gateway
+description: The edge - a gateway, load balancer or CDN in front of the APIs.
+icon: router
+color: cyan
+size: { w: 170, h: 48 }
+tier: 2
+properties:
+  - { name: product, type: string, label: Product, default: API Gateway }
+  - { name: domain, type: string, label: Domain }

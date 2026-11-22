@@ -3,6 +3,7 @@ description: Sign-in, tokens and permissions.
 icon: shield-check
 color: green
 size: { w: 170, h: 48 }
+tier: 4
 properties:
   - { name: provider, type: enum, options: [Own, Auth0, Cognito, Entra ID, Firebase, Keycloak, Other], default: Own }
   - { name: protocol, type: enum, options: [OAuth 2.0, OIDC, SAML, Session], default: OIDC }

@@ -1,14 +1,17 @@
 import type { LucideIcon } from "lucide-react";
 // One file per icon, so the canvas bundle holds only these; the rest load lazily.
 import Box from "lucide-react/icons/box";
+import Cog from "lucide-react/icons/cog";
 import Database from "lucide-react/icons/database";
 import FileText from "lucide-react/icons/file-text";
 import Globe from "lucide-react/icons/globe";
 import ListOrdered from "lucide-react/icons/list-ordered";
 import MonitorSmartphone from "lucide-react/icons/monitor-smartphone";
 import Plug from "lucide-react/icons/plug";
+import Router from "lucide-react/icons/router";
 import Server from "lucide-react/icons/server";
 import ShieldCheck from "lucide-react/icons/shield-check";
+import Users from "lucide-react/icons/users";
 import { useEffect, useState } from "react";
 
 /**
@@ -18,14 +21,17 @@ import { useEffect, useState } from "react";
  */
 const BUILT_IN: Record<string, LucideIcon> = {
   Box,
+  Cog,
   Database,
   FileText,
   Globe,
   ListOrdered,
   MonitorSmartphone,
   Plug,
+  Router,
   Server,
   ShieldCheck,
+  Users,
 };
 
 export const pascal = (name: string) =>

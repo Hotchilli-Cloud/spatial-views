@@ -23,6 +23,10 @@ const Id = z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, "a type id is lower-case le
 export const COLOR_TOKENS = ["slate", "gray", "blue", "indigo", "violet", "pink", "red", "orange", "amber", "green", "teal", "cyan"] as const;
 export const ColorTokenSchema = z.enum(COLOR_TOKENS);
 
+/** The tiers, top to bottom (see ModuleTypeSchema.tier). */
+export const TIERS = ["client", "frontend", "edge", "api", "service", "worker", "data"] as const;
+export const TIER_MAX = TIERS.length - 1;
+
 export const PropertyTypeSchema = z.enum(["string", "text", "number", "boolean", "enum", "url"]);
 export const PropertyValueSchema = z.union([z.string(), z.number(), z.boolean()]);
 
@@ -45,6 +49,14 @@ export const ModuleTypeSchema = z.object({
   icon: z.string().default("box"),
   color: ColorTokenSchema.default("slate"),
   size: SizeSchema.default({ w: 170, h: 48 }),
+  /**
+   * The row it is drawn in, top to bottom, as an architect would: 0 client or
+   * users, 1 frontend, 2 edge or gateway, 3 API, 4 service, 5 worker or queue,
+   * 6 data. The auto-layout keeps each tier in its own row (empty tiers take no room).
+   */
+  tier: z.number().int().min(0).max(TIER_MAX).optional(),
+  /** right: drawn in a column to the right of the rest (externals), not in a row. */
+  side: z.enum(["right"]).optional(),
   properties: z.array(PropertyDefSchema).default([]),
 });
 

@@ -1,0 +1,9 @@
+name: Users
+description: The people or clients who use the system - customers, staff, another company's app.
+icon: users
+color: gray
+size: { w: 150, h: 44 }
+tier: 0
+properties:
+  - { name: who, type: string, label: Who }
+  - { name: count, type: string, label: How many }

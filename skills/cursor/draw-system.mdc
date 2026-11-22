@@ -17,16 +17,22 @@ Build the picture of the system with the `spatial-views` MCP tools. People see i
 1. `list_views`. If Views exist, `get_view` the top one (the System Overview) first and update it rather than starting again.
 2. Read the project's sources: `scan_source` each one for the top-level folders, the entry points, `openspec/project.md` and `openspec/specs/*/spec.md` when OpenSpec is used, and the docs.
 3. **System Overview**: the project's high-level View (`create_view` with `type: "high-level"` only if there is none). Add one module per deployable part or major component (`add_module`, with a one-line `description`), then `connect` them with short labels for what flows (`https`, `events`, `reads`).
-4. **Drill down** only where it helps: `create_view` with `from_module` makes a sub-view linked from that module. Keep each View to 3–12 modules.
+4. **Drill down** only where it helps: `create_view` with `from_module` makes a sub-view linked from that module. Keep each View to 3 to 9 modules.
 5. **File pointers**: `add_file_pointer` for each module's main source folder or file: `<source_id>:<path>` (repo-relative in a single-repo project).
 6. **Pin what exists**: for each OpenSpec spec, `pin` it to the module(s) it describes (`<source_id>:openspec/specs/<capability>/spec.md`). Pin PRDs, MDDs and Feature docs to the View, module or Feature they cover. Never edit the docs.
 7. In a single-repo project, `import_docs` on `docs/` (and `openspec/`) lists everything; pass `draft_views: true` only if asked to turn Mermaid flowcharts into draft Views.
 8. `open_view` the top View, and report: the Views drawn, which specs went on which modules, and anything left unpinned.
 
+## Drawing rules (draw it as an architect would)
+- **Top down.** Frontend at the top, then the gateway and the API, then the services side by side, then workers and queues, and the data stores at the bottom. Externals (payments, email, someone else's API) go to the side. The `type` says where a module goes (each type has a `tier` in `list_types`), so give every module the type that fits and the layout puts it in its row.
+- **One module per real deployable or store**: a frontend, a service you deploy, a database, a queue, an external service. Not a folder, a class or a library.
+- **Short labels**: a module name of one to three words ("Pricing", "Orders DB"), a connection label of a word or two (`https`, `/prices`, `order.created`).
+- **No more than about 9 modules on a View.** When there are more, group them and drill into Sub Views (`create_view` with `from_module`) instead.
+- Leave out `x` and `y` on `add_module`: the layout places each module as you draw (top down, by tier, orthogonal lines that leave from the bottom and enter from the top). On a View a person has arranged, only what you add is placed. Call `layout_view` only when a person asks to tidy a View.
+
 ## Rules
-- **Types**: `list_types` once, then give each module the `type` that fits (Frontend, API, Service, Auth, Database, Queue, External, Doc, or a project type) and fill in the properties you know. If none fits, say so; only `create_type` when a person asks.
-- **Layout**: leave out `x` and `y` on `add_module`. The View is laid out for you as you add modules and connections (layered, left to right, orthogonal lines). On a View a person has arranged, only what you add is placed. Call `layout_view` only when a person asks to tidy a View.
-- Names a person would use, not file names. One module per real boundary.
+- **Types**: `list_types` once, then give each module the `type` that fits (Users, Frontend, Gateway, API, Service, Auth, Worker, Queue, Database, External, Doc, or a project type) and fill in the properties you know. If none fits, say so; only `create_type` when a person asks.
+- Names a person would use, not file names.
 - Don't invent parts that aren't in the code or the docs; say what you could not place.
 - OpenSpec stays OpenSpec: read `openspec/`, never rewrite it.
 - **Approvals**: if a write's reply says "pending in Approvals", nothing is live yet. There is nothing to send: every write already sits in this run's Approval item. When the work is drawn, tell the person it is waiting in Approvals, and check `get_approval` (or `list_approvals`) later for the outcome (approved, approved in part or denied, with any note).

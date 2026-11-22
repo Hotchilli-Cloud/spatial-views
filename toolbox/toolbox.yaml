@@ -3,7 +3,7 @@
 # Types not named in any group still show, under "Custom".
 groups:
   - name: Architecture
-    types: [frontend, api, service, auth]
+    types: [users, frontend, gateway, api, service, auth, worker]
   - name: Data
     types: [database, queue]
   - name: Around it

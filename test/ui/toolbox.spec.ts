@@ -37,7 +37,7 @@ test("the Toolbox lists the types in their groups; drag one onto the canvas to a
 
   const box = page.getByTestId("sv-toolbox");
   await expect(box.getByRole("heading", { level: 3 })).toHaveText(["Architecture", "Data", "Around it"]);
-  await expect(box.getByTestId("sv-tool-item")).toHaveText(["Frontend", "API", "Service", "Auth", "Database", "Queue", "External", "Doc"]);
+  await expect(box.getByTestId("sv-tool-item")).toHaveText(["Users", "Frontend", "Gateway", "API", "Service", "Auth", "Worker", "Database", "Queue", "External", "Doc"]);
   // Typed modules carry their type's icon.
   await expect(module(page, "Orders DB").locator(".sv-module")).toHaveAttribute("data-type", "Database");
   await expect(module(page, "Orders DB").locator(".sv-type-icon svg")).toHaveCount(1);

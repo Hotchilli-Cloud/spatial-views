@@ -1,8 +1,9 @@
 name: API
-description: An API or gateway - the contract other parts call.
+description: An API - the contract other parts call.
 icon: plug
 color: indigo
 size: { w: 170, h: 48 }
+tier: 3
 properties:
   - { name: style, type: enum, options: [REST, GraphQL, gRPC, WebSocket], default: REST }
   - { name: base_path, type: string, label: Base path, default: /api }

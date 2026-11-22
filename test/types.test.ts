@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkProperties, createType, findType, loadToolbox, loadTypes, parseType } from "../src/core/types.js";
 import { harness, type Harness } from "./mcp-helpers.js";
 
-const DEFAULTS = ["service", "frontend", "api", "database", "queue", "external", "auth", "doc"];
+const DEFAULTS = ["users", "frontend", "gateway", "api", "service", "auth", "worker", "queue", "database", "external", "doc"];
 
 describe("module types and the Toolbox (YAML)", () => {
   let data: string;
@@ -22,6 +22,16 @@ describe("module types and the Toolbox (YAML)", () => {
       expect(t.properties.length, t.id).toBeGreaterThan(0);
     }
     expect(findType(types, "Database")).toMatchObject({ icon: "database", color: "amber" });
+  });
+
+  it("each default type has its tier, top to bottom; externals go to the right", async () => {
+    const types = await loadTypes(null);
+    const tier = Object.fromEntries(types.map((t) => [t.id, t.tier]));
+    expect(tier).toMatchObject({ users: 0, frontend: 1, gateway: 2, api: 3, service: 4, auth: 4, worker: 5, queue: 5, database: 6 });
+    expect(findType(types, "external")).toMatchObject({ side: "right" });
+    expect(findType(types, "external").tier).toBeUndefined();
+    expect(() => parseType("name: X\ntier: 9\n", "x")).toThrow();
+    expect(() => parseType("name: X\nside: left\n", "x")).toThrow();
   });
 
   it("the default Toolbox groups every default type once", async () => {

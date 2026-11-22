@@ -3,6 +3,7 @@ description: A service run by someone else - payments, email, maps.
 icon: globe
 color: slate
 size: { w: 170, h: 48 }
+side: right
 properties:
   - { name: provider, type: string }
   - { name: docs, type: url, label: Docs }

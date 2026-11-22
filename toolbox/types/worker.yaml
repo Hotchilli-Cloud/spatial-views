@@ -1,0 +1,9 @@
+name: Worker
+description: A background worker or scheduled job that takes work off a queue.
+icon: cog
+color: teal
+size: { w: 170, h: 48 }
+tier: 5
+properties:
+  - { name: trigger, type: enum, options: [Queue, Schedule, Event], default: Queue }
+  - { name: runtime, type: string, label: Runtime or host }

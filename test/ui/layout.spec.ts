@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { module, readViewFile, removeViewFile, save } from "./helpers";
 
-// Direction, 22 Nov 2026: a layered layout with orthogonal routing, on a "Tidy layout" button.
+// Direction, 22 Nov 2026: a layered layout with orthogonal routing, on a "Tidy layout" button; top down, as an architect draws.
 
 const MESSY = {
   id: "messy",
@@ -32,7 +32,7 @@ const shot = async (page: Page, name: string) => {
   if (process.env.SV_SHOTS) await page.locator(".sv-canvas").screenshot({ path: `${process.env.SV_SHOTS}/${name}.png` });
 };
 
-test("Tidy layout lays the View out left to right with no overlaps; undo puts it back", async ({ page }) => {
+test("Tidy layout lays the View out top down with no overlaps; undo puts it back", async ({ page }) => {
   expect((await page.request.put("/api/views/messy", { data: MESSY })).ok()).toBe(true);
   await page.goto("/#/messy");
   await expect(module(page, "Frontend")).toBeVisible();
@@ -45,10 +45,10 @@ test("Tidy layout lays the View out left to right with no overlaps; undo puts it
   await save(page);
   const v = readViewFile("messy");
   expect(v.auto_layout).toBe(true);
-  const x = (id: string) => v.modules.find((m: { id: string }) => m.id === id).x;
-  expect(x("web")).toBeLessThan(x("api"));
-  expect(x("api")).toBeLessThan(x("products"));
-  expect(x("products")).toBeLessThan(x("db"));
+  const y = (id: string) => v.modules.find((m: { id: string }) => m.id === id).y;
+  expect(y("web")).toBeLessThan(y("api"));
+  expect(y("api")).toBeLessThan(y("products"));
+  expect(y("products")).toBeLessThan(y("db"));
 
   // Nothing overlaps on screen.
   const boxes = await page.locator(".react-flow__node-module").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
