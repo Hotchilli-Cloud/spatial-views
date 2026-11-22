@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { module, readViewFile, removeViewFile } from "./helpers";
+import { module, readViewFile, removeViewFile, save } from "./helpers";
 
 // Direction, 22 Nov 2026: a Toolbox on the left from toolbox.yaml, module types from types/*.yaml.
 
@@ -49,6 +49,7 @@ test("the Toolbox lists the types in their groups; drag one onto the canvas to a
   await box.locator('[data-type="database"]').dragTo(page.locator(".react-flow__pane"), {
     targetPosition: { x: canvas.width / 2, y: canvas.height - 60 },
   });
+  await save(page);
   await expect.poll(() => readViewFile("typed").modules.length).toBe(8);
   const added = readViewFile("typed").modules.at(-1);
   expect(added).toMatchObject({ name: "Database", type: "database" });
@@ -57,5 +58,6 @@ test("the Toolbox lists the types in their groups; drag one onto the canvas to a
 
   // Click a type: it goes in the middle of the View, with a name not used yet.
   await box.locator('[data-type="database"]').click();
+  await save(page);
   await expect.poll(() => readViewFile("typed").modules.at(-1)?.name).toBe("Database 2");
 });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { module, readViewFile, removeViewFile } from "./helpers";
+import { module, readViewFile, removeViewFile, save } from "./helpers";
 
 // Direction, 22 Nov 2026: a layered layout with orthogonal routing, on a "Tidy layout" button.
 
@@ -40,6 +40,9 @@ test("Tidy layout lays the View out left to right with no overlaps; undo puts it
 
   await page.getByTestId("sv-tidy").click();
   await expect(page.getByRole("status")).toContainText("Tidied");
+  // A draft until Save.
+  expect(readViewFile("messy").auto_layout).toBeUndefined();
+  await save(page);
   const v = readViewFile("messy");
   expect(v.auto_layout).toBe(true);
   const x = (id: string) => v.modules.find((m: { id: string }) => m.id === id).x;
@@ -55,6 +58,7 @@ test("Tidy layout lays the View out left to right with no overlaps; undo puts it
   await shot(page, "layout-after");
 
   await page.keyboard.press("Control+z");
+  await save(page);
   await expect.poll(() => readViewFile("messy").modules[0].x).toBe(380);
 });
 
@@ -67,5 +71,6 @@ test("moving a module by hand makes the positions the person's", async ({ page }
   await page.mouse.down();
   await page.mouse.move(b.x + b.width / 2 + 60, b.y + b.height / 2 + 40, { steps: 6 });
   await page.mouse.up();
+  await save(page);
   await expect.poll(() => readViewFile("messy").auto_layout).toBeUndefined();
 });

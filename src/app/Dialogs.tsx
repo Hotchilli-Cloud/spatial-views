@@ -91,3 +91,33 @@ export function GapDialog(props: {
     </Dialog>
   );
 }
+
+/** Leaving a View with unsaved changes: Save, Don't save (throw the draft away) or Cancel (stay). */
+export function LeaveDialog(props: { name: string; onSave: () => void; onDontSave: () => void; onCancel: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <div className="sv-overlay" onMouseDown={(e) => e.target === e.currentTarget && props.onCancel()}>
+      <div
+        className="sv-picker sv-dialog"
+        role="alertdialog"
+        aria-label="Unsaved changes"
+        data-testid="sv-leave"
+        onKeyDown={(e) => e.key === "Escape" && props.onCancel()}
+      >
+        <div className="sv-picker-title">Save changes to {props.name}?</div>
+        <div className="sv-dialog-actions">
+          <button type="button" className="sv-btn" onClick={props.onCancel}>
+            Cancel
+          </button>
+          <button type="button" className="sv-btn" onClick={props.onDontSave}>
+            Don't save
+          </button>
+          <button type="button" ref={ref} className="sv-btn sv-btn-primary" onClick={props.onSave}>
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { module, readViewFile, removeViewFile } from "./helpers";
+import { module, readViewFile, removeViewFile, save } from "./helpers";
 
 const LANES = {
   id: "work-split",
@@ -66,6 +66,7 @@ test.describe("swim lanes and sequence Views", () => {
     await page.mouse.down();
     await page.mouse.move(web.x + web.width / 2, b!.y + b!.height / 2, { steps: 10 });
     await page.mouse.up();
+    await save(page);
     await expect.poll(() => readViewFile(LANES.id).modules[0].lane).toBe("b");
     await expect(page.locator(".react-flow__edge.sv-edge-dep")).toHaveCount(2);
   });

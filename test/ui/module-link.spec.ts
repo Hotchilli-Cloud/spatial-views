@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { HIGH_LEVEL, linkIcon, module, reset, savedLink } from "./helpers";
+import { HIGH_LEVEL, linkIcon, module, reset, save, savedLink } from "./helpers";
 
 const linkAuth = (v: typeof HIGH_LEVEL) => {
   v.modules[2]!.linked_view_id = "auth-service";
@@ -22,6 +22,7 @@ test.describe("module to sub-view links", () => {
 
     await expect(picker).toBeHidden();
     await expect(linkIcon(page, "Auth Service")).toHaveAttribute("title", "Auth Service internals");
+    await save(page);
     expect(await savedLink(page, "auth")).toBe("auth-service");
 
     await module(page, "Auth Service").dblclick();
@@ -44,6 +45,7 @@ test.describe("module to sub-view links", () => {
     await expect(picker.locator(".is-current")).toContainText("Auth Service internals");
     await picker.getByRole("option", { name: /Billing/ }).click();
     await expect(linkIcon(page, "Auth Service")).toHaveAttribute("title", "Billing");
+    await save(page);
     expect(await savedLink(page, "auth")).toBe("billing");
 
     await module(page, "Auth Service").click({ button: "right" });
@@ -56,17 +58,22 @@ test.describe("module to sub-view links", () => {
     await module(page, "Auth Service").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Remove link" }).click();
     await expect(linkIcon(page, "Auth Service")).toHaveCount(0);
-    expect(await savedLink(page, "auth")).toBeUndefined();
+    // A draft until Save.
+    expect(await savedLink(page, "auth")).toBe("auth-service");
 
     await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
     await expect(linkIcon(page, "Auth Service")).toHaveAttribute("title", "Auth Service internals");
-    expect(await savedLink(page, "auth")).toBe("auth-service");
+    await expect(page.getByTestId("sv-unsaved")).toBeHidden();
 
     await module(page, "Auth Service").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Remove link" }).click();
     await expect(linkIcon(page, "Auth Service")).toHaveCount(0);
+    await save(page);
+    expect(await savedLink(page, "auth")).toBeUndefined();
+    // Undo after Save works in this session; the next Save keeps it.
     await page.keyboard.press("Control+z");
     await expect(linkIcon(page, "Auth Service")).toBeVisible();
+    await save(page);
     expect(await savedLink(page, "auth")).toBe("auth-service");
   });
 
@@ -84,6 +91,7 @@ test.describe("module to sub-view links", () => {
     await expect(page.getByTestId("sv-menu")).toContainText("Linked view not found");
     await page.getByRole("menuitem", { name: "Remove link" }).click();
     await expect(icon).toHaveCount(0);
+    await save(page);
     expect(await savedLink(page, "orders")).toBeUndefined();
   });
 
@@ -94,6 +102,9 @@ test.describe("module to sub-view links", () => {
     await page.getByRole("option", { name: /New sub-view/ }).click();
 
     await expect(linkIcon(page, "Web App")).toHaveAttribute("title", "Web App");
+    // The Sub View is saved with the View, on Save.
+    expect(await savedLink(page, "web")).toBeUndefined();
+    await save(page);
     const id = await savedLink(page, "web");
     expect(id).toMatch(/^web-app/);
     const child = await (await page.request.get(`/api/views/${id}`)).json();

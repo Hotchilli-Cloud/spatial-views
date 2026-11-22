@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { module, readViewFile, repoFile, reset } from "./helpers";
+import { module, readViewFile, repoFile, reset, save } from "./helpers";
 
 // Direction, 22 Nov 2026: a Properties panel for the selected module or edge (live and undoable),
 // alignment guides and multi-select move.
@@ -15,6 +15,7 @@ test.describe("Properties panel", () => {
     await page.getByTestId("sv-prop-view-name").fill("System Overview");
     await page.getByTestId("sv-prop-view-name").press("Enter");
     await expect(page.getByTestId("sv-crumbs")).toContainText("System Overview");
+    await save(page);
     await expect.poll(() => readViewFile("high-level").name).toBe("System Overview");
   });
 
@@ -26,27 +27,33 @@ test.describe("Properties panel", () => {
     const name = page.getByTestId("sv-prop-name");
     await name.fill("Identity");
     await expect(module(page, "Identity")).toBeVisible(); // live, before leaving the field
+    await save(page);
     await expect.poll(() => mod("auth").name).toBe("Identity");
     await name.press("Enter");
 
     await page.getByTestId("sv-prop-type").selectOption("auth");
+    await save(page);
     await expect.poll(() => mod("auth").type).toBe("auth");
     await expect(module(page, "Identity").locator(".sv-type-icon svg")).toHaveCount(1);
     await page.getByTestId("sv-prop-provider").selectOption("Auth0");
     await page.getByTestId("sv-prop-mfa").check();
+    await save(page);
     await expect.poll(() => mod("auth").properties).toEqual({ provider: "Auth0", mfa: true });
 
     await page.getByTestId("sv-prop-description").fill("Sign-in and tokens");
     await page.getByTestId("sv-prop-description").blur();
+    await save(page);
     await expect.poll(() => mod("auth").description).toBe("Sign-in and tokens");
     if (process.env.SV_SHOTS) await page.screenshot({ path: `${process.env.SV_SHOTS}/properties-module.png` });
 
     // Undo, step by step: description, mfa, provider, type, then the whole name in one step.
     await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
     for (let i = 0; i < 4; i++) await page.keyboard.press("Control+z");
+    await save(page);
     await expect.poll(() => mod("auth").type).toBeUndefined();
     expect(mod("auth").name).toBe("Identity");
     await page.keyboard.press("Control+z");
+    await save(page);
     await expect.poll(() => mod("auth").name).toBe("Auth Service");
   });
 
@@ -55,8 +62,10 @@ test.describe("Properties panel", () => {
     await module(page, "Orders").click();
     await page.getByLabel("Add a file").fill("src/orders/service.ts");
     await page.getByRole("button", { name: "Add", exact: true }).click();
+    await save(page);
     await expect.poll(() => mod("orders").files).toEqual(["src/orders/service.ts"]);
     await panel(page).getByRole("button", { name: "Remove src/orders/service.ts" }).click();
+    await save(page);
     await expect.poll(() => mod("orders").files).toBeUndefined();
 
     await page.getByLabel("Pin a doc").selectOption("docs/architecture.md");
@@ -65,10 +74,12 @@ test.describe("Properties panel", () => {
       JSON.parse(repoFile(".spatial/pins.json")).pins.some(
         (p: { path: string; module_id?: string }) => p.path === "docs/architecture.md" && p.module_id === "orders",
       );
+    await save(page);
     await expect.poll(pinned).toBe(true);
     await expect(page.getByTestId("sv-prop-docs")).toContainText("docs/architecture.md");
     await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
     await page.keyboard.press("Control+z");
+    await save(page);
     await expect.poll(pinned).toBe(false);
   });
 
@@ -87,11 +98,14 @@ test.describe("Properties panel", () => {
     await expect(panel(page)).toContainText("API Gateway → Orders");
     await page.getByTestId("sv-prop-label").fill("orders API");
     await page.getByTestId("sv-prop-label").press("Enter");
+    await save(page);
     await expect.poll(() => conn("c3").label).toBe("orders API");
     await expect(page.getByText("orders API", { exact: true })).toHaveCount(1);
     await panel(page).getByRole("button", { name: "Reset route" }).click();
+    await save(page);
     await expect.poll(() => conn("c3").bends).toBeUndefined();
     await panel(page).getByRole("button", { name: "Delete connection" }).click();
+    await save(page);
     await expect.poll(() => conn("c3")).toBeUndefined();
   });
 });
@@ -109,6 +123,7 @@ test.describe("moving modules", () => {
     await expect(page.getByTestId("sv-guide").first()).toBeVisible();
     await page.mouse.up();
     await expect(page.getByTestId("sv-guide")).toHaveCount(0);
+    await save(page);
     await expect.poll(() => mod("api").y).toBe(mod("web").y);
     expect(web.y).toBeCloseTo((await module(page, "API Gateway").boundingBox())!.y, 0);
   });
@@ -123,6 +138,7 @@ test.describe("moving modules", () => {
     await page.mouse.down();
     await page.mouse.move(b.x + b.width / 2 + 80, b.y + b.height / 2 + 40, { steps: 8 });
     await page.mouse.up();
+    await save(page);
     await expect.poll(() => mod("auth").x).not.toBe(before[0]!.x);
     const dx = mod("auth").x - before[0]!.x;
     expect(mod("orders").x - before[1]!.x).toBe(dx);
@@ -130,6 +146,7 @@ test.describe("moving modules", () => {
     // Several selected: the panel lines them up.
     await expect(panel(page).getByRole("heading", { name: "2 modules" })).toBeVisible();
     await panel(page).getByRole("button", { name: "Left", exact: true }).click();
+    await save(page);
     await expect.poll(() => mod("orders").x).toBe(mod("auth").x);
   });
 });
