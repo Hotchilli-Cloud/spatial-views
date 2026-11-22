@@ -409,11 +409,9 @@ export function App(props: AppProps) {
     });
   };
 
-  /** Add a module of a type from the Toolbox, centred on a canvas point (the middle of the View when clicked). */
-  const addTyped = (t: ModuleType, at?: { x: number; y: number }) => {
-    if (!view || !flow.current) return;
-    const rect = canvasRef.current?.getBoundingClientRect();
-    const c = at ?? flow.current.screenToFlowPosition({ x: (rect?.left ?? 0) + (rect?.width ?? 0) / 2, y: (rect?.top ?? 0) + (rect?.height ?? 0) / 2 });
+  /** Add a module of a type dropped from the Toolbox, centred on the drop point and snapped to the grid. */
+  const addTyped = (t: ModuleType, c: { x: number; y: number }) => {
+    if (!view) return;
     const snap = (v: number) => Math.round(v / GRID) * GRID;
     const name = uniqueName(view, t.name);
     const { view: next, module } = addModule(view, { name, type: t.id, x: snap(c.x - t.size.w / 2), y: snap(c.y - t.size.h / 2) });
@@ -421,12 +419,11 @@ export function App(props: AppProps) {
   };
 
   /**
-   * A doc from a doc type's template, pinned to a module (the one it was dropped
-   * on, else the one selected) or to the View, then opened beside the canvas.
+   * A doc from a doc type's template, dropped on a module (pinned to it) or on
+   * the canvas (pinned to the View), then opened beside the canvas.
    */
-  const addDoc = async (d: DocType, moduleId?: string) => {
+  const addDoc = async (d: DocType, on?: string) => {
     if (!view) return;
-    const on = moduleId ?? (selectedIds.length === 1 ? selectedIds[0] : undefined);
     try {
       const made = await api.newDoc({ type: d.id, view_id: view.id, ...(on ? { module_id: on } : {}) });
       void refreshSide().catch(() => undefined);
@@ -971,7 +968,7 @@ export function App(props: AppProps) {
             </div>
           </aside>
         )}
-        {view && <Toolbox toolbox={toolbox} onAdd={(t) => addTyped(t)} onAddDoc={(d) => void addDoc(d)} />}
+        {view && <Toolbox toolbox={toolbox} />}
       </div>
 
       {menu && menuModule && menuLink && (

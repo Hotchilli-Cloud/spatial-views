@@ -62,6 +62,8 @@ test.afterEach(async ({ request }) => {
     await request.post("/api/pins/remove", { data: { path, kind: "module", view_id: "typed", module_id: "orders" } });
     rmSync(repo(path), { force: true });
   }
+  await request.post("/api/pins/remove", { data: { path: "docs/typed-notes.md", kind: "view", view_id: "typed" } });
+  rmSync(repo("docs/typed-notes.md"), { force: true });
   await request.put("/api/settings", { data: { disabled_toolboxes: [] } });
   for (const f of [OWN_TOOLBOX, OWN_ICON]) rmSync(repo(f), { force: true });
   removeViewFile("typed");
@@ -73,7 +75,7 @@ const shot = async (page: import("@playwright/test").Page, name: string) => {
   if (process.env.SV_SHOTS) await page.screenshot({ path: `${process.env.SV_SHOTS}/${name}.png` });
 };
 
-test("the bar on the right has one icon per toolbox: Software, Cloud, AWS, Azure, Docs; drag or click a type to add it", async ({ page }) => {
+test("the bar on the right has one icon per toolbox: Software, Cloud, AWS, Azure, Docs; drag a type to add it", async ({ page }) => {
   expect((await page.request.put("/api/views/typed", { data: TYPED })).ok()).toBe(true);
   await page.goto("/#/typed");
   await expect(module(page, "Web App")).toBeVisible();
@@ -124,12 +126,55 @@ test("the bar on the right has one icon per toolbox: Software, Cloud, AWS, Azure
   expect(readViewFile("typed").auto_layout).toBeUndefined(); // placed by a person
   await expect(module(page, "Database").locator(".sv-type-icon svg")).toHaveCount(1);
   await expect(fly).toHaveCount(0); // the flyout closes after a drop
+});
 
-  // Click a type: it goes in the middle of the View, with a name not used yet.
+test("clicking module and doc types adds nothing; one drag and drop adds exactly one, at the drop point on the grid", async ({ page }) => {
+  expect((await page.request.put("/api/views/typed", { data: TYPED })).ok()).toBe(true);
+  await page.goto("/#/typed");
+  await expect(module(page, "Web App")).toBeVisible();
+  await page.getByTestId("sv-tidy").click();
+  await expect(page.getByRole("status")).toContainText("Tidied");
+  const before = readViewFile("typed").modules.length;
+
+  const bar = page.getByTestId("sv-toolbox");
+  const fly = page.getByTestId("sv-flyout");
   await bar.getByRole("button", { name: "Toolbox: Software" }).click();
-  await fly.locator('[data-type="database"]').click();
-  await expect.poll(() => readViewFile("typed").modules.at(-1)?.name).toBe("Database 2");
-  await expect(fly).toHaveCount(0);
+  // Click several types, some twice: nothing is added and the flyout stays open.
+  for (const id of ["frontend", "api", "database", "queue", "api"]) await fly.locator(`[data-type="${id}"]`).click();
+  // A click shows the type's description, and only that.
+  await expect(fly.getByTestId("sv-tool-tip")).toHaveCount(1);
+  await expect(fly.getByTestId("sv-tool-tip")).not.toBeEmpty();
+  await expect(fly).toBeVisible();
+  // Doc types too, with a module selected.
+  await page.keyboard.press("Escape");
+  await module(page, "Orders").click();
+  await bar.getByRole("button", { name: "Toolbox: Docs" }).click();
+  for (const id of ["prd", "plain"]) await fly.locator(`[data-type="${id}"]`).click();
+  await page.waitForTimeout(500);
+  expect(readViewFile("typed").modules.length).toBe(before);
+  await expect(page.locator(".react-flow__node")).toHaveCount(before);
+  expect(repoHas("docs/orders-prd.md")).toBe(false);
+  expect(repoHas("docs/orders-notes.md")).toBe(false);
+  await page.keyboard.press("Escape");
+
+  // One drag onto empty canvas: exactly one module, centred on the drop point and snapped to the grid.
+  const pane = page.locator(".react-flow__pane");
+  const box = (await pane.boundingBox())!;
+  const drop = { x: Math.round(box.width / 2) + 7, y: Math.round(box.height - 70) + 3 };
+  await bar.getByRole("button", { name: "Toolbox: Software" }).click();
+  await fly.locator('[data-type="queue"]').dragTo(pane, { targetPosition: drop });
+  await expect.poll(() => readViewFile("typed").modules.length).toBe(before + 1);
+  await page.waitForTimeout(500);
+  expect(readViewFile("typed").modules.length).toBe(before + 1);
+  const added = readViewFile("typed").modules.at(-1)!;
+  expect(added).toMatchObject({ name: "Queue", type: "queue" });
+  expect(added.x % 10).toBe(0);
+  expect(added.y % 10).toBe(0);
+  // The module on screen sits over the drop point.
+  const node = (await module(page, "Queue").boundingBox())!;
+  const at = { x: box.x + drop.x, y: box.y + drop.y };
+  expect(Math.abs(node.x + node.width / 2 - at.x)).toBeLessThan(node.width / 2);
+  expect(Math.abs(node.y + node.height / 2 - at.y)).toBeLessThan(node.height / 2);
 });
 
 test("the AWS and Azure toolboxes: vendor types with lucide icons, added like any other", async ({ page }) => {
@@ -162,7 +207,7 @@ test("the AWS and Azure toolboxes: vendor types with lucide icons, added like an
   await shot(page, "toolbox-azure");
 
   await bar.getByRole("button", { name: "Toolbox: AWS" }).click();
-  await fly.locator('[data-type="aws-sns"]').click();
+  await fly.locator('[data-type="aws-sns"]').dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 80, y: 80 } });
   await expect.poll(() => readViewFile("aws-shop").modules.at(-1)).toMatchObject({ name: "SNS", type: "aws-sns" });
 });
 
@@ -226,10 +271,8 @@ test("doc types are in the Toolbox: drop one on a module and the doc is made fro
   await page.waitForTimeout(300);
   if (process.env.SV_SHOTS) await page.screenshot({ path: `${process.env.SV_SHOTS}/toolbox-doc-dropped.png` });
 
-  // Click a doc type with one module selected: it goes on that module.
-  await module(page, "Orders").click();
+  // A doc type dropped on empty canvas goes on the View.
   await bar.getByRole("button", { name: "Toolbox: Docs" }).click();
-  await fly.locator('[data-type="plain"]').click();
-  await expect.poll(() => repoHas("docs/orders-notes.md")).toBe(true);
-  await expect(panel).toContainText("Orders notes");
+  await fly.locator('[data-type="plain"]').dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 60, y: 60 } });
+  await expect(page.getByRole("status")).toContainText("pinned to Typed");
 });

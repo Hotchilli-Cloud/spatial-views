@@ -10,15 +10,14 @@ export const DOC_MIME = "application/x-spatial-views-doc";
 /**
  * The Toolbox: a slim icon bar on the right of the canvas, one icon per toolbox
  * (toolboxes/*.yaml, the ones Settings has on). Click an icon and a flyout
- * beside the bar lists its module types and doc types. Drag one onto the canvas (a doc type onto a
- * module), or click it to add it in the middle (a doc goes on the selected
- * module, else on the View).
+ * beside the bar lists its module types and doc types. They are added only by
+ * dragging: a module type onto the canvas (at the drop point, snapped to the
+ * grid), a doc type onto a module or the canvas. A click adds nothing; it only
+ * shows the type's description.
  */
 export function Toolbox(props: {
   toolbox: ToolboxData | null;
   disabled?: boolean;
-  onAdd: (t: ModuleType) => void;
-  onAddDoc: (d: DocType) => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -72,8 +71,6 @@ export function Toolbox(props: {
             setDragging(on);
             if (!on) setOpen(null);
           }}
-          onAdd={(t) => (setOpen(null), props.onAdd(t))}
-          onAddDoc={(d) => (setOpen(null), props.onAddDoc(d))}
         />
       )}
     </nav>
@@ -86,10 +83,10 @@ function Flyout(props: {
   dragging: boolean;
   disabled?: boolean;
   onDrag: (on: boolean) => void;
-  onAdd: (t: ModuleType) => void;
-  onAddDoc: (d: DocType) => void;
 }) {
-  const item = (kind: "type" | "doc", t: ModuleType | DocType, add: () => void) => (
+  // The type whose description a click is showing (a click never adds anything).
+  const [tip, setTip] = useState<string | null>(null);
+  const item = (kind: "type" | "doc", t: ModuleType | DocType) => (
     <li key={`${kind}:${t.id}`}>
       <button
         type="button"
@@ -107,13 +104,19 @@ function Flyout(props: {
           requestAnimationFrame(() => props.onDrag(true));
         }}
         onDragEnd={() => props.onDrag(false)}
-        onClick={add}
+        aria-expanded={tip === `${kind}:${t.id}`}
+        onClick={() => setTip((cur) => (cur === `${kind}:${t.id}` ? null : `${kind}:${t.id}`))}
       >
         <span className="sv-type-icon">
           <TypeIcon name={t.icon} {...(t.icon_svg ? { src: t.icon_svg } : {})} size={15} />
         </span>
         <span>{t.name}</span>
       </button>
+      {tip === `${kind}:${t.id}` && (
+        <p className="sv-tool-tip" data-testid="sv-tool-tip">
+          {t.description ?? t.name}
+        </p>
+      )}
     </li>
   );
   // Beside its icon, moved up as far as it needs to fit on the canvas (it scrolls when taller).
@@ -135,8 +138,8 @@ function Flyout(props: {
     >
       <h3>{props.group.name}</h3>
       <ul>
-        {props.group.types.map((t) => item("type", t, () => props.onAdd(t)))}
-        {props.group.docs.map((d) => item("doc", d, () => props.onAddDoc(d)))}
+        {props.group.types.map((t) => item("type", t))}
+        {props.group.docs.map((d) => item("doc", d))}
       </ul>
     </div>
   );

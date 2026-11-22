@@ -1665,6 +1665,13 @@ body,
 .sv-tool-item:active {
   cursor: grabbing;
 }
+/* A type's description, shown when it is clicked */
+.sv-tool-tip {
+  margin: 2px 6px 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: #6b7280;
+}
 /* A module under a doc type being dragged */
 .react-flow__node.sv-drop-target .sv-module {
   outline: 2px dashed #2563eb;

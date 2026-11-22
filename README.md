@@ -31,7 +31,7 @@ The AI draws the system as Views (System Overview, then Repo and Sub-views), and
 
 Connections are drawn orthogonally: straight segments with right-angle bends, leaving each module on the side that faces the other, with one label on the longest clear segment. Drag from a module's handle (any side) to another module to connect them. Select a connection to see its bends: double-click the line to add one, drag a bend or a segment to move it, and double-click a bend to remove it. Bends are saved on the connection (`bends` in the View JSON). Modules snap to a 10px grid; Ctrl+Z undoes and Ctrl+Shift+Z (or Ctrl+Y) redoes.
 
-**Toolboxes.** The Toolbox is a slim icon bar on the right of the canvas, one icon per toolbox. Click an icon and a flyout lists its types; drag one onto the canvas, or click it to add it in the middle. Five toolboxes are built in, each one YAML file in [`toolboxes/`](toolboxes):
+**Toolboxes.** The Toolbox is a slim icon bar on the right of the canvas, one icon per toolbox. Click an icon and a flyout lists its types; drag one onto the canvas to add it where you drop it (a click only shows its description). Five toolboxes are built in, each one YAML file in [`toolboxes/`](toolboxes):
 
 | Toolbox | Types |
 |---|---|
