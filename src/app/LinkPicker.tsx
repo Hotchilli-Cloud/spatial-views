@@ -1,3 +1,5 @@
+import { Plus } from "lucide-react";
+import { Icon } from "./Icon.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { filterViews } from "../core/links.js";
 import type { ViewSummary } from "../core/schema.js";
@@ -56,7 +58,8 @@ export function LinkPicker(props: {
             onMouseEnter={() => setActive(0)}
             onClick={() => choose(0)}
           >
-            + New sub-view <span className="sv-muted">“{props.moduleName}”</span>
+            <Icon icon={Plus} />
+            New sub-view <span className="sv-muted">“{props.moduleName}”</span>
           </li>
           {rows.map((v, i) => (
             <li

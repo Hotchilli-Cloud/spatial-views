@@ -25,7 +25,7 @@ test.describe("module to sub-view links", () => {
     expect(await savedLink(page, "auth")).toBe("auth-service");
 
     await module(page, "Auth Service").dblclick();
-    await expect(crumbs).toHaveText("High Level›Auth Service internals");
+    await expect(crumbs.locator(".sv-crumb")).toHaveText(["High Level", "Auth Service internals"]);
     await expect(module(page, "Login handler")).toBeVisible();
 
     await crumbs.getByRole("button", { name: "High Level" }).click();
@@ -48,7 +48,7 @@ test.describe("module to sub-view links", () => {
 
     await module(page, "Auth Service").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Open linked view" }).click();
-    await expect(page.getByTestId("sv-crumbs")).toHaveText("High Level›Billing");
+    await expect(page.getByTestId("sv-crumbs").locator(".sv-crumb")).toHaveText(["High Level", "Billing"]);
   });
 
   test("Remove link can be undone from the toast and with Ctrl+Z", async ({ page }) => {
@@ -100,7 +100,7 @@ test.describe("module to sub-view links", () => {
     expect(child).toMatchObject({ name: "Web App", type: "sub-view", modules: [], connections: [] });
 
     await module(page, "Web App").dblclick();
-    await expect(page.getByTestId("sv-crumbs")).toHaveText("High Level›Web App");
+    await expect(page.getByTestId("sv-crumbs").locator(".sv-crumb")).toHaveText(["High Level", "Web App"]);
     await expect(page.locator(".react-flow__node")).toHaveCount(0);
   });
 });

@@ -82,11 +82,15 @@ function hue(c: string): number {
   return (h * 60 + 360) % 360;
 }
 
+// The theme tokens in styles.css: strong borders, pastel fills.
 const EXPECT = {
-  light: { added: "rgb(21, 128, 61)", amended: "rgb(194, 65, 12)", deleted: "rgb(185, 28, 28)" },
-  dark: { added: "rgb(74, 222, 128)", amended: "rgb(251, 146, 60)", deleted: "rgb(248, 113, 113)" },
+  light: { added: "rgb(22, 163, 74)", amended: "rgb(217, 119, 6)", deleted: "rgb(220, 38, 38)" },
+  dark: { added: "rgb(63, 191, 111)", amended: "rgb(240, 149, 58)", deleted: "rgb(239, 91, 91)" },
 };
-const FILL = { added: "rgb(220, 252, 231)", amended: "rgb(255, 237, 213)", deleted: "rgb(254, 226, 226)" };
+const FILL = {
+  light: { added: "rgb(236, 253, 245)", amended: "rgb(255, 241, 224)", deleted: "rgb(254, 242, 242)" },
+  dark: { added: "rgb(21, 41, 30)", amended: "rgb(51, 36, 26)", deleted: "rgb(50, 26, 26)" },
+};
 
 /** Every diff colour on the review screen, in one theme. */
 async function checkColours(page: Page, theme: "light" | "dark") {
@@ -101,7 +105,7 @@ async function checkColours(page: Page, theme: "light" | "dark") {
     const fill = await css(el, "background-color");
     const border = await css(el, "border-top-color");
     const ink = await css(el, "color");
-    expect(fill, `${status} fill`).toBe(FILL[status]);
+    expect(fill, `${status} fill (${theme})`).toBe(FILL[theme][status]);
     expect(border, `${status} border (${theme})`).toBe(EXPECT[theme][status]);
     // Readable text on the pastel, and a border that stands out on the canvas.
     expect(contrast(ink, fill), `${status} text on fill`).toBeGreaterThanOrEqual(4.5);
@@ -128,14 +132,14 @@ async function checkColours(page: Page, theme: "light" | "dark") {
   const doc = page.getByTestId("sv-docdiff");
   const changed = doc.locator('[data-status="amended"]').first();
   await expect(changed).toContainText("The request path");
-  expect(await css(changed, "background-color")).toBe(FILL.amended);
+  expect(await css(changed, "background-color")).toBe(FILL[theme].amended);
   const ins = changed.locator("ins.sv-span-added");
   const del2 = changed.locator("del.sv-span-deleted");
-  expect(await css(ins, "background-color")).toBe(FILL.added);
-  expect(contrast(await css(ins, "color"), FILL.added)).toBeGreaterThanOrEqual(4.5);
+  expect(await css(ins, "background-color")).toBe(FILL[theme].added);
+  expect(contrast(await css(ins, "color"), FILL[theme].added)).toBeGreaterThanOrEqual(4.5);
   expect(await css(del2, "text-decoration-line")).toContain("line-through");
   const added = doc.locator('[data-status="added"]').filter({ hasText: "Orders go on a queue." });
-  expect(await css(added, "background-color")).toBe(FILL.added);
+  expect(await css(added, "background-color")).toBe(FILL[theme].added);
   for (const t of await doc.locator(".sv-dl").allInnerTexts()) expect(t).not.toMatch(/^[+-] /);
   await expect(doc.locator(".sv-dl-h2").first()).toBeVisible();
 }
@@ -177,10 +181,10 @@ test.describe("Approvals", () => {
     await shot(page, "approvals-overlay");
     await page.getByRole("button", { name: "Side by side" }).click();
 
-    // Dark, through Settings.
+    // Dark, through the Settings panel, then back to the review.
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("dialog", { name: "Settings" }).getByLabel("Dark").check();
-    await page.getByRole("button", { name: "Done" }).click();
+    await page.getByRole("radio", { name: "Dark" }).click();
+    await page.getByRole("button", { name: /^Approvals/ }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await checkColours(page, "dark");
     await page.getByTestId("sv-review").locator(".sv-review-main").evaluate((el) => el.scrollTo(0, 0));

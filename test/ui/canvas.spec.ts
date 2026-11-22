@@ -15,15 +15,15 @@ test.describe("drill-down", () => {
     await reset(page, (v) => ((v.modules[2]!.linked_view_id = "auth-service"), v));
 
     await module(page, "Auth Service").dblclick();
-    await expect(crumbs(page)).toHaveText("High Level›Auth Service internals");
+    await expect(crumbs(page).locator(".sv-crumb")).toHaveText(["High Level", "Auth Service internals"]);
     await module(page, "Token store").dblclick();
-    await expect(crumbs(page)).toHaveText("High Level›Auth Service internals›Billing");
+    await expect(crumbs(page).locator(".sv-crumb")).toHaveText(["High Level", "Auth Service internals", "Billing"]);
     await expect(page).toHaveURL(/#\/high-level\/auth-service\/billing$/);
 
     await page.reload();
-    await expect(crumbs(page)).toHaveText("High Level›Auth Service internals›Billing");
+    await expect(crumbs(page).locator(".sv-crumb")).toHaveText(["High Level", "Auth Service internals", "Billing"]);
     await crumbs(page).getByRole("button", { name: "Auth Service internals" }).click();
-    await expect(crumbs(page)).toHaveText("High Level›Auth Service internals");
+    await expect(crumbs(page).locator(".sv-crumb")).toHaveText(["High Level", "Auth Service internals"]);
     await expect(module(page, "Login handler")).toBeVisible();
     await crumbs(page).getByRole("button", { name: "High Level" }).click();
     await expect(module(page, "Web App")).toBeVisible();
@@ -88,7 +88,7 @@ test.describe("Gaps panel", () => {
     await expect(module(page, "Web App").getByTestId("sv-module")).not.toHaveAttribute("data-highlight", "true");
 
     await panel.getByRole("button", { name: /Token rotation/ }).click();
-    await expect(crumbs(page)).toHaveText("High Level›Auth Service internals");
+    await expect(crumbs(page).locator(".sv-crumb")).toHaveText(["High Level", "Auth Service internals"]);
     await expect(module(page, "Token store").getByTestId("sv-module")).toHaveAttribute("data-highlight", "true");
   });
 
