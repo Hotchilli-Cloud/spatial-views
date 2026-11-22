@@ -204,7 +204,7 @@ test("docs: add a PRD from its template, edit it beside the canvas, delete it (a
   await item.hover();
   await item.getByTestId("sv-tree-more").click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
-  await page.getByRole("dialog", { name: "Delete Checkout?" }).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("dialog", { name: "Delete 'Checkout'?" }).getByRole("button", { name: "Cancel" }).click();
   expect(repoHas("specs/prd/new-prd.md")).toBe(true);
   await item.hover();
   await item.getByTestId("sv-tree-more").click();

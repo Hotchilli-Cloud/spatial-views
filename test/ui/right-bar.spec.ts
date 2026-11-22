@@ -1,7 +1,7 @@
-import { rmSync } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { module, removeViewFile, repoHas, reset } from "./helpers";
+import { module, removeViewFile, repoHas, reset, savedLink } from "./helpers";
 
 // Tony, 22 Nov 2026: Diagrams and Docs get their own icons on the right-hand bar
 // (Settings, Home, Diagrams, Docs, Properties), one panel open at a time.
@@ -13,6 +13,9 @@ test.afterEach(async ({ page }) => {
   for (const id of MADE) removeViewFile(id);
   for (const id of MADE) rmSync(join(process.env.SV_UI_ROOT!, ".spatial", "views", id), { recursive: true, force: true });
   for (const rel of ["specs", "docs/live-notes.md"]) rmSync(join(process.env.SV_UI_ROOT!, rel), { recursive: true, force: true });
+  // Docs a test added from a template ("New doc", "New doc 2"...).
+  const docsDir = join(process.env.SV_UI_ROOT!, "docs");
+  for (const f of readdirSync(docsDir)) if (f.startsWith("new-")) rmSync(join(docsDir, f), { force: true });
   await page.request.put("/api/settings", { data: { spec_format: "spatial-views", tree: {} } });
 });
 
@@ -67,7 +70,7 @@ test("Diagrams: add, rename, delete (asks first) and restore; a View the AI adds
   await made.hover();
   await made.getByTestId("sv-tree-more").click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
-  await page.getByRole("dialog", { name: "Delete Payments?" }).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("dialog", { name: "Delete 'Payments'?" }).getByRole("button", { name: "Cancel" }).click();
   await expect(made).toBeVisible();
   await made.hover();
   await made.getByTestId("sv-tree-more").click();
@@ -134,7 +137,7 @@ test("Docs: by folder in the spec format, search, add from a template, rename, d
   await prd.hover();
   await prd.getByTestId("sv-tree-more").click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
-  await page.getByRole("dialog", { name: "Delete One-step checkout?" }).getByTestId("sv-confirm-delete").click();
+  await page.getByRole("dialog", { name: "Delete 'One-step checkout'?" }).getByTestId("sv-confirm-delete").click();
   await expect(prd).toHaveCount(0);
   await expect(page.getByTestId("sv-doc-editor")).toHaveCount(0);
   expect(repoHas("specs/prd/new-prd.md")).toBe(false);
@@ -273,4 +276,147 @@ test("Docs tree: folders within folders, drag and drop docs and folders, remembe
   await expect(doc(page, "docs/architecture.md")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("sv-doc-editor")).toBeVisible();
+});
+
+// Tony, 22 Nov 2026: add, rename and delete in both trees, explicitly. "+" at the top and on a folder;
+// rename by double-click, F2 or right-click; delete asks "Delete 'API'?", with a folder's count and a
+// Diagram's links; a right-click menu with Open, Rename, Delete (and New Doc / New Folder on folders).
+const menuItems = (page: Page) => page.getByTestId("sv-tree-menu").getByRole("menuitem");
+
+test("Diagrams: right-click to open, rename and delete; deleting a linked Diagram names the link, which goes", async ({ page }) => {
+  expect((await page.request.put("/api/views/payments", { data: { id: "payments", name: "Payments", type: "sub-view", modules: [], connections: [] } })).ok()).toBe(true);
+  await reset(page, (v) => ((v.modules[2] = { ...v.modules[2]!, linked_view_id: "auth-service" } as never), (v.modules[3] = { ...v.modules[3]!, linked_view_id: "payments" }), v));
+  await page.getByTestId("sv-rbar-diagrams").click();
+  const pay = row(page, "payments");
+  await expect(pay).toHaveAttribute("data-depth", "1");
+
+  // The right-click menu.
+  await pay.click({ button: "right" });
+  await expect(menuItems(page)).toHaveText(["Open", "Rename", "Delete"]);
+  await page.getByRole("menuitem", { name: "Open" }).click();
+  await expect(pay).toHaveClass(/is-active/);
+
+  // Rename: right-click, then double-click (Escape keeps the name).
+  await pay.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await pay.getByLabel("Name", { exact: true }).fill("Payments flow");
+  await page.keyboard.press("Enter");
+  await expect(pay).toContainText("Payments flow");
+  await expect.poll(async () => (await (await page.request.get("/api/views/payments")).json()).name).toBe("Payments flow");
+  await pay.locator(".sv-tree-open").dblclick();
+  await pay.getByLabel("Name", { exact: true }).fill("Not this");
+  await page.keyboard.press("Escape");
+  await expect(pay.locator(".sv-tree-open")).toHaveAttribute("title", "Payments flow");
+
+  // Delete names it and the module that links to it. Cancel keeps both.
+  await pay.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete 'Payments flow'?" });
+  await expect(dialog.getByTestId("sv-confirm-note")).toHaveText(["Linked from High Level › Orders; the link will be removed."]);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(pay).toBeVisible();
+  expect(await savedLink(page, "orders")).toBe("payments");
+
+  // Delete: gone, and so is the link; restorable from versions.
+  await pay.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await dialog.getByTestId("sv-confirm-delete").click();
+  await expect(pay).toHaveCount(0);
+  expect((await page.request.get("/api/views/payments")).status()).toBe(404);
+  await expect.poll(() => savedLink(page, "orders")).toBeUndefined();
+  await diagrams(page).getByTestId("sv-tree-deleted").getByRole("button", { name: "Deleted" }).click();
+  await expect(diagrams(page).getByTestId("sv-tree-deleted-item")).toContainText(["Payments flow"]);
+
+  // "+" on a folder (Other): a new Diagram, named in place.
+  const other = diagrams(page).getByTestId("sv-diagram-other");
+  await other.locator(".sv-tree-folder-head").hover();
+  await other.getByTestId("sv-tree-add").click();
+  await page.getByLabel("Name", { exact: true }).fill("Ledger");
+  await page.keyboard.press("Enter");
+  await expect(row(page, "new-diagram")).toContainText("Ledger");
+});
+
+test("Docs: '+' at the top and on folders, right-click New Doc / New Folder, rename, and delete a folder with its count", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("sv-rbar-docs").click();
+  const folder = (id: string) => docs(page).locator(`[data-testid="sv-tree-folder"][data-folder="${id}"]`);
+  const head = (id: string) => folder(id).locator("> .sv-tree-folder-head");
+  const named = (name: string) => docs(page).getByTestId("sv-tree-item").filter({ hasText: name });
+
+  // "+" at the top: a doc from a type's template, where its type goes.
+  await page.getByTestId("sv-doc-new").click();
+  await expect(menuItems(page)).toHaveText(["New PRD", "New MDD", "New Gap", "New Plain doc"]);
+  await page.getByRole("menuitem", { name: "New Plain doc" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Release notes");
+  await page.keyboard.press("Enter");
+  await expect(named("Release notes")).toHaveClass(/is-active/);
+
+  // Right-click a doc: Open, Rename, Delete (and Move to...).
+  await named("Release notes").click({ button: "right" });
+  await expect(menuItems(page).first()).toHaveText("Open");
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Release notes v2");
+  await page.keyboard.press("Enter");
+  await expect(named("Release notes v2")).toBeVisible();
+  // ...and by double-click.
+  await named("Release notes v2").locator(".sv-tree-open").dblclick();
+  await page.getByLabel("Name", { exact: true }).fill("Changelog");
+  await page.keyboard.press("Enter");
+  await expect(named("Changelog")).toBeVisible();
+
+  // A folder, then right-click it: New doc and New folder inside it.
+  await page.getByTestId("sv-folder-new").click();
+  await page.getByLabel("New folder name").fill("Payments");
+  await page.keyboard.press("Enter");
+  await head("payments").click({ button: "right" });
+  await expect(menuItems(page)).toHaveText(["New doc", "New folder inside", "Rename", "Delete"]);
+  await page.getByRole("menuitem", { name: "New doc" }).click();
+  await page.getByRole("menuitem", { name: "New Plain doc" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Refund rules");
+  await page.keyboard.press("Enter");
+  await expect(folder("payments").getByTestId("sv-tree-item")).toHaveText([/Refund rules/]);
+  await head("payments").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "New folder inside" }).click();
+  await page.getByLabel("New folder name").fill("Cards");
+  await page.keyboard.press("Enter");
+  await expect(folder("payments").locator('[data-folder="cards"]')).toBeVisible();
+  // "+" on a folder's hover adds inside it.
+  await head("cards").hover();
+  await head("cards").getByTestId("sv-tree-add").click();
+  await page.getByRole("menuitem", { name: "New Plain doc" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Card fees");
+  await page.keyboard.press("Enter");
+  await expect(folder("cards").getByTestId("sv-tree-item")).toHaveText([/Card fees/]);
+
+  // Delete a folder: it names it and counts what is inside. Cancel keeps it all.
+  await head("payments").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete 'Payments'?" });
+  await expect(dialog.getByTestId("sv-confirm-note")).toHaveText(["It holds 2 docs and 1 folder; they are deleted too."]);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(named("Card fees")).toBeVisible();
+  // Delete: the folder and all in it go; the docs are restorable from Deleted.
+  await head("payments").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await dialog.getByTestId("sv-confirm-delete").click();
+  await expect(folder("payments")).toHaveCount(0);
+  await expect(named("Refund rules")).toHaveCount(0);
+  await docs(page).getByTestId("sv-tree-deleted").getByRole("button", { name: "Deleted" }).click();
+  await expect(docs(page).getByTestId("sv-tree-deleted-item").filter({ hasText: "Card fees" })).toBeVisible();
+  await page.getByRole("button", { name: "Restore Refund rules" }).click();
+  await expect(named("Refund rules")).toBeVisible();
+
+  // Delete a doc from its right-click: named, Cancel keeps it, Delete removes it.
+  await named("Changelog").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog", { name: "Delete 'Changelog'?" }).getByRole("button", { name: "Cancel" }).click();
+  await expect(named("Changelog")).toBeVisible();
+  await named("Changelog").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog", { name: "Delete 'Changelog'?" }).getByTestId("sv-confirm-delete").click();
+  await expect(named("Changelog")).toHaveCount(0);
 });

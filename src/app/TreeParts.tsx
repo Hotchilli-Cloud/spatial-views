@@ -42,19 +42,23 @@ export function NameInput(props: { value: string; label: string; onDone: (v: str
   );
 }
 
-/** "Delete <name>?": the item stays in its versions, restorable from Deleted. */
-export function ConfirmDelete(props: { name: string; onCancel: () => void; onDelete: () => void }) {
+/**
+ * "Delete 'API'?": names the item, with what else goes (a folder's contents,
+ * a Diagram's links). It stays in its versions, restorable from Deleted.
+ */
+export function ConfirmDelete(props: { name: string; notes?: string[]; onCancel: () => void; onDelete: () => void }) {
+  const title = `Delete '${props.name}'?`;
   return (
     <div className="sv-overlay" onMouseDown={(e) => e.target === e.currentTarget && props.onCancel()}>
-      <div
-        className="sv-picker sv-dialog"
-        role="dialog"
-        aria-label={`Delete ${props.name}?`}
-        onKeyDown={(e) => e.key === "Escape" && props.onCancel()}
-      >
-        <div className="sv-picker-title">Delete {props.name}?</div>
+      <div className="sv-picker sv-dialog" role="dialog" aria-label={title} onKeyDown={(e) => e.key === "Escape" && props.onCancel()}>
+        <div className="sv-picker-title">{title}</div>
         <div className="sv-dialog-body">
-          <p className="sv-muted">It stays in its versions: restore it from Deleted at the bottom of the list.</p>
+          {props.notes?.map((n) => (
+            <p key={n} data-testid="sv-confirm-note">
+              {n}
+            </p>
+          ))}
+          <p className="sv-muted">Restorable from versions.</p>
         </div>
         <div className="sv-dialog-actions">
           <button type="button" className="sv-btn" onClick={props.onCancel} autoFocus>
@@ -73,6 +77,13 @@ export function ConfirmDelete(props: { name: string; onCancel: () => void; onDel
 export const menuAt = (el: Element) => {
   const r = el.getBoundingClientRect();
   return { x: r.right - 180, y: r.bottom + 2 };
+};
+
+/** A right-click menu: at the pointer, kept on screen. */
+export const menuAtPointer = (e: { clientX: number; clientY: number; preventDefault: () => void; stopPropagation: () => void }) => {
+  e.preventDefault();
+  e.stopPropagation();
+  return { x: Math.min(e.clientX, window.innerWidth - 188), y: Math.min(e.clientY, window.innerHeight - 240) };
 };
 
 /**

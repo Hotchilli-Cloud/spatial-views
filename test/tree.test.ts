@@ -92,6 +92,17 @@ describe("the Project panel's tree", () => {
     expect((await call("GET", "/api/views/checkout-flow")).body.name).toBe("Checkout flow");
   });
 
+  it("deleting a Diagram removes the links to it from other Views' modules", async () => {
+    await call("POST", "/api/tree/new-view", { name: "Payments" });
+    const parent = { id: "overview", name: "Overview", type: "high-level", modules: [{ id: "m1", name: "API", x: 0, y: 0, linked_view_id: "payments" }, { id: "m2", name: "Web", x: 200, y: 0 }], connections: [] };
+    expect((await call("PUT", "/api/views/overview", parent)).status).toBe(200);
+    expect((await tree()).items.find((i: { ref: string }) => i.ref === "overview").links).toEqual(["payments"]);
+    await call("POST", "/api/views/payments/delete", {});
+    const after = (await call("GET", "/api/views/overview")).body;
+    expect(after.modules.map((m: { linked_view_id?: string }) => m.linked_view_id)).toEqual([undefined, undefined]);
+    expect(after.modules.map((m: { name: string }) => m.name)).toEqual(["API", "Web"]);
+  });
+
   it("nests folders: a folder in a folder, moved out again, never inside itself", async () => {
     const t = await tree();
     const put = (folders: unknown[]) => call("PUT", "/api/tree/folders", { folders });

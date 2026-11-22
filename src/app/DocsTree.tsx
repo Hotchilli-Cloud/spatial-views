@@ -7,15 +7,18 @@ import Plus from "lucide-react/icons/plus";
 import RotateCcw from "lucide-react/icons/rotate-ccw";
 import Search from "lucide-react/icons/search";
 import X from "lucide-react/icons/x";
-import { Fragment, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Fragment, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { api, type ProjectTree, type TreeFolder, type TreeItem } from "./api.js";
-import { ConfirmDelete, flip, focusRow, menuAt, NameInput, useDismiss, useStoredSet, useTreeKeys } from "./TreeParts.js";
+import { ConfirmDelete, flip, focusRow, menuAt, menuAtPointer, NameInput, useDismiss, useStoredSet, useTreeKeys } from "./TreeParts.js";
 
 type Menu =
-  | { kind: "add"; folder: TreeFolder; x: number; y: number }
+  /** New doc from a type's template: in a folder, or (from the top "+") where its type goes. */
+  | { kind: "add"; folder?: TreeFolder; x: number; y: number }
   | { kind: "folder"; folder: TreeFolder; x: number; y: number }
   | { kind: "item"; item: TreeItem; fixed: boolean; x: number; y: number };
 type Editing = { kind: "item"; ref: string } | { kind: "folder"; id: string } | { kind: "new-folder"; parent?: string };
+/** "Delete 'API'?": its name, what else goes, and the delete itself. */
+type Confirm = { name: string; notes: string[]; go: () => void };
 /** What is being dragged: a doc, or a folder (with all that is in it). */
 type Drag = { kind: "doc"; ref: string; folder: string } | { kind: "folder"; id: string };
 
@@ -50,9 +53,10 @@ export function folderTree(folders: readonly TreeFolder[]): { roots: TreeFolder[
  * The Docs panel: every doc in the project in a tree of folders (Specs, Docs,
  * Logic, Software, Cloud and the project's own, folders within folders), in
  * the project's spec format (Spatial Views Spec: PRD, MDD and Gap; OpenSpec:
- * Specs and Changes). A search box at the top; "+" on a folder adds a doc from
- * a doc type's template; a folder's menu adds a folder inside it, renames,
- * moves it to the top or deletes it when empty. Drag docs and folders onto a
+ * Specs and Changes). A search box at the top; "+" at the top or on a folder
+ * adds a doc from a doc type's template; a folder's menu (or right-click) adds
+ * a doc or a folder inside it, renames, moves it to the top or deletes it with
+ * all that is in it. Drag docs and folders onto a
  * folder to move them (a folder onto the empty space: to the top). Click a doc
  * to open it beside the canvas; its menu renames, moves or deletes it.
  * Deleting asks first and keeps the doc in its versions: Deleted lists them,
@@ -77,7 +81,7 @@ export function DocsTree(props: {
   const { tree } = props;
   const [menu, setMenu] = useState<Menu | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [confirm, setConfirm] = useState<TreeItem | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [closed, setClosed] = useStoredSet(`sv.tree.docs.${props.project}`);
   const [showDeleted, setShowDeleted] = useState(false);
   const [query, setQuery] = useState("");
@@ -155,7 +159,33 @@ export function DocsTree(props: {
       await api.deleteDoc(item.ref);
       props.onDeleted(item);
     });
-  const isEmpty = (id: string) => !docs.some((i) => i.folder === id) && !kids.get(id)?.length;
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  /** A folder goes with all that is in it (folders and docs, however deep); the docs stay in their versions. */
+  const askDeleteFolder = (f: TreeFolder) => {
+    const gone = new Set(folders.filter((x) => within(x.id, f.id)).map((x) => x.id));
+    const inside = docs.filter((i) => gone.has(i.folder));
+    const parts = [...(inside.length ? [plural(inside.length, "doc")] : []), ...(gone.size > 1 ? [plural(gone.size - 1, "folder")] : [])];
+    setConfirm({
+      name: f.name,
+      notes: parts.length ? [`It holds ${parts.join(" and ")}; they are deleted too.`] : [],
+      go: () =>
+        void run(async () => {
+          for (const i of inside) {
+            await api.deleteDoc(i.ref);
+            props.onDeleted(i);
+          }
+          if (!tree) return;
+          await api.saveFolders(tree.folders.filter((x) => !gone.has(x.id)).map(({ id, name, parent }) => ({ id, name, ...(parent ? { parent } : {}) })));
+        }),
+    });
+  };
+  const askDeleteDoc = (i: TreeItem) => setConfirm({ name: i.name, notes: [], go: () => void remove(i) });
+  /** Right-click a folder: its own menu, or (Specs, Changes) just adding a doc. */
+  const folderMenu = (f: TreeFolder, e: MouseEvent) => {
+    const at = menuAtPointer(e);
+    if (!f.fixed) setMenu({ kind: "folder", folder: f, ...at });
+    else if (f.id !== "openspec-specs") setMenu({ kind: "add", folder: f, ...at });
+  };
 
   // ---- Drag and drop: a doc onto a folder (or a doc in it); a folder onto a folder, or the empty space for the top.
   const canDrop = (target: string | null): boolean => {
@@ -241,6 +271,7 @@ export function DocsTree(props: {
         aria-current={props.activeDoc === i.ref ? "page" : undefined}
         {...(f.fixed ? {} : dragFrom({ kind: "doc", ref: i.ref, folder: f.id }, i.name))}
         {...dropOn(f.id)}
+        onContextMenu={(e) => setMenu({ kind: "item", item: i, fixed: !!f.fixed, ...menuAtPointer(e) })}
       >
         {editing?.kind === "item" && editing.ref === i.ref ? (
           <NameInput value={i.name} label="Name" onDone={(v) => (setEditing(null), focusRow(root.current, dKey(i.ref)), v !== null && void rename(i, v))} />
@@ -291,6 +322,7 @@ export function DocsTree(props: {
           aria-expanded={!isClosed}
           {...(f.fixed ? {} : dragFrom({ kind: "folder", id: f.id }, f.name))}
           {...dropOn(f.id)}
+          onContextMenu={(e) => folderMenu(f, e)}
         >
           <button
             type="button"
@@ -357,6 +389,17 @@ export function DocsTree(props: {
         <button
           type="button"
           className="sv-icon-btn"
+          aria-label="New doc"
+          title="New doc"
+          data-testid="sv-doc-new"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => setMenu({ kind: "add", ...menuAt(e.currentTarget) })}
+        >
+          <Plus size={16} aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="sv-icon-btn"
           aria-label="New folder"
           title="New folder"
           data-testid="sv-folder-new"
@@ -415,13 +458,16 @@ export function DocsTree(props: {
                 tabIndex={-1}
                 className="sv-menu-item"
                 title={t.description}
-                onClick={() => (setMenu(null), void addDoc(t.id, menu.folder.fixed ? undefined : menu.folder.id))}
+                onClick={() => (setMenu(null), void addDoc(t.id, menu.folder && !menu.folder.fixed ? menu.folder.id : undefined))}
               >
                 New {t.name}
               </li>
             ))}
           {menu.kind === "folder" && (
             <>
+              <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => setMenu({ ...menu, kind: "add" })}>
+                New doc
+              </li>
               <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), toggle(menu.folder.id, true), setEditing({ kind: "new-folder", parent: menu.folder.id }))}>
                 New folder inside
               </li>
@@ -433,16 +479,9 @@ export function DocsTree(props: {
                   Move to the top
                 </li>
               )}
-              {isEmpty(menu.folder.id) && (
-                <li
-                  role="menuitem"
-                  tabIndex={-1}
-                  className="sv-menu-item"
-                  onClick={() => (setMenu(null), void saveFolderList((all) => all.filter((f) => f.id !== menu.folder.id)))}
-                >
-                  Delete folder
-                </li>
-              )}
+              <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), askDeleteFolder(menu.folder))}>
+                Delete
+              </li>
             </>
           )}
           {menu.kind === "item" && (
@@ -462,7 +501,7 @@ export function DocsTree(props: {
                     Move to {pathOf(f)}
                   </li>
                 ))}
-              <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), setConfirm(menu.item))}>
+              <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), askDeleteDoc(menu.item))}>
                 Delete
               </li>
             </>
@@ -470,7 +509,7 @@ export function DocsTree(props: {
         </ul>
       )}
 
-      {confirm && <ConfirmDelete name={confirm.name} onCancel={() => setConfirm(null)} onDelete={() => (setConfirm(null), void remove(confirm))} />}
+      {confirm && <ConfirmDelete name={confirm.name} notes={confirm.notes} onCancel={() => setConfirm(null)} onDelete={() => (setConfirm(null), confirm.go())} />}
     </aside>
   );
 }

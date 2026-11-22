@@ -7,9 +7,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectTree, type TreeItem } from "./api.js";
 import { Deleted } from "./DocsTree.js";
 import { diagramTree, type DiagramRow } from "./diagram-tree.js";
-import { ConfirmDelete, flip, focusRow, menuAt, NameInput, useDismiss, useStoredSet, useTreeKeys } from "./TreeParts.js";
+import { ConfirmDelete, flip, focusRow, menuAt, menuAtPointer, NameInput, useDismiss, useStoredSet, useTreeKeys } from "./TreeParts.js";
 
-type Menu = { item: TreeItem; key: string; x: number; y: number };
+type Menu = { kind: "item"; item: TreeItem; key: string; x: number; y: number } | { kind: "other"; x: number; y: number };
+/** A Diagram waiting on "Delete 'API'?", with what goes with it. */
+type Confirm = { item: TreeItem; notes: string[] };
 
 /** The Other row's key (a View id never starts with #). */
 const OTHER = "#other";
@@ -17,8 +19,9 @@ const OTHER = "#other";
 /**
  * The Diagrams panel: every View in the project as a tree (System Overview,
  * its Sub Views by link, and the rest under Other). Click one to open it; the
- * open one is highlighted. "+" adds a Diagram; a row's menu renames or deletes
- * it. Deleting asks first and keeps the View in its versions: Deleted lists
+ * open one is highlighted. "+" (at the top, or on Other) adds a Diagram; a row's
+ * menu or right-click opens, renames or deletes it. Deleting asks first, naming
+ * the modules that link to it (the links go), and keeps the View in its versions: Deleted lists
  * them, each with Restore. What is open or closed is kept per project; the
  * open View's branch opens to show it. Keyboard: arrows, Enter opens, F2 renames.
  */
@@ -38,7 +41,7 @@ export function DiagramsTree(props: {
   const [home, setHome] = useState<string | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<TreeItem | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [closed, setClosed] = useStoredSet(`sv.tree.diagrams.${props.project}`);
   const root = useRef<HTMLDivElement>(null);
   const [showDeleted, setShowDeleted] = useState(false);
@@ -77,6 +80,15 @@ export function DiagramsTree(props: {
     run(async () => {
       if (!name.trim() || name.trim() === item.name) return;
       await api.save({ ...(await api.get(item.ref)), name: name.trim() });
+    });
+  /** Ask first, naming each module that links to it: those links go with it. */
+  const askDelete = (item: TreeItem) =>
+    run(async () => {
+      const from = views.filter((v) => v.ref !== item.ref && v.links?.includes(item.ref));
+      const notes: string[] = [];
+      for (const f of from)
+        for (const m of (await api.get(f.ref)).modules) if (m.linked_view_id === item.ref) notes.push(`Linked from ${f.name} › ${m.name}; the link will be removed.`);
+      setConfirm({ item, notes });
     });
   const remove = (item: TreeItem) =>
     run(async () => {
@@ -140,6 +152,7 @@ export function DiagramsTree(props: {
         aria-selected={active}
         aria-expanded={r.children > 0 ? !isClosed : undefined}
         aria-current={active ? "page" : undefined}
+        onContextMenu={(e) => setMenu({ kind: "item", item: i, key: r.key, ...menuAtPointer(e) })}
       >
         {r.children > 0 ? (
           <button
@@ -177,7 +190,7 @@ export function DiagramsTree(props: {
           data-testid="sv-tree-more"
           tabIndex={-1}
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => setMenu({ item: i, key: r.key, ...menuAt(e.currentTarget) })}
+          onClick={(e) => setMenu({ kind: "item", item: i, key: r.key, ...menuAt(e.currentTarget) })}
         >
           <Ellipsis size={15} aria-hidden />
         </button>
@@ -218,6 +231,7 @@ export function DiagramsTree(props: {
               tabIndex={-1}
               aria-level={1}
               aria-expanded={!closed.has(OTHER)}
+              onContextMenu={(e) => setMenu({ kind: "other", ...menuAtPointer(e) })}
             >
               <button
                 type="button"
@@ -231,6 +245,17 @@ export function DiagramsTree(props: {
               </button>
               <h3 title="Other">Other</h3>
               <span className="sv-count-muted">{new Set(other.map((r) => r.item.ref)).size}</span>
+              <button
+                type="button"
+                className="sv-icon-btn sv-tree-add"
+                aria-label="Add to Other"
+                title="New diagram"
+                data-testid="sv-tree-add"
+                tabIndex={-1}
+                onClick={() => void add()}
+              >
+                <Plus size={15} aria-hidden />
+              </button>
             </div>
             {!closed.has(OTHER) && (
               <ul className="sv-tree-items sv-diagram-tree" role="group">
@@ -258,19 +283,29 @@ export function DiagramsTree(props: {
           data-testid="sv-tree-menu"
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), props.onOpenView(menu.item.ref))}>
-            Open
-          </li>
-          <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), setEditing(menu.key))}>
-            Rename
-          </li>
-          <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), setConfirm(menu.item))}>
-            Delete
-          </li>
+          {menu.kind === "other" ? (
+            <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), void add())}>
+              New diagram
+            </li>
+          ) : (
+            <>
+              <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), props.onOpenView(menu.item.ref))}>
+                Open
+              </li>
+              <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), setEditing(menu.key))}>
+                Rename
+              </li>
+              <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), void askDelete(menu.item))}>
+                Delete
+              </li>
+            </>
+          )}
         </ul>
       )}
 
-      {confirm && <ConfirmDelete name={confirm.name} onCancel={() => setConfirm(null)} onDelete={() => (setConfirm(null), void remove(confirm))} />}
+      {confirm && (
+        <ConfirmDelete name={confirm.item.name} notes={confirm.notes} onCancel={() => setConfirm(null)} onDelete={() => (setConfirm(null), void remove(confirm.item))} />
+      )}
     </aside>
   );
 }
