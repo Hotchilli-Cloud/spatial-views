@@ -1340,6 +1340,11 @@ body,
   white-space: nowrap;
   pointer-events: none;
 }
+/* Cut short: hover for the whole label. */
+.sv-edge-label[title] {
+  pointer-events: auto;
+  cursor: default;
+}
 .sv-edge-label.is-selected {
   border-color: #93c5fd;
   color: #1d4ed8;

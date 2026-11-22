@@ -71,8 +71,9 @@ export function OrthoEdge({ id, data, selected, markerEnd, style, interactionWid
             data-testid="sv-edge-label"
             data-edge={id}
             style={at(route.label)}
+            title={route.labelText ? label : undefined}
           >
-            {label}
+            {route.labelText ?? label}
           </div>
         )}
         {segs.map((i) => {

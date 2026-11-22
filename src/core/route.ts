@@ -36,8 +36,10 @@ export interface Route {
   points: XY[];
   sourceSide: Side;
   targetSide: Side;
-  /** Where the one label goes: the middle of the longest segment that keeps it off every module. */
+  /** Where the one label goes: clear of every module and every other label (see placeLabels). */
   label?: XY;
+  /** The label as drawn, when it had to be cut short (with an ellipsis); the full text is its tooltip. */
+  labelText?: string;
 }
 
 /** How far a route runs straight out of a side before it may turn. */
@@ -145,20 +147,131 @@ const hits = (p: XY, w: number, h: number, r: Rect) =>
 /** A label's box, roughly: 7px a character at 12px, plus padding. */
 export const labelSize = (label: string) => ({ w: label.length * 7 + 14, h: 20 });
 
+/** The longest label drawn in full; a longer one is cut with an ellipsis (the whole text is its tooltip). */
+export const LABEL_MAX = 24;
+
+/** A label cut to `max` characters, ending in an ellipsis. */
+export function fitLabel(label: string, max = LABEL_MAX): string {
+  return label.length <= max ? label : `${label.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+}
+
+/** Room kept clear round a label: from modules, and from other labels. */
+const LABEL_GAP = 4;
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+const boxAt = (p: XY, w: number, h: number): Box => ({ x: p.x - w / 2, y: p.y - h / 2, w, h });
+const overlaps = (a: Box, b: Box, gap: number) =>
+  a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+/** Does the segment a–b (horizontal or vertical) run through the box? */
+const crosses = (a: XY, b: XY, r: Box) =>
+  Math.max(a.x, b.x) > r.x && Math.min(a.x, b.x) < r.x + r.w && Math.max(a.y, b.y) > r.y && Math.min(a.y, b.y) < r.y + r.h;
+
+interface Candidate {
+  at: XY;
+  score: number;
+}
+
+/**
+ * Every place a label could go on a path, best first by its own merits: on a
+ * segment (the longer the better, the nearer its middle the better, wholly on
+ * the segment rather than past its ends), then beside a segment (nudged off
+ * the line) when nothing on it is free.
+ */
+function labelCandidates(points: readonly XY[], w: number, h: number): Candidate[] {
+  const segs = points.slice(1).map((b, i) => ({ a: points[i]!, b, len: segLen(points[i]!, b) }));
+  const longest = Math.max(0, ...segs.map((s) => s.len));
+  const out: Candidate[] = [];
+  for (const { a, b, len } of segs) {
+    if (len < 1) continue;
+    const horizontal = near(a.y, b.y);
+    const along = horizontal ? w : h; // the label's extent along the segment
+    const dir = { x: Math.sign(b.x - a.x), y: Math.sign(b.y - a.y) };
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    // Along the segment, out from its middle in 10px steps (both ways).
+    const offsets = [0];
+    for (let d = 10; d <= len / 2; d += 10) offsets.push(d, -d);
+    for (const d of offsets) {
+      const p = { x: mid.x + dir.x * d, y: mid.y + dir.y * d };
+      const room = len / 2 - Math.abs(d); // from p to the nearer end
+      const onLine = room >= along / 2 + 2;
+      const base = (longest - len) * 0.05 + Math.abs(d) * 0.2 + (onLine ? 0 : 40);
+      out.push({ at: p, score: base });
+      // Beside the line: nudged off it, either side.
+      for (const side of [1, -1]) {
+        const q = horizontal ? { x: p.x, y: p.y + side * (h / 2 + 4) } : { x: p.x + side * (w / 2 + 4), y: p.y };
+        out.push({ at: q, score: base + 25 });
+      }
+    }
+  }
+  return out.sort((p, q) => p.score - q.score);
+}
+
 /** The middle of the longest segment whose label box clears every module (else the longest). */
 export function labelPoint(points: readonly XY[], label: string, rects: readonly Rect[]): XY | undefined {
   if (points.length < 2) return undefined;
   const { w, h } = labelSize(label);
-  const segs = points
-    .slice(1)
-    .map((b, i) => ({ a: points[i]!, b, len: segLen(points[i]!, b) }))
-    .sort((p, q) => q.len - p.len);
-  const mid = (s: { a: XY; b: XY }) => ({ x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2 });
-  for (const s of segs) {
-    const m = mid(s);
-    if (!rects.some((r) => hits(m, w, h, r))) return m;
+  const cands = labelCandidates(points, w, h);
+  const free = cands.find((c) => !rects.some((r) => overlaps(boxAt(c.at, w, h), r, LABEL_GAP)));
+  // No segment to sit on (both ends at one point): the first point.
+  return (free ?? cands[0])?.at ?? { ...points[0]! };
+}
+
+/**
+ * Place every label on a View at once, so none overlaps a module or another
+ * label. Each takes the best free place on its own path (see labelCandidates),
+ * crossing as few other lines as it can; one with no free place in full is
+ * cut shorter (with an ellipsis) and tried again. Sets `label` (where) and
+ * `labelText` (what is drawn) on each route.
+ */
+export function placeLabels(routes: ReadonlyMap<string, Route>, edges: readonly EdgeInput[], rects: readonly Rect[]): void {
+  const placed: Box[] = [];
+  // The modules' extent: the canvas fits it to the screen, so a label past it may be cut off at the edge.
+  const ext = rects.length
+    ? {
+        x0: Math.min(...rects.map((r) => r.x)),
+        y0: Math.min(...rects.map((r) => r.y)),
+        x1: Math.max(...rects.map((r) => r.x + r.w)),
+        y1: Math.max(...rects.map((r) => r.y + r.h)),
+      }
+    : null;
+  const outside = (b: Box) => (ext ? b.x < ext.x0 || b.y < ext.y0 || b.x + b.w > ext.x1 || b.y + b.h > ext.y1 : false);
+  const lines = [...routes.values()].map((r) => ({ id: r.id, pts: r.points }));
+  const lineHits = (id: string, b: Box) =>
+    lines.reduce((n, l) => (l.id === id ? n : n + (l.pts.slice(1).some((q, i) => crosses(l.pts[i]!, q, b)) ? 1 : 0)), 0);
+  // Long labels first (they have the fewest places), then in View order.
+  const order = edges.filter((e) => e.label && routes.has(e.id)).sort((p, q) => q.label!.length - p.label!.length);
+  for (const e of order) {
+    const route = routes.get(e.id)!;
+    if (route.points.length < 2) continue;
+    let best: { at: XY; text: string; box: Box; score: number } | undefined;
+    for (const max of [LABEL_MAX, 16, 10]) {
+      const text = fitLabel(e.label!, max);
+      const { w, h } = labelSize(text);
+      for (const c of labelCandidates(route.points, w, h)) {
+        if (best && c.score >= best.score) break; // sorted: nothing later beats it
+        const b = boxAt(c.at, w, h);
+        if (rects.some((r) => overlaps(b, r, LABEL_GAP)) || placed.some((p) => overlaps(b, p, LABEL_GAP))) continue;
+        const score = c.score + lineHits(e.id, b) * 40 + (outside(b) ? 50 : 0) + (text === e.label ? 0 : 60);
+        if (!best || score < best.score) best = { at: c.at, text, box: b, score };
+      }
+      if (best) break;
+    }
+    if (!best) {
+      // Nowhere free even cut short: the middle of the longest segment, cut short.
+      const text = fitLabel(e.label!, 10);
+      const { w, h } = labelSize(text);
+      const at = labelPoint(route.points, text, rects)!;
+      best = { at, text, box: boxAt(at, w, h), score: Infinity };
+    }
+    placed.push(best.box);
+    route.label = best.at;
+    if (best.text !== e.label) route.labelText = best.text;
   }
-  return mid(segs[0]!);
 }
 
 /** A connection from a module to itself: out of the right side, round the corner, into the top. */
@@ -284,13 +397,9 @@ export function routeAll(rects: ReadonlyMap<string, Rect>, edges: readonly EdgeI
       else points = [sp, ...orthogonal(s1, axisOf(sourceSide), bends, t1, axisOf(targetSide), s.mid), tp];
     }
     points = simplify(points);
-    const route: Route = { id: e.id, points, sourceSide, targetSide };
-    if (e.label) {
-      const at = labelPoint(points, e.label, all);
-      if (at) route.label = at;
-    }
-    out.set(e.id, route);
+    out.set(e.id, { id: e.id, points, sourceSide, targetSide });
   }
+  placeLabels(out, edges, all);
   return out;
 }
 
