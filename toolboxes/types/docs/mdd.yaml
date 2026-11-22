@@ -1,0 +1,19 @@
+name: MDD
+description: Module design - how it is built (components, stores, APIs, rules).
+icon: layers
+folder: specs/mdd
+title: "New MDD"
+template: |
+  # {{title}}
+
+  ## Responsibilities
+
+  ## Components
+
+  ## Stores
+
+  ## APIs
+
+  ## Rules
+
+  ## Required state

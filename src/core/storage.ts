@@ -255,6 +255,19 @@ export class ViewStore extends JsonDir<View> {
     return ops;
   }
 
+  /**
+   * Delete a View (the Project panel's Delete). It is kept as a version first
+   * (when the newest version isn't it already), so it can be restored.
+   */
+  async delete(id: string, by?: string): Promise<void> {
+    const cur = await this.liveGet(this.check(id));
+    const who = by || this.actor();
+    await withVersion(this.ref.storage, async () => {
+      const keep = await this.versions.op(id, cur, { by: who, note: "deleted" });
+      return [...(keep ? [keep] : []), { op: "delete", kind: "view", project: this.ref.project, id } as Op];
+    }, who);
+  }
+
   /** Restore: write version `n` as a new version ("restored from vN"). Nothing is deleted. */
   async restore(id: string, n: number, opts: SaveMeta = {}): Promise<View> {
     const v = await this.versions.get(this.check(id), n);
@@ -508,6 +521,22 @@ export class DocFiles {
       return rel;
     }
     await this.commit([{ rel, text, expected: undefined }], by ? { by } : {});
+    return rel;
+  }
+
+  /**
+   * Delete a doc. Its text is kept as a version first (when the newest version
+   * isn't it already), so it can be restored from its history.
+   */
+  async remove(path: string, by?: string): Promise<string> {
+    const rel = this.rel(path);
+    const cur = await this.liveItem(rel);
+    if (!cur) throw new NotFoundError(`no doc ${rel}`);
+    const who = by || this.actor();
+    await withVersion(this.ref.storage, async () => {
+      const keep = await this.history.op(rel, cur.value, { by: who, note: "deleted" });
+      return [...(keep ? [keep] : []), { op: "delete", kind: "doc", project: this.ref.project, id: rel } as Op];
+    }, who);
     return rel;
   }
 

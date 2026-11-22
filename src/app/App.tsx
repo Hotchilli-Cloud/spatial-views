@@ -35,6 +35,10 @@ import { ProjectSelect, SourcesPanel } from "./Projects.js";
 import { SettingsPanel } from "./Settings.js";
 import { useTheme } from "./theme.js";
 import type { ProjectListing } from "./api.js";
+import { RightBar, type BarPanel } from "./RightBar.js";
+import { ProjectPanel } from "./ProjectPanel.js";
+import { DocEditor } from "./DocEditor.js";
+import type { ProjectTree, TreeItem } from "./api.js";
 import { DiffCanvas, ApprovalReview, viewDiffOf } from "./Approvals.js";
 import { addChild, arrived, discard, edit, isDirty, openDraft, pinOp, pinsWith, same, summaryOf, type Draft } from "./draft.js";
 import { ArrowLeft, ChevronLeft, ChevronRight, ClipboardCheck, FileText, FolderGit2, LassoSelect, LayoutGrid, Lock, LockOpen, Maximize, Settings as SettingsIcon, Target, X, ZoomIn, ZoomOut } from "lucide-react";
@@ -81,6 +85,18 @@ export function App(props: AppProps) {
   const [exp, setExp] = useState(false);
   /** The toolboxes (toolboxes/*.yaml: built-in, user, project), one icon each on the bar. */
   const [toolbox, setToolbox] = useState<ToolboxData | null>(null);
+  /**
+   * The right-hand icon bar: its open panel and whether it is collapsed. With Properties on (the default),
+   * the Properties panel slides out whenever something is selected; the bar's Properties icon turns that off.
+   */
+  const [bar, setBar] = useState<BarPanel | null>("properties");
+  const [barCollapsed, setBarCollapsed] = useState(false);
+  /** The Project panel's tree, and the project doc open beside the canvas. */
+  const [tree, setTree] = useState<ProjectTree | null>(null);
+  const [openDoc, setOpenDoc] = useState<{ path: string; name: string } | null>(null);
+  const refreshTree = useCallback(async () => {
+    setTree(await api.tree());
+  }, []);
   // A toolbox file with a mistake (new since the last load) shows as a toast naming the file and line.
   const toolboxErrors = useRef<Set<string>>(new Set());
   const refreshToolbox = useCallback(
@@ -389,6 +405,21 @@ export function App(props: AppProps) {
     });
     return () => es.close();
   }, [refreshViews, refreshSide, refreshPending, goTo, show, refreshToolbox, update, leave]);
+
+  // The bar's panels and an open doc take width from the canvas too: fit the View to it again.
+  const sideLayout = `${bar}|${barCollapsed}|${openDoc ? 1 : 0}`;
+  const firstLayout = useRef(true);
+  useEffect(() => {
+    if (firstLayout.current) return void (firstLayout.current = false);
+    const t = setTimeout(() => void flow.current?.fitView({ duration: 150 }), 200);
+    return () => clearTimeout(t);
+  }, [sideLayout]);
+
+  // The Project panel reads the tree when it opens and again on every live change.
+  useEffect(() => {
+    if (bar !== "project") return;
+    void refreshTree().catch(() => undefined);
+  }, [bar, changeCount, refreshTree]);
 
   // Closing the tab or reloading with unsaved changes: the browser asks.
   useEffect(() => {
@@ -1012,21 +1043,9 @@ export function App(props: AppProps) {
             <Icon icon={ClipboardCheck} />
             Approvals{pending > 0 && <span className="sv-count" data-testid="sv-pending" aria-label={`${pending} pending`}>{pending}</span>}
           </button>
-          <button
-            type="button"
-            className={`sv-tool${!review && top?.kind === "settings" ? " is-on" : ""}`}
-            aria-pressed={!review && top?.kind === "settings"}
-            onClick={() => {
-              // Settings lives on the canvas side: leave the review screen to show it.
-              if (review) return setReview(null), setPanel([{ kind: "settings" }]);
-              togglePanel("settings");
-            }}
-          >
-            <Icon icon={SettingsIcon} />
-            Settings
-          </button>
         </div>
       </header>
+      <div className="sv-main">
       {review && (
         <ApprovalReview
           views={allViews}
@@ -1288,8 +1307,18 @@ export function App(props: AppProps) {
             </div>
           )}
         </main>
+        {openDoc && (
+          <DocEditor
+            key={openDoc.path}
+            path={openDoc.path}
+            name={openDoc.name}
+            onClose={() => setOpenDoc(null)}
+            onSaved={() => void refreshTree().catch(() => undefined)}
+            onError={show}
+          />
+        )}
         {/* Over the canvas, left of the Toolbox bar; it steps aside while Docs, Sources or a doc is open. */}
-        {view && !seq && propsShown && !top && (
+        {view && !seq && propsShown && !top && bar === "properties" && !barCollapsed && (
           <Properties
             key={`${view.id}:${propsTarget.module?.id ?? propsTarget.connection?.id ?? (propsTarget.many ? "many" : "view")}`}
             view={view}
@@ -1384,7 +1413,44 @@ export function App(props: AppProps) {
             </div>
           </aside>
         )}
+        {bar === "project" && !top && !barCollapsed && (
+          <ProjectPanel
+            tree={tree}
+            activeView={view?.id ?? null}
+            activeDoc={openDoc?.path ?? null}
+            onOpenDoc={(i: TreeItem) => setOpenDoc({ path: i.ref, name: i.name })}
+            onOpenView={(id) => leave(() => void goTo([id]))}
+            onChanged={async () => {
+              await Promise.all([refreshTree(), refreshViews()]);
+            }}
+            onDeleted={(i: TreeItem) => {
+              if (i.kind === "doc" && openDoc?.path === i.ref) setOpenDoc(null);
+              if (i.kind === "view" && view?.id === i.ref)
+                void refreshViews().then(async (list) => {
+                  // The deleted View was open: go to the project's System Overview.
+                  const next = homeOf(list, await fetchHome(api.home));
+                  if (next) void goTo([next.id], { mode: "replace" });
+                  else update(() => null);
+                });
+              show(`Deleted ${i.name}`);
+            }}
+            onError={show}
+            onClose={() => setBar(null)}
+          />
+        )}
         {view && <Toolbox toolbox={toolbox} />}
+      </div>
+      <RightBar
+        open={review || top ? null : bar}
+        collapsed={barCollapsed}
+        onOpen={(p) => (setReview(null), setPanel([]), setBar(p))}
+        onSettings={() => {
+          // Settings is a panel on the canvas side: leave the review screen to show it.
+          if (review) return setReview(null), setPanel([{ kind: "settings" }]);
+          togglePanel("settings");
+        }}
+        onCollapse={setBarCollapsed}
+      />
       </div>
 
       {viewMenu && view && (

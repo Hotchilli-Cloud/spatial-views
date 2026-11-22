@@ -50,6 +50,24 @@ export interface ChangeDoc extends Omit<ChangeEntry, "progress"> {
   deltas: { capability: string; path: string; text: string; ops: string[] }[];
 }
 
+export interface TreeFolder {
+  id: string;
+  name: string;
+}
+export interface TreeItem {
+  kind: "doc" | "view";
+  ref: string;
+  name: string;
+  folder: string;
+  doc_type?: string;
+}
+export interface ProjectTree {
+  folders: TreeFolder[];
+  items: TreeItem[];
+  deleted: TreeItem[];
+  doc_types: { id: string; name: string; description?: string; icon: string }[];
+}
+
 export interface ApprovalSummary {
   id: string;
   /** People's number for it: #12. */
@@ -124,6 +142,20 @@ export const api = {
   importDocs: (path: string) =>
     send("POST", "/api/import", { path }).then((r) => json<{ source: string; docs: string[]; flowcharts: unknown[] }>(r)),
   draftView: (path: string, index: number) => send("POST", "/api/draft-view", { path, index }).then((r) => json<View>(r)),
+
+  /** The Project panel: folders, docs and Views, deleted items, and the doc types. */
+  tree: () => fetch("/api/tree").then((r) => json<ProjectTree>(r)),
+  saveFolders: (folders: { id?: string; name: string }[]) => send("PUT", "/api/tree/folders", { folders }).then((r) => json<TreeFolder[]>(r)),
+  place: (kind: "doc" | "view", ref: string, folder: string) => send("POST", "/api/tree/place", { kind, ref, folder }).then((r) => json<{ ok: true }>(r)),
+  newTreeDoc: (type: string, folder: string, title?: string) =>
+    send("POST", "/api/tree/new-doc", { type, folder, ...(title ? { title } : {}) }).then((r) => json<TreeItem>(r)),
+  newView: (folder: string, name?: string) => send("POST", "/api/tree/new-view", { folder, ...(name ? { name } : {}) }).then((r) => json<View>(r)),
+  restore: (kind: "doc" | "view", ref: string) => send("POST", "/api/tree/restore", { kind, ref }).then((r) => json<{ ok: true }>(r)),
+  projectDoc: (path: string) => fetch(`/api/project-doc?path=${encodeURIComponent(path)}`).then((r) => json<{ path: string; text: string }>(r)),
+  saveDoc: (path: string, text: string) => send("PUT", `/api/doc?path=${encodeURIComponent(path)}`, { text }).then((r) => json<{ path: string }>(r)),
+  deleteDoc: (path: string) => send("POST", "/api/doc/delete", { path }).then((r) => json<{ path: string }>(r)),
+  renameDoc: (path: string, title: string) => send("POST", "/api/doc/rename", { path, title }).then((r) => json<{ path: string }>(r)),
+  deleteView: (id: string) => send("POST", `/api/views/${encodeURIComponent(id)}/delete`, {}).then((r) => json<{ ok: true }>(r)),
 
   storage: () => fetch("/api/storage").then((r) => json<StorageInfo>(r)),
   saveStorage: (body: { kind: StorageKind; url?: string }) => send("PUT", "/api/storage", body).then((r) => json<StorageInfo>(r)),

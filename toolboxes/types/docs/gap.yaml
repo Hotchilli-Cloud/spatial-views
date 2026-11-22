@@ -1,0 +1,15 @@
+name: Gap
+description: One outcome to build - its intent, the modules it touches and when it is done.
+icon: flag
+folder: specs/gaps
+title: "New Gap"
+template: |
+  # {{title}}
+
+  ## Intent
+
+  ## Modules
+
+  ## Acceptance
+
+  - [ ]
