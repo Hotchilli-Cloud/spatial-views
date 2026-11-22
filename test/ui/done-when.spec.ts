@@ -38,13 +38,15 @@ test.beforeAll(async () => {
   // The M0 flow: AI changes apply directly (approvals.spec.ts covers the review flow).
   mkdirSync(join(repo, ".spatial"), { recursive: true });
   writeFileSync(join(repo, ".spatial", "settings.json"), JSON.stringify({ ai_changes: "direct", follow: true }));
-  canvas = spawn(process.execPath, [CLI, "--port", String(PORT), "--dir", repo], { stdio: "ignore" });
+  // Gaps and the lasso are experimental: both the canvas and the MCP server run with the flag on.
+  const env = { ...process.env, SPATIAL_VIEWS_EXPERIMENTAL: "1" } as Record<string, string>;
+  canvas = spawn(process.execPath, [CLI, "--port", String(PORT), "--dir", repo], { stdio: "ignore", env });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`http://127.0.0.1:${PORT}/api/views`).then((r) => r.ok, () => false)) break;
     await new Promise((r) => setTimeout(r, 100));
   }
   ai = new Client({ name: "editor", version: "0.0.0" });
-  await ai.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, "mcp", "--dir", repo] }));
+  await ai.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, "mcp", "--dir", repo], env }));
 });
 
 test.afterAll(async () => {

@@ -39,18 +39,19 @@ import { Session, Workspace } from "../core/home.js";
 import { VERSION } from "../core/version.js";
 import { viewToXml } from "../core/xml.js";
 import { PROJECT_TOOL_NAMES, registerProjectTools } from "./project-tools.js";
-import { parseSkill, SKILL_NAMES } from "../core/skills.js";
+import { parseSkill, skillNames, skillText } from "../core/skills.js";
+import { experimental } from "../core/flags.js";
 
 /**
  * The Skills, served as MCP prompts, so a global install needs no per-repo
  * rule files: Cursor, Claude Code and Windsurf list them from the server.
  */
-function registerSkillPrompts(server: McpServer): void {
+function registerSkillPrompts(server: McpServer, exp: boolean): void {
   const dir = fileURLToPath(new URL("../../skills/claude/", import.meta.url));
-  for (const name of SKILL_NAMES) {
+  for (const name of skillNames(exp)) {
     let skill;
     try {
-      skill = parseSkill(readFileSync(join(dir, name, "SKILL.md"), "utf8"));
+      skill = parseSkill(skillText(readFileSync(join(dir, name, "SKILL.md"), "utf8"), exp));
     } catch {
       continue; // not bundled (a partial install): the tools still work
     }
@@ -77,6 +78,8 @@ export interface ServerOptions {
   home?: string;
   /** Share a session (and so the active project) with someone else, such as the canvas. */
   session?: Session;
+  /** Serve the experimental tools (Gaps, swim lanes). Default: SPATIAL_VIEWS_EXPERIMENTAL=1. */
+  experimental?: boolean;
 }
 
 /** Every tool the server registers (PRD §7, plus link_module / unlink_module, plus the §9 Project tools). */
@@ -107,6 +110,12 @@ export const TOOL_NAMES = [
   "get_approval",
   ...PROJECT_TOOL_NAMES,
 ] as const;
+
+/** Tools served only with SPATIAL_VIEWS_EXPERIMENTAL=1: Gaps and swim lanes. */
+export const EXPERIMENTAL_TOOLS: readonly string[] = ["create_gap", "list_gaps", "update_gap", "get_context", "set_lanes", "assign_lane"];
+
+/** The tools a server serves, with or without the experimental flag. */
+export const toolNames = (exp = experimental()): string[] => TOOL_NAMES.filter((t) => exp || !EXPERIMENTAL_TOOLS.includes(t));
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const json = (data: unknown) => text(JSON.stringify(data, null, 2));
@@ -140,6 +149,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   const session =
     opts.session ?? new Session(opts.global ? { ...(opts.home ? { home: opts.home } : {}) } : { repo: opts.root ?? process.cwd(), ...(opts.home ? { home: opts.home } : {}) });
   const server = new McpServer({ name: "spatial-views", version: VERSION });
+  const exp = opts.experimental ?? experimental();
   // The tool being run, and the Approval it wrote to (if any).
   const call = new AsyncLocalStorage<{ tool: string; approval?: string }>();
   // One Staging per project: this session's writes in a project wait in that project's Approvals.
@@ -169,8 +179,11 @@ export function createServer(opts: ServerOptions = {}): McpServer {
 
   // Every tool runs with its name in `call`; a reply to a staged write says so.
   const register = server.registerTool.bind(server);
+  // Without the experimental flag, the Gap and lane tools are not served at all.
   server.registerTool = ((name: string, config: unknown, cb: (...a: unknown[]) => unknown) =>
-    register(name, config as never, (async (...a: unknown[]) => {
+    !exp && EXPERIMENTAL_TOOLS.includes(name)
+      ? undefined
+      : register(name, config as never, (async (...a: unknown[]) => {
       const ctx = { tool: name } as { tool: string; approval?: string };
       const res = (await call.run(ctx, () => cb(...a))) as { content?: { type: string; text: string }[]; isError?: boolean };
       if (ctx.approval && !res?.isError && Array.isArray(res?.content))
@@ -715,8 +728,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
 
   // ---- Projects (M1) ----------------------------------------------------------
 
-  registerProjectTools(server, session, guard, json, text, ws);
-  registerSkillPrompts(server);
+  registerProjectTools(server, session, guard, json, text, ws, async () => !!(await staging().current()));
+  registerSkillPrompts(server, exp);
 
   return server;
 }

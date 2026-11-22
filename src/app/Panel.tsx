@@ -289,7 +289,7 @@ export function ChangeView(props: { id: string }) {
   );
 }
 
-export function ModulePanel(props: { info: ModuleInfo; onOpen: (p: PanelState) => void; onGap: (g: Gap) => void }) {
+export function ModulePanel(props: { info: ModuleInfo; onOpen: (p: PanelState) => void; onGap: (g: Gap) => void; showGaps?: boolean }) {
   const { info } = props;
   const openPath = (p: string) => {
     const id = changeIdOf(p);
@@ -307,11 +307,13 @@ export function ModulePanel(props: { info: ModuleInfo; onOpen: (p: PanelState) =
           <Row key={p} label={p} onClick={() => openPath(p)} />
         ))}
       </Section>
-      <Section title="Open Gaps" count={info.gaps.length} empty="No open Gaps.">
-        {info.gaps.map((g) => (
-          <Row key={g.id} label={g.title} meta={<StateChip state={g.state} />} onClick={() => props.onGap(g)} />
-        ))}
-      </Section>
+      {props.showGaps !== false && (
+        <Section title="Open Gaps" count={info.gaps.length} empty="No open Gaps.">
+          {info.gaps.map((g) => (
+            <Row key={g.id} label={g.title} meta={<StateChip state={g.state} />} onClick={() => props.onGap(g)} />
+          ))}
+        </Section>
+      )}
       {info.history.length > 0 && (
         <Section title="History">
           {info.history.map((h) => (

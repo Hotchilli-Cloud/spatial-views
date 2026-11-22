@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { promisify } from "node:util";
-import { SKILL_NAMES, shellQuote } from "./skills.js";
+import { readSkillFile, shellQuote, skillNames } from "./skills.js";
 
 /**
  * `npx spatial-views setup` (PRD §9.1): one global install. It adds one
@@ -128,13 +128,13 @@ export async function setup(opts: SetupOptions): Promise<string[]> {
   }
 
   if (opts.ides.includes("claude") && opts.skillsDir) {
-    for (const n of SKILL_NAMES) {
+    for (const n of skillNames()) {
       const file = join(home, ".claude", "skills", n, "SKILL.md");
       if ((await exists(file)) && !o.force) {
         log.push(`kept     ${file} (exists; --force replaces it)`);
         continue;
       }
-      if (!o.dryRun) await writeAtomic(file, await readFile(join(opts.skillsDir, "claude", n, "SKILL.md"), "utf8"));
+      if (!o.dryRun) await writeAtomic(file, await readSkillFile(opts.skillsDir, n));
       log.push(`${o.dryRun ? "would write" : "wrote"}    ${file}`);
     }
   }
