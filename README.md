@@ -169,12 +169,16 @@ Gaps, Features, the lasso (Make Gap, Make Feature) and the work-split and drift-
 
 ## Troubleshooting
 
-**Cursor on WSL.** When Cursor on Windows is connected to WSL, it starts MCP servers on the Windows side, so the `spatial-views` tools never show up. Run `npx spatial-views setup` inside WSL: it detects WSL and writes the Windows-side `%USERPROFILE%\.cursor\mcp.json` (and Windsurf's) in this form:
+**Cursor on WSL.** Run `npx spatial-views setup` inside WSL. It detects WSL and writes two entries in the Windows-side `%USERPROFILE%\.cursor\mcp.json` (and Windsurf's):
 
 ```json
 {
   "mcpServers": {
     "spatial-views": {
+      "command": "/usr/bin/node",
+      "args": ["/home/you/.../dist/cli/index.js", "mcp", "--global"]
+    },
+    "spatial-views-win": {
       "command": "wsl",
       "args": ["bash", "-lc", "npx -y spatial-views mcp --global"]
     }
@@ -182,7 +186,12 @@ Gaps, Features, the lasso (Make Gap, Make Feature) and the work-split and drift-
 }
 ```
 
-If it can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\you` and run it again. Then enable the server under Cursor Settings → MCP. If your repo is not in the default WSL distro, add `"-d", "<distro>"` before `"bash"`. If the tools still do not show up, the agent should stop and say so. It should not write its own MCP client.
+- `spatial-views` is for Cursor in **WSL Remote mode** (a WSL folder, `WSL:` in the corner). Cursor then starts user MCP servers inside WSL, so the entry is the absolute node path and CLI path. The `wsl` form fails there with `spawn wsl EACCES`.
+- `spatial-views-win` is for Cursor on a **plain Windows folder**. Cursor then starts servers on Windows, and `wsl bash -lc` runs the server in WSL.
+
+Enable the one that matches how you open the folder, under Cursor Settings → MCP. Both paths are written as setup found them, so run setup again after you move the clone or change the node version. An older `spatial-views` entry in the `wsl` form is kept unless you pass `--force`.
+
+If it can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\you` and run it again. If your repo is not in the default WSL distro, add `"-d", "<distro>"` before `"bash"` in `spatial-views-win`. If the tools still do not show up, the agent should stop and say so. It should not write its own MCP client.
 
 ## Develop
 
