@@ -55,7 +55,11 @@ describe("the experimental flag", () => {
     for (const t of ["save_report", "suggest_sources", "add_message", "onboarding", "kind: \"sequence\""]) expect(pre, t).not.toContain(t);
     // With the flag, the full Skills come back as written.
     const on = Object.fromEntries((await readSkills(skillsDir, true)).map((s) => [s.name, s]));
+    expect(pre).toContain("No swim lanes, no sequence Views");
     expect(on["pre-audit"]!.body).toContain("`set_lanes`");
+    // Direction, 22 Nov 2026: lanes and sequence Views only when the person asks, even with the flag.
+    expect(on["pre-audit"]!.body).toContain("Work split, only when the person asks for it.");
+    expect(on["pre-audit"]!.body).toContain("Sequence Views only when the person asks");
     expect(on["pre-audit"]!.description).toContain("swim lanes");
     expect(on["post-audit"]!.body).toContain("`create_gap`");
     expect(on["pre-audit"]!.body).toContain("`suggest_sources`");

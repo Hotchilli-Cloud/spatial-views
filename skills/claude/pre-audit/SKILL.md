@@ -1,7 +1,7 @@
 ---
 name: pre-audit
 description: In one go, create the project (if missing) from one or more repos and doc folders, and draw it - the System Overview (one module per repo, connected), a Sub View for each - and pin each doc to the module it describes. Nothing else. Use for "pre-audit <project> <path...>" on an empty or new project.
-description_experimental: In one go, create the project (if missing) from one or more repos, docs and diagram folders, suggest the related repos it points at, and draw the picture - the System Overview, one Repo View per repo, sequence Views for the main flows, swim lanes for the work split - pin the docs, write onboarding.md, and raise a draft Gap for every place docs and code disagree. Use for "pre-audit <project> <path...>" (one path is enough) on an empty or new project.
+description_experimental: In one go, create the project (if missing) from one or more repos, docs and diagram folders, suggest the related repos it points at, and draw the picture - the System Overview and one Repo View per repo (sequence Views and swim lanes only when asked) - pin the docs, write onboarding.md, and raise a draft Gap for every place docs and code disagree. Use for "pre-audit <project> <path...>" (one path is enough) on an empty or new project.
 ---
 
 # pre-audit
@@ -47,13 +47,13 @@ Call `get_project` once and read its spec_format (Settings → Project → Spec 
 4. **Draw.**
    - The **System Overview** (made with the project, one module per repo already): add the stores, queues and outside services the repos use, and connect them with short labels (`https`, `order.created`, `reads`).
    - One **Repo View** per repo (`create_view`, `type: "repo"`, with `from_module` set to its System Overview module): its main parts, with `add_file_pointer` on each module. Write pointers as `<source_id>:<path>`.
-   - A **sequence View** for each main flow, such as checkout (`create_view` with `kind: "sequence"`). Add the participants left to right with `add_module`, then the calls in order with `add_message` (`async` for queues, `reply` for responses).
+   - **Sequence Views only when the person asks** for them (for example "pre-audit X with sequences"): one per main flow, such as checkout (`create_view` with `kind: "sequence"`). Add the participants left to right with `add_module`, then the calls in order with `add_message` (`async` for queues, `reply` for responses).
 5. **Pin.** `pin` each doc to the View or modules it describes. A doc in a source is `<source_id>:<path>`, for example `docs:pbis/PBI-2.md`.
-6. **Work split.** `set_lanes` on the System Overview: one lane per engineer or team (Engineer A, Engineer B, ...), from the docs or a sensible split. `assign_lane` each module. Connections between lanes are drawn as dependencies, showing who waits on whom.
+6. **Work split, only when the person asks for it.** `set_lanes` on the System Overview: one lane per engineer or team (Engineer A, Engineer B, ...), from the docs or a sensible split. `assign_lane` each module. Connections between lanes are drawn as dependencies, showing who waits on whom.
 7. **Onboarding.** `save_report` named `onboarding`: what the system is, its parts, where to start reading (entry points and docs), and the main flows. It is pinned to the System Overview.
 8. **Drift.** Compare the docs and diagrams with the code. Each place they disagree becomes a draft Gap: `create_gap` with `draft: true`, on the modules involved, with a title that says what disagrees (for example "Documented GET /orders/:id is missing in api" or "Queue order.audit in worker is not documented"). Put the evidence in `intent`: the doc and line, and the file and line.
 9. **Record.** `record_audit` with `kind: "pre-audit"` and `report: "onboarding"`. This sets each source's last audit commit.
-10. `open_view` the System Overview, and report: the sources (given and added from suggestions), the Views drawn, the lanes, the docs pinned, the drift Gaps raised, the suggestions not added, and anything you could not place.
+10. `open_view` the System Overview, and report: the sources (given and added from suggestions), the Views drawn, the lanes (if asked), the docs pinned, the drift Gaps raised, the suggestions not added, and anything you could not place.
 
 <!-- /experimental -->
 
@@ -77,6 +77,6 @@ Call `get_project` once and read its spec_format (Settings → Project → Spec 
 - A drift Gap is a draft. A person decides whether the doc or the code is right.
 <!-- /experimental -->
 <!-- default -->
-- Draw and pin, nothing else: no reports, no sequence Views, no changes for drift. If the docs and the code disagree, say so in your report; a person decides which is right.
+- Draw and pin, nothing else: the System Overview and its Sub Views. No swim lanes, no sequence Views, no reports, no changes for drift. If the docs and the code disagree, say so in your report; a person decides which is right.
 <!-- /default -->
 - **Approvals**: a new project, and a View or Doc you make that no person has approved yet, take your writes directly. Only a change to approved content waits, as a draft of that View or Doc: the reply says "pending in Approvals" and where it stands, e.g. "amended pending approval #12 (3 revisions, from v4)", and nothing is live yet. A later write to the same View or Doc amends that same draft (a new revision), so keep working; there is nothing to send. When you are done, tell the person what is waiting in their words ("amended pending approval #12"), and check `get_approval` later for the outcome (approved, approved in part or denied, with any note). If nothing changed, nothing waits.

@@ -90,7 +90,7 @@ Call `get_project` once and read its spec_format (Settings → Project → Spec 
 - Use names a person would use, not file names. Keep each Sub View to 3 to 6 modules.
 - Never write to a source.
 - Read only the project's sources. If a flow leads to a folder that isn't one, say so; don't read it.
-- Draw and pin, nothing else: no reports, no sequence Views, no changes for drift. If the docs and the code disagree, say so in your report; a person decides which is right.
+- Draw and pin, nothing else: the System Overview and its Sub Views. No swim lanes, no sequence Views, no reports, no changes for drift. If the docs and the code disagree, say so in your report; a person decides which is right.
 - **Approvals**: a new project, and a View or Doc you make that no person has approved yet, take your writes directly. Only a change to approved content waits, as a draft of that View or Doc: the reply says "pending in Approvals" and where it stands, e.g. "amended pending approval #12 (3 revisions, from v4)", and nothing is live yet. A later write to the same View or Doc amends that same draft (a new revision), so keep working; there is nothing to send. When you are done, tell the person what is waiting in their words ("amended pending approval #12"), and check `get_approval` later for the outcome (approved, approved in part or denied, with any note). If nothing changed, nothing waits.
 
 ## update-state
