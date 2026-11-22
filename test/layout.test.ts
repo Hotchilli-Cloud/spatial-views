@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { layoutView, moduleSize, placeNew, siblingEdges } from "../src/core/layout.js";
+import { layoutView, moduleSize, placeNew, rows, siblingEdges, typeLayout } from "../src/core/layout.js";
+import { loadTypes } from "../src/core/types.js";
 import { routeAll, type Rect, type XY } from "../src/core/route.js";
 import type { View } from "../src/core/schema.js";
 import { harness, type Harness } from "./mcp-helpers.js";
@@ -38,8 +39,8 @@ function crossings(v: View): string[] {
 }
 
 describe("auto-layout (ELK, layered)", () => {
-  it("lays a chain out left to right, evenly, on the grid, with no overlaps", async () => {
-    const v = await layoutView(view([["a", 0, 0], ["b", 0, 0], ["c", 0, 0]], [["a", "b"], ["b", "c"]]));
+  it("lays a chain out left to right (direction: right), evenly, on the grid, with no overlaps", async () => {
+    const v = await layoutView(view([["a", 0, 0], ["b", 0, 0], ["c", 0, 0]], [["a", "b"], ["b", "c"]]), { direction: "right" });
     const [a, b, c] = v.modules;
     expect(a!.x).toBeLessThan(b!.x);
     expect(b!.x).toBeLessThan(c!.x);
@@ -48,14 +49,14 @@ describe("auto-layout (ELK, layered)", () => {
     expect(noOverlaps(v)).toBe(true);
   });
 
-  it("top down too", async () => {
-    const v = await layoutView(view([["a", 0, 0], ["b", 0, 0]], [["a", "b"]]), { direction: "down" });
+  it("top down by default", async () => {
+    const v = await layoutView(view([["a", 0, 0], ["b", 0, 0]], [["a", "b"]]));
     expect(v.modules[0]!.y).toBeLessThan(v.modules[1]!.y);
   });
 
   it("a connection that skips layers cuts through no module", async () => {
     // a -> b -> c -> d, and a -> d skips two layers: a straight line would run through b and c.
-    const v = await layoutView(view([["a", 0, 0], ["b", 0, 0], ["c", 0, 0], ["d", 0, 0]], [["a", "b"], ["b", "c"], ["c", "d"], ["a", "d"]]));
+    const v = await layoutView(view([["a", 0, 0], ["b", 0, 0], ["c", 0, 0], ["d", 0, 0]], [["a", "b"], ["b", "c"], ["c", "d"], ["a", "d"]]), { direction: "right" });
     expect(crossings(v)).toEqual([]);
     // Only a connection that needs them keeps bends.
     for (const c of v.connections.filter((x) => x.bends)) expect(c.id).toBe("c4");
@@ -68,6 +69,7 @@ describe("auto-layout (ELK, layered)", () => {
         [["gw", 0, 0], ["auth", 0, 0], ["products", 0, 0], ["pricing", 0, 0], ["db", 0, 0]],
         [["gw", "auth"], ["gw", "products"], ["gw", "pricing"], ["products", "db"], ["pricing", "db"]],
       ),
+      { direction: "right" },
     );
     expect(noOverlaps(v)).toBe(true);
     expect(crossings(v)).toEqual([]);
@@ -77,7 +79,7 @@ describe("auto-layout (ELK, layered)", () => {
 
   it("placing new modules moves nothing a person placed, and overlaps nothing", async () => {
     const human = view([["a", 100, 300], ["b", 420, 300], ["n", 0, 0]], [["a", "b"], ["b", "n"]]);
-    const v = await placeNew(human, new Set(["n"]));
+    const v = await placeNew(human, new Set(["n"]), { direction: "right" });
     expect(v.modules.slice(0, 2)).toEqual(human.modules.slice(0, 2));
     const n = v.modules[2]!;
     expect(n.x).toBeGreaterThan(420);
@@ -85,12 +87,70 @@ describe("auto-layout (ELK, layered)", () => {
   });
 
   it("two modules with the same caller stay in one column, even when one calls the other", async () => {
-    const v = await layoutView(view([["api", 0, 0], ["products", 0, 0], ["pricing", 0, 0]], [["api", "products"], ["api", "pricing"], ["products", "pricing"]]));
+    const v = await layoutView(view([["api", 0, 0], ["products", 0, 0], ["pricing", 0, 0]], [["api", "products"], ["api", "pricing"], ["products", "pricing"]]), { direction: "right" });
     const [, products, pricing] = v.modules;
     expect(products!.x).toBe(pricing!.x);
     expect(products!.y).toBeLessThan(pricing!.y);
     expect(crossings(v)).toEqual([]);
     expect([...siblingEdges(v)]).toEqual(["c3"]);
+  });
+
+  it("draws like an architect: one row per tier, frontend at the top, services side by side, data at the bottom, externals to the right", async () => {
+    const types = await loadTypes(null);
+    const v0: View = {
+      id: "v",
+      name: "V",
+      type: "high-level",
+      modules: [
+        // Out of order on purpose: the rows come from the types, not the list.
+        { id: "db", name: "Orders DB", type: "database", x: 0, y: 0 },
+        { id: "stripe", name: "Stripe", type: "external", x: 0, y: 0 },
+        { id: "orders", name: "Orders", type: "service", x: 0, y: 0 },
+        { id: "web", name: "Web app", type: "frontend", x: 0, y: 0 },
+        { id: "gw", name: "Gateway", type: "gateway", x: 0, y: 0 },
+        { id: "api", name: "API", type: "api", x: 0, y: 0 },
+        { id: "auth", name: "Auth", type: "auth", x: 0, y: 0 },
+        { id: "catalogue", name: "Catalogue", type: "service", x: 0, y: 0 },
+        { id: "jobs", name: "Jobs", type: "queue", x: 0, y: 0 },
+        { id: "cache", name: "Cache", x: 0, y: 0 }, // untyped: one below what calls it
+      ],
+      connections: [
+        ["web", "gw"], ["gw", "api"], ["api", "auth"], ["api", "orders"], ["api", "catalogue"],
+        ["orders", "db"], ["orders", "jobs"], ["catalogue", "cache"], ["orders", "stripe"], ["catalogue", "orders"],
+      ].map(([from, to], i) => ({ id: `c${i + 1}`, from: from!, to: to! })),
+    };
+    const hints = typeLayout(v0, types);
+    expect([...hints.aside]).toEqual(["stripe"]);
+    const v = await layoutView(v0, hints);
+    const at = (id: string) => v.modules.find((m) => m.id === id)!;
+    const ys = ["web", "gw", "api", "orders", "jobs", "db"].map((id) => at(id).y);
+    expect([...ys].sort((p, q) => p - q)).toEqual(ys); // top to bottom by tier
+    expect(new Set(ys).size).toBe(ys.length);
+    // Services side by side in one row (Auth too), even when one calls another.
+    expect(at("auth").y).toBe(at("orders").y);
+    expect(at("catalogue").y).toBe(at("orders").y);
+    // Rows evenly spaced.
+    const gaps = ys.slice(1).map((y, i) => y - ys[i]!);
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(10);
+    // The untyped cache goes one row below its caller (with the queue).
+    expect(at("cache").y).toBe(at("jobs").y);
+    // The external sits right of everything else.
+    const right = Math.max(...v.modules.filter((m) => m.id !== "stripe").map((m) => m.x + moduleSize(m, types.find((t) => t.id === m.type)).w));
+    expect(at("stripe").x).toBeGreaterThan(right);
+    expect(noOverlaps(v)).toBe(true);
+    // Connections down the rows leave from the bottom and enter from the top.
+    const rs = new Map(v.modules.map((m) => [m.id, { x: m.x, y: m.y, ...moduleSize(m, types.find((t) => t.id === m.type)) }] as const));
+    const routes = routeAll(rs, v.connections.map((c) => ({ id: c.id, from: c.from, to: c.to, ...(c.bends ? { bends: c.bends } : {}) })));
+    for (const c of v.connections.filter((x) => x.to !== "stripe" && at(x.from).y < at(x.to).y)) {
+      const r = routes.get(c.id)!;
+      expect([r.sourceSide, r.targetSide], `${c.from} -> ${c.to}`).toEqual(["bottom", "top"]);
+    }
+  });
+
+  it("rows leave out tiers nobody uses, and a View with no types is layered by its connections", () => {
+    const v = view([["a", 0, 0], ["b", 0, 0]], [["a", "b"]]);
+    expect(rows(v, {})).toBeNull();
+    expect(rows(v, { tiers: { a: 1, b: 6 } })).toEqual(new Map([["a", 0], ["b", 1]]));
   });
 
   it("leaves sequence Views alone", async () => {
@@ -111,9 +171,9 @@ describe("layout through MCP (layout: auto | keep)", () => {
     await h.call("connect", { view: "shop", from: "API", to: "DB" });
     const v = await h.spatial.views.get("shop");
     expect(v.auto_layout).toBe(true);
-    const x = (id: string) => v.modules.find((m) => m.id === id)!.x;
-    expect(x("web")).toBeLessThan(x("api"));
-    expect(x("api")).toBeLessThan(x("db"));
+    const y = (id: string) => v.modules.find((m) => m.id === id)!.y;
+    expect(y("web")).toBeLessThan(y("api"));
+    expect(y("api")).toBeLessThan(y("db"));
     expect(noOverlaps(v)).toBe(true);
   });
 

@@ -11,7 +11,8 @@ import { drawPlatform, SOURCES } from "../platform-plan";
 /**
  * The demo (Direction, 22 Nov 2026): examples/platform, drawn the way pre-audit
  * draws it, through the real MCP server, on a global install. The System
- * Overview must look like a diagram a senior engineer would put in a deck: the
+ * Overview must look like a diagram a senior engineer would put in a deck (top
+ * down: Frontend, then the API, then the services side by side): the
  * screenshot is compared with the one checked in (platform.spec.ts-snapshots/).
  * Run with --update-snapshots after a deliberate change to the drawing.
  */
@@ -87,9 +88,15 @@ test("the System Overview: Frontend, API, Auth, Products and Pricing, each drill
 
   await page.getByRole("button", { name: "Fit View" }).click();
   await page.waitForTimeout(400);
+  // Drawn as an architect would: Frontend at the top, then the API, then the three services side by side.
+  const box = async (n: string) => (await nodes.filter({ hasText: n }).boundingBox())!;
+  const [fe, api, auth, products, pricing] = await Promise.all(["Frontend", "API", "Auth", "Products", "Pricing"].map(box));
+  expect(fe!.y + fe!.height).toBeLessThan(api!.y);
+  expect(api!.y + api!.height).toBeLessThan(products!.y);
+  for (const s of [auth!, pricing!]) expect(Math.abs(s.y - products!.y)).toBeLessThan(2);
   const canvasArea = page.locator(".sv-canvas");
   if (process.env.SV_SHOTS) await page.screenshot({ path: `${process.env.SV_SHOTS}/platform-system-overview.png` });
-  await expect(canvasArea).toHaveScreenshot("platform-system-overview.png", { maxDiffPixelRatio: 0.01, animations: "disabled" });
+  await expect(canvasArea).toHaveScreenshot("platform-system-overview.png", { maxDiffPixels: 400, animations: "disabled" });
 
   // Drill into Pricing: its Sub View, 3 to 6 typed modules.
   await nodes.filter({ hasText: "Pricing" }).dblclick();

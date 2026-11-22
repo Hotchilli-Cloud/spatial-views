@@ -1,4 +1,4 @@
-import { afterAiChange, typeSizes } from "./layout.js";
+import { afterAiChange, typeLayout } from "./layout.js";
 import { loadTypes } from "./types.js";
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -222,8 +222,7 @@ export class Workspace {
       const v = (await this.overview())!;
       if (!v.modules.some((m) => m.id === r.source.id)) {
         const next = addModule(v, { id: r.source.id, name: r.source.name ?? r.source.id, description: `repo: ${r.source.path}` }).view;
-        const sizes = typeSizes(next, await loadTypes(this.spatial.dataDir));
-        await this.spatial.views.save(await afterAiChange(next, "auto", new Set([r.source.id]), { sizes }));
+        await this.spatial.views.save(await afterAiChange(next, "auto", new Set([r.source.id]), typeLayout(next, await loadTypes(this.spatial.dataDir))));
       }
       module = `${v.id}/${r.source.id}`;
     }

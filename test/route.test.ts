@@ -31,12 +31,12 @@ describe("orthogonal routing", () => {
     expect([r.sourceSide, r.targetSide]).toEqual(["right", "left"]);
   });
 
-  it("offset modules get a clean step: only horizontal and vertical segments, two bends", () => {
-    const r = routeAll(new Map([["a", box(0, 0)], ["b", box(400, 200)]]), [{ id: "c1", from: "a", to: "b" }]).get("c1")!;
+  it("offset modules in one row get a clean step: only horizontal and vertical segments, two bends", () => {
+    const r = routeAll(new Map([["a", box(0, 0)], ["b", box(400, 60)]]), [{ id: "c1", from: "a", to: "b" }]).get("c1")!;
     expect(orthogonalPath(r.points)).toBe(true);
     expect(r.points).toHaveLength(4);
     expect(r.points[0]).toEqual({ x: 160, y: 20 });
-    expect(r.points[3]).toEqual({ x: 400, y: 220 });
+    expect(r.points[3]).toEqual({ x: 400, y: 80 });
     // The vertical run sits half way between the two modules.
     expect(r.points[1]!.x).toBe(280);
   });
@@ -47,8 +47,20 @@ describe("orthogonal routing", () => {
     expect(orthogonalPath(r.points)).toBe(true);
   });
 
+  it("modules in different rows join bottom to top, even well off to the side (a top-down picture)", () => {
+    const api = box(400, 0);
+    for (const x of [0, 160, 640, 800]) {
+      const r = routeAll(new Map([["api", api], ["s", box(x, 150)]]), [{ id: "c1", from: "api", to: "s" }]).get("c1")!;
+      expect([r.sourceSide, r.targetSide], `service at x ${x}`).toEqual(["bottom", "top"]);
+      expect(orthogonalPath(r.points)).toBe(true);
+    }
+    // Too close to turn between them, or far off to one side: side to side.
+    expect(facingSide(api, box(800, 70))).toBe("right");
+    expect(facingSide(api, box(1400, 150))).toBe("right");
+  });
+
   it("spreads several connections on one side, in the order of where they go, so they don't cross", () => {
-    const rects = new Map([["api", box(0, 200)], ["a", box(400, 0)], ["b", box(400, 200)], ["c", box(400, 400)]]);
+    const rects = new Map([["api", box(0, 200)], ["a", box(800, 0)], ["b", box(800, 200)], ["c", box(800, 400)]]);
     const routes = routeAll(rects, [
       { id: "c3", from: "api", to: "c" },
       { id: "c1", from: "api", to: "a" },
@@ -113,13 +125,13 @@ describe("orthogonal routing", () => {
 });
 
 describe("editing bends", () => {
-  const rects = new Map([["a", box(0, 0)], ["b", box(400, 200)]]);
+  const rects = new Map([["a", box(0, 0)], ["b", box(400, 60)]]);
   const route = () => routeAll(rects, [{ id: "c1", from: "a", to: "b" }]).get("c1")!;
 
   it("a double-click adds a bend on the line, and the line keeps its shape", () => {
     const r = route();
-    const bends = addBend(r, { x: 283, y: 120 }); // near the vertical run at x 280
-    expect(bends).toContainEqual({ x: 280, y: 120 });
+    const bends = addBend(r, { x: 283, y: 50 }); // near the vertical run at x 280
+    expect(bends).toContainEqual({ x: 280, y: 50 });
     const again = routeAll(rects, [{ id: "c1", from: "a", to: "b", bends }]).get("c1")!;
     expect(again.points).toEqual(r.points);
   });

@@ -52,7 +52,12 @@ const centre = (r: Rect): XY => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
 const same = (a: XY, b: XY) => near(a.x, b.x) && near(a.y, b.y);
 
-/** The side of `a` that faces `b` (a module or a point): the axis with the wider gap wins. */
+/**
+ * The side of `a` that faces `b` (a module or a point): the axis with the
+ * wider gap wins, except that two modules in different rows (room to turn
+ * between them, and not far off to one side) join bottom to top, as
+ * architects draw a top-down picture.
+ */
 export function facingSide(a: Rect, b: Rect | XY): Side {
   const br: Rect = "w" in b ? b : { x: b.x, y: b.y, w: 0, h: 0 };
   const ca = centre(a);
@@ -61,6 +66,7 @@ export function facingSide(a: Rect, b: Rect | XY): Side {
   const dy = cb.y - ca.y;
   const gapX = Math.abs(dx) - (a.w + br.w) / 2;
   const gapY = Math.abs(dy) - (a.h + br.h) / 2;
+  if ("w" in b && gapY >= 2 * STUB && gapY * 3 >= gapX) return dy >= 0 ? "bottom" : "top";
   if (gapX >= gapY) return dx >= 0 ? "right" : "left";
   return dy >= 0 ? "bottom" : "top";
 }

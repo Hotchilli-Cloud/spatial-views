@@ -10,6 +10,7 @@ types:
     description: A backend service you run.
     icon: lucide:server
     color: blue
+    tier: 4
     properties:
       - { name: language, type: enum, options: [TypeScript, Python, Go, Java, C#, Rust, Other] }
       - { name: runtime, type: string, label: Runtime or host }
@@ -19,6 +20,7 @@ types:
     description: What people use - a web app, a mobile app or a desktop app.
     icon: lucide:monitor-smartphone
     color: violet
+    tier: 1
     properties:
       - { name: framework, type: string, default: React }
       - { name: platform, type: enum, options: [Web, iOS, Android, Desktop], default: Web }
@@ -28,6 +30,7 @@ types:
     description: An API - the contract other parts call.
     icon: lucide:plug
     color: indigo
+    tier: 3
     properties:
       - { name: style, type: enum, options: [REST, GraphQL, gRPC, WebSocket], default: REST }
       - { name: base_path, type: string, label: Base path, default: /api }
@@ -37,6 +40,7 @@ types:
     description: Where data is kept.
     icon: lucide:database
     color: amber
+    tier: 6
     properties:
       - { name: engine, type: enum, options: [PostgreSQL, MySQL, SQL Server, SQLite, MongoDB, DynamoDB, Redis, Other], default: PostgreSQL }
       - { name: managed, type: boolean, default: true }
@@ -46,6 +50,7 @@ types:
     description: Fast, short-lived copies of data.
     icon: lucide:zap
     color: red
+    tier: 6
     properties:
       - { name: engine, type: enum, options: [Redis, Valkey, Memcached, In-process, Other], default: Redis }
       - { name: ttl, type: number, label: TTL (s), default: 300 }
@@ -54,6 +59,7 @@ types:
     description: A queue, topic or event bus between parts.
     icon: lucide:list-ordered
     color: orange
+    tier: 5
     properties:
       - { name: kind, type: enum, options: [Queue, Topic, Stream], default: Queue }
       - { name: broker, type: string, label: Broker }
@@ -63,6 +69,7 @@ types:
     description: Background jobs - consumers, schedulers and batch runs.
     icon: lucide:cog
     color: blue
+    tier: 5
     properties:
       - { name: trigger, type: enum, options: [Queue, Schedule, Event, Manual], default: Queue }
       - { name: schedule, type: string, label: Schedule (cron) }
@@ -72,6 +79,7 @@ types:
     description: Sign-in, tokens and permissions.
     icon: lucide:shield-check
     color: green
+    tier: 4
     properties:
       - { name: provider, type: enum, options: [Own, Auth0, Cognito, Entra ID, Firebase, Keycloak, Other], default: Own }
       - { name: protocol, type: enum, options: [OAuth 2.0, OIDC, SAML, Session], default: OIDC }
@@ -81,6 +89,7 @@ types:
     description: The front door - routing, rate limits and TLS in front of the services.
     icon: lucide:door-open
     color: indigo
+    tier: 2
     properties:
       - { name: product, type: string, label: Product, default: nginx }
       - { name: rate_limit, type: string, label: Rate limit }
@@ -89,6 +98,7 @@ types:
     description: A system run by someone else - payments, email, maps.
     icon: lucide:globe
     color: slate
+    side: right
     properties:
       - { name: provider, type: string }
       - { name: docs, type: url, label: Docs }
@@ -99,5 +109,6 @@ types:
     icon: lucide:user
     color: gray
     size: { w: 150, h: 48 }
+    tier: 0
     properties:
       - { name: role, type: string }

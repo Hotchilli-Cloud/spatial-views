@@ -45,7 +45,7 @@ Connections are drawn orthogonally: straight segments with right-angle bends, le
 
 Turn any toolbox on or off for a project in **Settings** (`disabled_toolboxes` in the project's `settings.json`). Modules of a type in a toolbox that is off still draw.
 
-A toolbox file holds its module types (a name, an icon, a colour token, a default size and a properties schema) and its doc types (a markdown template using `{{title}}`, `{{module}}`, `{{view}}`, `{{date}}`; drop one on a module and the doc is made from it in `docs/`, pinned to that module and opened beside the canvas):
+A toolbox file holds its module types (a name, an icon, a colour token, a default size, a `tier` (its row in the layout, top to bottom: 0 users, 1 frontend, 2 gateway, 3 API, 4 service, 5 worker or queue, 6 data) or `side: right` (externals), and a properties schema) and its doc types (a markdown template using `{{title}}`, `{{module}}`, `{{view}}`, `{{date}}`; drop one on a module and the doc is made from it in `docs/`, pinned to that module and opened beside the canvas):
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/toolbox.schema.json
@@ -58,6 +58,7 @@ types:
     icon: lucide:shield
     color: teal                # slate gray blue indigo violet pink red orange amber green teal cyan
     size: { w: 170, h: 48 }
+    tier: 4                    # its row: 0 users ... 6 data; or side: right for an external
     properties:                # type: string text number boolean enum url
       - { name: vendor, type: enum, options: [Ribbon, Oracle, AudioCodes, Other] }
       - { name: sessions, type: number, default: 1000 }
@@ -98,7 +99,7 @@ An icon path is relative to the YAML file and stays inside its folder. The SVG i
 
 **Properties.** Select something and the Properties panel slides out from the right, beside the Toolbox bar (it closes when nothing is selected, and never shifts the canvas). It edits what is selected, live: a module's name, type, description, its type's properties, its files and its pinned docs; a connection's label and route (reset it, or delete the connection); with several modules selected, align them. Typing in one field is one undo step, and pins undo too. While dragging, a module lines up with its neighbours' edges and centres (a guide shows the match) or snaps to the grid; Shift-click (or Ctrl/Cmd-click) several modules to move them together.
 
-**Layout.** When the AI draws a View, it is laid out as it grows: layered, left to right, evenly spaced, with orthogonal lines (MCP `layout: auto`, the default; `layout: keep` moves nothing). Once you move anything, the positions are yours: the AI then only places the modules it adds. **Tidy layout** (in the canvas controls, or `layout_view` when you ask the AI) lays out the whole View; Ctrl+Z puts it back.
+**Layout.** When the AI draws a View, it is laid out as it grows, as an architect draws it: top down, one row per module type's `tier` (users, frontend, gateway, API, services side by side, workers and queues, data at the bottom), externals in a column on the right, evenly spaced, with orthogonal lines that leave from the bottom and enter from the top (MCP `layout: auto`, the default; `layout: keep` moves nothing). Once you move anything, the positions are yours: the AI then only places the modules it adds. **Tidy layout** (in the canvas controls, or `layout_view` when you ask the AI) lays out the whole View; Ctrl+Z puts it back.
 
 **Approvals.** An audit that changed nothing makes no Approval: its report is written straight to `reports/`. By default AI changes need approval (Settings: "AI changes need approval", or "Apply directly" for the M0 behaviour). Every MCP write lands at once as a pending change in **Approvals**, one item per agent run, e.g. "Cursor: 2 new Views, 1 amended Doc"; there is no send step. The canvas follows the AI and shows each change as it lands: new in green, amended in amber, deleted in red, faded and struck through. Open an item to see the before and after of each View (side by side or overlaid; click an amber module to see what changed) and each doc as a coloured text diff. Approve or Deny it all at once, or change by change.
 

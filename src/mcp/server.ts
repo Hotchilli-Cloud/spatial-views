@@ -40,7 +40,7 @@ import { viewToXml } from "../core/xml.js";
 import { PROJECT_TOOL_NAMES, registerProjectTools } from "./project-tools.js";
 import { parseSkill, skillNames, skillText } from "../core/skills.js";
 import { experimental } from "../core/flags.js";
-import { afterAiChange, layoutView, typeSizes } from "../core/layout.js";
+import { afterAiChange, layoutView, typeLayout } from "../core/layout.js";
 import {
   checkProperties,
   ColorTokenSchema,
@@ -52,6 +52,7 @@ import {
   leanType,
   loadToolbox,
   PropertyDefSchema,
+  TIER_MAX,
   TypeEntrySchema,
   userToolboxDir,
 } from "../core/types.js";
@@ -229,8 +230,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   const editView = async (ref: string, change: (v: View) => View, layout?: "auto" | "keep", fresh?: Set<string>) => {
     const v = resolveView(await sp().views.listViews(), ref);
     const next = change(v);
-    const sizes = typeSizes(next, await loadTypes());
-    return sp().views.save(await afterAiChange(next, layout, fresh, { sizes }));
+    return sp().views.save(await afterAiChange(next, layout, fresh, typeLayout(next, await loadTypes())));
   };
   /** A module type by id or name, and its property values checked against it. */
   const typed = async (type: string | undefined, properties: Record<string, string | number | boolean> | undefined) => {
@@ -553,7 +553,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     "list_types",
     {
       description:
-        "List the module types (id, name, icon, colour, default size, properties with name, type, default, options) " +
+        "List the module types (id, name, icon, colour, default size, tier (its row, top to bottom) or side, properties with name, type, default, options) " +
         "and doc types (id, name, icon, folder, markdown template), each with its toolbox. Use a module type's id in " +
         "add_module, a doc type's in create_doc. toolbox narrows it to one toolbox (e.g. aws).",
       inputSchema: { toolbox: z.string().optional().describe("a toolbox id from list_toolboxes") },
@@ -586,6 +586,14 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         icon: IconSchema.optional(),
         color: ColorTokenSchema.optional(),
         size: z.object({ w: z.number(), h: z.number() }).optional().describe("module types only"),
+        tier: z
+          .number()
+          .int()
+          .min(0)
+          .max(TIER_MAX)
+          .optional()
+          .describe("module types only: its row, top to bottom: 0 users, 1 frontend, 2 gateway, 3 API, 4 service, 5 worker or queue, 6 data"),
+        side: z.enum(["right"]).optional().describe("module types only: right, drawn in the column right of the rest, like an external"),
         properties: z.array(PropertyDefSchema).optional().describe("module types only"),
         template: z.string().optional().describe("doc types only: the new doc's markdown"),
         folder: z.string().optional().describe("doc types only: where new docs go (default docs)"),
@@ -593,11 +601,12 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         scope: z.enum(["project", "user"]).optional().describe("project (default): this project's toolboxes. user: every project's"),
       },
     },
-    async ({ kind, scope, template, folder, title, size, properties, ...input }) =>
+    async ({ kind, scope, template, folder, title, size, tier, side, properties, ...input }) =>
       guard(async () => {
-        if (kind === "doc" && (size || properties)) throw new UserError("size and properties are for module types; a doc type has a template");
+        if (kind === "doc" && (size || properties || tier !== undefined || side))
+          throw new UserError("size, tier, side and properties are for module types; a doc type has a template");
         if (kind !== "doc" && (template || folder || title)) throw new UserError("template, folder and title are for doc types (kind: doc)");
-        const extra = kind === "doc" ? { template, folder, title } : { size, properties };
+        const extra = kind === "doc" ? { template, folder, title } : { size, tier, side, properties };
         const made = await createType(sp().dataDir, { ...input, ...extra } as never, {
           kind: kind ?? "module",
           ...(scope === "user" ? { dir: userToolboxDir(session.home.dir) } : {}),
@@ -669,8 +678,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     "layout_view",
     {
       description:
-        "Lay out a whole View again: layered, left to right (or direction: down), with orthogonal connections " +
-        "and even spacing. It moves every module, including ones a person placed, so use it only when a person " +
+        "Lay out a whole View again, as an architect draws it: top down, one row per module type's tier (users, " +
+        "frontend, gateway, API, services side by side, workers and queues, data at the bottom), externals in a " +
+        "column on the right, even spacing, connections leaving from the bottom and entering from the top " +
+        "(direction: right for left to right). It moves every module, including ones a person placed, so use it only when a person " +
         "asks to tidy the View. To add to a View, use add_module and connect (layout: auto places only what you add).",
       inputSchema: { view: Ref.view, direction: z.enum(["right", "down"]).optional() },
     },
@@ -678,8 +689,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       guard(async () => {
         const v = resolveView(await sp().views.listViews(), view);
         if (v.kind === "sequence") throw new UserError(`${v.id} is a sequence View: its participants are laid out left to right already`);
-        const sizes = typeSizes(v, await loadTypes());
-        const laid = await sp().views.save({ ...(await layoutView(v, { sizes, ...(direction ? { direction } : {}) })), auto_layout: true });
+        const hints = typeLayout(v, await loadTypes());
+        const laid = await sp().views.save({ ...(await layoutView(v, { ...hints, ...(direction ? { direction } : {}) })), auto_layout: true });
         return text(`laid out ${laid.modules.length} modules on ${laid.id}`);
       }),
   );

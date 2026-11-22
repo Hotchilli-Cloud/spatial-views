@@ -1,8 +1,8 @@
-import { loadToolbox, userToolboxDir } from "./types.js";
+import { loadToolbox, loadTypes, userToolboxDir } from "./types.js";
 import { ensureHome } from "./home.js";
 import { openFolder as systemOpenFolder } from "./open-folder.js";
 import { createDoc } from "./newdoc.js";
-import { layoutView } from "./layout.js";
+import { layoutView, typeLayout } from "./layout.js";
 import { flags } from "./flags.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -372,7 +372,9 @@ export function createApiHandler(target: Spatial | Session, watch?: Watcher | Wa
         if (b.view && b.view.id !== id) return send(400, { error: "view id does not match the path" }), true;
         const v = b.view ?? (await store.get(id));
         if (v.kind === "sequence") return send(400, { error: "a sequence View is laid out already" }), true;
-        const laid = await layoutView(v, { ...(b.direction ? { direction: b.direction } : {}), ...(b.sizes ? { sizes: b.sizes } : {}) });
+        // The types give each module its tier (its row) and send externals to the side; measured sizes win.
+        const hints = typeLayout(v, await loadTypes(spatial.dataDir, { user: userToolboxDir(session.home.dir) }));
+        const laid = await layoutView(v, { ...hints, ...(b.direction ? { direction: b.direction } : {}), ...(b.sizes ? { sizes: b.sizes } : {}) });
         if (b.save === false) return send(200, { ...laid, auto_layout: true }), true;
         return send(200, await store.save({ ...laid, auto_layout: true })), true;
       }

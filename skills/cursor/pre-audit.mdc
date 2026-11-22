@@ -27,9 +27,15 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
 6. **Record.** `record_audit` with `kind: "pre-audit"`. This sets each source's last audit commit.
 7. `open_view` the System Overview, and report in a few lines: the Views drawn, the docs pinned, and anything you could not place.
 
+## Drawing rules (draw it as an architect would)
+- **Top down.** Frontend at the top, then the gateway and the API, then the services side by side, then workers and queues, and the data stores at the bottom. Externals (payments, email, someone else's API) go to the side. The `type` says where a module goes (each type has a `tier` in `list_types`), so give every module the type that fits and the layout puts it in its row.
+- **One module per real deployable or store**: a frontend, a service you deploy, a database, a queue, an external service. Not a folder, a class or a library.
+- **Short labels**: a module name of one to three words ("Pricing", "Orders DB"), a connection label of a word or two (`https`, `/prices`, `order.created`).
+- **No more than about 9 modules on a View.** When there are more, group them and drill into Sub Views (`create_view` with `from_module`) instead.
+- Leave out `x` and `y` on `add_module`: the layout places each module as you draw (top down, by tier, orthogonal lines that leave from the bottom and enter from the top). On a View a person has arranged, only what you add is placed. Call `layout_view` only when a person asks to tidy a View.
+
 ## Rules
 - **Types**: `list_toolboxes` once (Software, Cloud, AWS, Azure, Docs, and any of the user's or the project's), then `list_types` for the toolboxes that fit the system (`toolbox: aws` for an AWS system) and give each module the `type` that fits (Service, API, Database, Queue, Worker, Gateway..., or aws-lambda, azure-functions...) and fill in the properties you know. A doc for a module (PRD, SDD, MDD, Feature doc, ADR, Runbook, Plain doc) is `create_doc` with its doc type, which pins it there. If none fits, say so; only `create_type` or `create_toolbox` when a person asks.
-- Leave out `x` and `y` on `add_module`: the layout places each module as you draw. Never call `layout_view` unless a person asks.
 - Draw only what the code, docs or diagrams show. If you infer something, say so in the module's `description`.
 - Use names a person would use, not file names. Keep each Sub View to 3 to 6 modules.
 - Never write to a source.

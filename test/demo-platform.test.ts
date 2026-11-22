@@ -139,14 +139,17 @@ describe("examples/platform, end to end", () => {
     );
     expect(overview.connections).toHaveLength(OVERVIEW.length);
     expect(overview.lanes).toBeUndefined();
-    // Laid out left to right: Frontend, then API, then the services.
-    const x = (id: string) => overview.modules.find((m: { id: string }) => m.id === id).x;
-    expect(x("frontend")).toBeLessThan(x("api"));
-    expect(x("api")).toBeLessThan(x("auth"));
-    // Auth, Products and Pricing side by side in one column, as people draw it.
-    expect(new Set(["auth", "products", "pricing"].map(x)).size).toBe(1);
+    // Drawn top down, as an architect would: Frontend, then the API, then the services in one row.
     const y = (id: string) => overview.modules.find((m: { id: string }) => m.id === id).y;
-    expect(y("products")).toBeLessThan(y("pricing"));
+    expect(y("frontend")).toBeLessThan(y("api"));
+    expect(y("api")).toBeLessThan(y("auth"));
+    // Auth, Products and Pricing side by side in one row, Products next to Pricing (it tells Pricing).
+    expect(new Set(["auth", "products", "pricing"].map(y)).size).toBe(1);
+    const x = (id: string) => overview.modules.find((m: { id: string }) => m.id === id).x;
+    const order = ["auth", "products", "pricing"].sort((p, q) => x(p) - x(q));
+    expect(Math.abs(order.indexOf("products") - order.indexOf("pricing"))).toBe(1);
+    // No more than about 9 modules on a View: drill into Sub Views instead.
+    expect(overview.modules.length).toBeLessThanOrEqual(9);
     for (const a of AREAS) {
       const v = await h.data("get_view", { view: `${a.id}-view`, format: "json" });
       expect(v.modules.length, a.id).toBeGreaterThanOrEqual(3);

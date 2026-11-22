@@ -8,6 +8,7 @@ import CloudCog from "lucide-react/icons/cloud-cog";
 import Cloudy from "lucide-react/icons/cloudy";
 import ClipboardList from "lucide-react/icons/clipboard-list";
 import FileCode from "lucide-react/icons/file-code";
+import Cog from "lucide-react/icons/cog";
 import Database from "lucide-react/icons/database";
 import FileText from "lucide-react/icons/file-text";
 import Globe from "lucide-react/icons/globe";
@@ -18,9 +19,11 @@ import MonitorSmartphone from "lucide-react/icons/monitor-smartphone";
 import Plug from "lucide-react/icons/plug";
 import Puzzle from "lucide-react/icons/puzzle";
 import Scale from "lucide-react/icons/scale";
+import Router from "lucide-react/icons/router";
 import Server from "lucide-react/icons/server";
 import Shapes from "lucide-react/icons/shapes";
 import ShieldCheck from "lucide-react/icons/shield-check";
+import Users from "lucide-react/icons/users";
 import { useEffect, useState } from "react";
 
 /**
@@ -37,6 +40,7 @@ const BUILT_IN: Record<string, LucideIcon> = {
   CloudCog,
   Cloudy,
   ClipboardList,
+  Cog,
   Database,
   FileCode,
   FileText,
@@ -48,9 +52,11 @@ const BUILT_IN: Record<string, LucideIcon> = {
   Plug,
   Puzzle,
   Scale,
+  Router,
   Server,
   Shapes,
   ShieldCheck,
+  Users,
 };
 
 export const pascal = (name: string) =>

@@ -77,6 +77,18 @@ describe("toolboxes in YAML", () => {
     }
   });
 
+  it("each Software type has its tier, top to bottom; externals go to the right", async () => {
+    const tb = await loadToolbox(null, { user: null });
+    const sw = tb.types.filter((t) => t.toolbox === "software");
+    const tier = Object.fromEntries(sw.map((t) => [t.id, t.tier]));
+    expect(tier).toMatchObject({ actor: 0, frontend: 1, gateway: 2, api: 3, service: 4, auth: 4, worker: 5, queue: 5, database: 6, cache: 6 });
+    expect(findType(sw, "external")).toMatchObject({ side: "right" });
+    expect(findType(sw, "external").tier).toBeUndefined();
+    expect(checkToolboxText("name: X\ntypes:\n  - { id: x-a, name: A, tier: 9 }\n", "x.yaml").errors).toHaveLength(1);
+    expect(checkToolboxText("name: X\ntypes:\n  - { id: x-a, name: A, side: left }\n", "x.yaml").errors).toHaveLength(1);
+    expect(checkToolboxText("name: X\ntypes:\n  - { id: x-a, name: A, tier: 2 }\n", "x.yaml").errors).toEqual([]);
+  });
+
   it("the Docs toolbox has the doc types with their templates", async () => {
     const { docs } = await loadToolbox(null, { user: null });
     for (const d of docs) expect(d.template, d.id).toMatch(/^# \{\{title\}\}/);

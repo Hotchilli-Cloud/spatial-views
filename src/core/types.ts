@@ -40,6 +40,10 @@ export const IconSchema = z
   .refine((s) => !s.split("/").includes(".."), "an icon file is inside the toolbox's folder (no ..)")
   .describe("lucide:<name> (https://lucide.dev/icons), or ./icons/<file>.svg relative to this YAML file");
 
+/** The tiers, top to bottom (see ModuleTypeSchema.tier). */
+export const TIERS = ["client", "frontend", "edge", "api", "service", "worker", "data"] as const;
+export const TIER_MAX = TIERS.length - 1;
+
 export const PropertyTypeSchema = z.enum(["string", "text", "number", "boolean", "enum", "url"]);
 export const PropertyValueSchema = z.union([z.string(), z.number(), z.boolean()]);
 
@@ -69,6 +73,10 @@ export const TypeEntrySchema = z
     icon: IconSchema.optional(),
     color: ColorTokenSchema.optional(),
     size: SizeSchema.optional(),
+    /** Its row in the layout, top to bottom: 0 users, 1 frontend, 2 gateway, 3 API, 4 service, 5 worker or queue, 6 data. */
+    tier: z.number().int().min(0).max(TIER_MAX).optional(),
+    /** right: drawn in a column to the right of the rest (externals). */
+    side: z.enum(["right"]).optional(),
     properties: z.array(PropertyDefSchema).optional(),
   })
   .strict();
@@ -111,6 +119,14 @@ export const ModuleTypeSchema = z.object({
   icon: IconSchema.default("lucide:box"),
   color: ColorTokenSchema.default("slate"),
   size: SizeSchema.default({ w: 170, h: 48 }),
+  /**
+   * The row it is drawn in, top to bottom, as an architect would: 0 client or
+   * users, 1 frontend, 2 edge or gateway, 3 API, 4 service, 5 worker or queue,
+   * 6 data. The auto-layout keeps each tier in its own row (empty tiers take no room).
+   */
+  tier: z.number().int().min(0).max(TIER_MAX).optional(),
+  /** right: drawn in a column to the right of the rest (externals), not in a row. */
+  side: z.enum(["right"]).optional(),
   properties: z.array(PropertyDefSchema).default([]),
 });
 

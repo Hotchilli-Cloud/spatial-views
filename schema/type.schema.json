@@ -58,6 +58,17 @@
       ],
       "additionalProperties": false
     },
+    "tier": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "right"
+      ]
+    },
     "properties": {
       "type": "array",
       "items": {

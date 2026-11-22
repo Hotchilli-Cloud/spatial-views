@@ -22,7 +22,7 @@ Use the `spatial-views` MCP tools. The sources are only read.
 3. **Re-read.** `scan_source` on each changed source, and read the changed files themselves. Leave alone anything that hasn't changed.
 4. **Update the picture.**
    - `list_views` and `get_view` the Views that hold the changed files (look for their file pointers).
-   - Add, rename or remove modules (`add_module`, `update_module`, `remove`), and connections and messages (`connect`, `add_message`). Fix the file pointers (`add_file_pointer`, as `<source_id>:<path>`).
+   - Add, rename or remove modules (`add_module`, `update_module`, `remove`), and connections and messages (`connect`, `add_message`), keeping to the drawing rules below. A new module gets its `type` (`list_types`). Fix the file pointers (`add_file_pointer`, as `<source_id>:<path>`).
    - Re-`pin` new or moved docs.
 <!-- experimental -->
 5. **Gaps.** `list_gaps`. Close each Gap whose code has landed (`update_gap` with `state: "done"`), and say what evidence closed it (the file, the commit or the test). Leave the others alone.
@@ -34,6 +34,13 @@ Use the `spatial-views` MCP tools. The sources are only read.
 <!-- /default -->
 8. **Record.** `record_audit` with `kind: "update-state"`, `report` set to that report, and `sources` set to the sources you re-read.
 9. Report the same summary back in a few lines, and `open_view` the View that changed most.
+
+## Drawing rules (draw it as an architect would)
+- **Top down.** Frontend at the top, then the gateway and the API, then the services side by side, then workers and queues, and the data stores at the bottom. Externals (payments, email, someone else's API) go to the side. The `type` says where a module goes (each type has a `tier` in `list_types`), so give every module the type that fits and the layout puts it in its row.
+- **One module per real deployable or store**: a frontend, a service you deploy, a database, a queue, an external service. Not a folder, a class or a library.
+- **Short labels**: a module name of one to three words ("Pricing", "Orders DB"), a connection label of a word or two (`https`, `/prices`, `order.created`).
+- **No more than about 9 modules on a View.** When there are more, group them and drill into Sub Views (`create_view` with `from_module`) instead.
+- Leave out `x` and `y` on `add_module`: the layout places each module as you draw (top down, by tier, orthogonal lines that leave from the bottom and enter from the top). On a View a person has arranged, only what you add is placed. Call `layout_view` only when a person asks to tidy a View.
 
 ## Rules
 - Change only what changed. Don't redraw Views that are still true.
