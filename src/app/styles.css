@@ -1329,6 +1329,15 @@ body,
   padding: 0;
   margin: 0 0 12px;
 }
+.sv-settings .sv-settings-url {
+  width: 100%;
+  margin: 4px 0;
+}
+.sv-settings-note {
+  font-size: 12px;
+  opacity: 0.75;
+  margin: 4px 0;
+}
 .sv-settings legend {
   font-weight: 600;
   font-size: 13px;

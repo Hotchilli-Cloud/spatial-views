@@ -2,7 +2,7 @@ import { afterAiChange, typeSizes } from "./layout.js";
 import { loadTypes } from "./types.js";
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { UserError } from "./errors.js";
 import { TOOLBOX_SCHEMA_URL } from "./types.js";
 import { addModule, removeModule } from "./edit.js";
@@ -11,6 +11,8 @@ import { ProjectStore } from "./project.js";
 import { describeRoots, NoProjectError, type Root } from "./scope.js";
 import type { Project, Source, View } from "./schema.js";
 import { NotFoundError, Spatial } from "./storage.js";
+import { FolderStore } from "./storage/folder.js";
+import type { Storage } from "./storage/types.js";
 
 /**
  * The home folder (PRD §9.1): one global install, many projects.
@@ -26,7 +28,8 @@ import { NotFoundError, Spatial } from "./storage.js";
  * hidden ~/.spatial-views is moved here on first run (migrateHome).
  *
  * It starts with no projects. Sources (repos, docs, diagrams) stay where they
- * are and are only ever read; everything the project makes lives here.
+ * are and are only ever read; everything the project makes lives here, or in
+ * Postgres (Settings → Storage): the same objects, one row each.
  */
 
 export const SYSTEM_OVERVIEW = { id: "system-overview", name: "System Overview" } as const;
@@ -154,13 +157,6 @@ export function projectSlug(name: string): string {
   );
 }
 
-async function writeJson(file: string, data: unknown): Promise<void> {
-  await mkdir(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-  await writeFile(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
-  await rename(tmp, file);
-}
-
 /** The active project: its data, its project.json, and the folders it may read. */
 export class Workspace {
   readonly project: ProjectStore;
@@ -173,9 +169,14 @@ export class Workspace {
     this.project = ProjectStore.of(spatial);
   }
 
-  /** A project in the home folder. */
-  static home(dir: string, slug: string): Workspace {
-    return new Workspace("home", slug, new Spatial(dir, { dataDir: dir, localDir: join(dir, ".local"), mode: "home" }));
+  /**
+   * A project in the home folder. `dir` is `<home>/projects/<slug>`: the folder
+   * store keeps it there; with another store it only names the project's paths
+   * (its local hand-off, `.local/`, is always on this machine).
+   */
+  static home(dir: string, slug: string, storage?: Storage): Workspace {
+    const ref = { storage: storage ?? FolderStore.single({ dataDir: dir, slug }), project: slug };
+    return new Workspace("home", slug, new Spatial(dir, { dataDir: dir, localDir: join(dir, ".local"), mode: "home", ref }));
   }
 
   /** A single-repo project: a repo with `.spatial/` (0.1.0, `init`). */
@@ -239,12 +240,17 @@ export class Workspace {
   }
 }
 
-/** projects.json and projects/<slug>/. */
+/** The projects (projects.json and projects/<slug>/ in the folder store). */
 export class Home {
   readonly file: string;
+  readonly storage: Storage;
 
-  constructor(readonly dir: string = homeDir()) {
+  constructor(
+    readonly dir: string = homeDir(),
+    storage?: Storage,
+  ) {
     this.file = join(dir, "projects.json");
+    this.storage = storage ?? new FolderStore({ home: dir });
   }
 
   projectDir(slug: string): string {
@@ -252,10 +258,10 @@ export class Home {
   }
 
   async list(): Promise<ProjectEntry[]> {
-    const raw = await readFile(this.file, "utf8").catch(() => null);
-    if (!raw) return [];
-    const data = JSON.parse(raw) as { projects?: ProjectEntry[] };
-    return Array.isArray(data.projects) ? data.projects : [];
+    const all = await this.storage.list<{ name?: string; created?: string }>("project", "");
+    return all
+      .map((p) => ({ slug: p.id, name: p.data?.name ?? p.id, created: p.data?.created ?? "" }))
+      .sort((a, b) => (a.created < b.created ? -1 : a.created > b.created ? 1 : a.slug < b.slug ? -1 : 1));
   }
 
   async find(ref: string): Promise<ProjectEntry> {
@@ -267,7 +273,7 @@ export class Home {
   }
 
   open(entry: ProjectEntry): Workspace {
-    return Workspace.home(this.projectDir(entry.slug), entry.slug);
+    return Workspace.home(this.projectDir(entry.slug), entry.slug, this.storage);
   }
 
   /** A new project: its folder, project.json, and an empty System Overview View. */
@@ -278,14 +284,12 @@ export class Home {
     const slug = projectSlug(clean);
     if (all.some((p) => p.slug === slug)) throw new UserError(`a project ${slug} already exists (use_project ${slug})`);
     const dir = this.projectDir(slug);
-    if (await stat(join(dir, "project.json")).catch(() => null)) throw new UserError(`${dir} already holds a project`);
-    const ws = Workspace.home(dir, slug);
-    const p = await ws.project.create(clean, now, slug, SYSTEM_OVERVIEW.id);
-    await mkdir(join(dir, "views"), { recursive: true });
-    await mkdir(join(dir, "gaps"), { recursive: true });
+    const ws = Workspace.home(dir, slug, this.storage);
+    if (await ws.project.exists()) throw new UserError(`${dir} already holds a project`);
     await ws.spatial.pins.write({ sources: [], pins: [] });
     await ws.overview();
-    await writeJson(this.file, { projects: [...all, { slug, name: p.name, created: p.created }] });
+    // The project itself last: once it is there it is listed, with its System Overview.
+    await ws.project.create(clean, now, slug, SYSTEM_OVERVIEW.id);
     return ws;
   }
 }
@@ -297,6 +301,8 @@ export interface SessionOptions {
   repo?: string;
   /** Start in this project (a fixed session over data someone already opened). */
   workspace?: Workspace;
+  /** Where the home projects are kept (default: the folder store in `home`). */
+  storage?: Storage;
 }
 
 export interface ProjectListing {
@@ -319,7 +325,7 @@ export class Session {
   private listeners = new Set<(ws: Workspace | null) => void>();
 
   constructor(opts: SessionOptions = {}) {
-    this.home = new Home(opts.home ?? homeDir());
+    this.home = new Home(opts.home ?? homeDir(), opts.storage);
     const given = opts.workspace ?? null;
     this.repo = given?.kind === "repo" ? given : opts.repo ? Workspace.repo(opts.repo) : null;
     this.active = given ?? this.repo;

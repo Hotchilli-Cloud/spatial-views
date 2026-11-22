@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api, type StorageInfo, type StorageKind } from "./api.js";
 import type { Settings } from "../core/schema.js";
 import type { Toolbox } from "../core/types.js";
 import { TypeIcon } from "./TypeIcon.js";
@@ -108,6 +109,7 @@ export function SettingsPanel(props: {
           )}
         </section>
       )}
+      <StorageSettings />
       {lanes && props.onLanes && (
         <section className="sv-section" aria-label="Lanes" data-testid="sv-lanes-settings">
           <h3>Lanes on this View</h3>
@@ -134,5 +136,58 @@ export function SettingsPanel(props: {
         </section>
       )}
     </>
+  );
+}
+
+/** Settings → Storage: Folder (one person) or Postgres (teams). Used from the next start. */
+export function StorageSettings() {
+  const [info, setInfo] = useState<StorageInfo | null>(null);
+  const [kind, setKind] = useState<StorageKind>("folder");
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void api.storage().then(
+      (i) => (setInfo(i), setKind(i.kind)),
+      () => setInfo(null),
+    );
+  }, []);
+  if (!info) return null;
+  const locked = info.from === "env";
+  const dirty = kind !== info.kind || url.trim() !== "";
+  const save = () =>
+    void api.saveStorage({ kind, ...(kind === "postgres" && url.trim() ? { url: url.trim() } : {}) }).then(
+      (i) => (setInfo(i), setKind(i.kind), setUrl(""), setError(null)),
+      (e) => setError((e as Error).message),
+    );
+  return (
+    <section className="sv-section sv-settings" aria-label="Storage" data-testid="sv-settings-storage">
+      <h3>Storage</h3>
+      {(["folder", "postgres"] as const).map((k) => (
+        <label key={k}>
+          <input type="radio" name="storage" disabled={locked} checked={kind === k} onChange={() => setKind(k)} />
+          {k === "folder" ? "Folder" : "Postgres"}
+        </label>
+      ))}
+      {kind === "postgres" && !locked && (
+        <input
+          type="password"
+          className="sv-settings-url"
+          aria-label="Database URL"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={info.where ? `saved: ${info.where}` : "postgres://host:5432/db"}
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+      )}
+      {locked && <div className="sv-settings-note">Set by SPATIAL_VIEWS_STORAGE{info.where ? ` (${info.where})` : ""}</div>}
+      {!locked && dirty && (
+        <button type="button" className="sv-btn" onClick={save}>
+          Save
+        </button>
+      )}
+      {info.running && info.running !== info.kind && !dirty && <div className="sv-settings-note">Restart Spatial Views to switch</div>}
+      {error && <div className="sv-settings-note">{error}</div>}
+    </section>
   );
 }

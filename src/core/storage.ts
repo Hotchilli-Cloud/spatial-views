@@ -1,6 +1,5 @@
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
-import { absPath, repoPath } from "./paths.js";
+import { basename, join, relative, resolve, sep } from "node:path";
+import { repoPath } from "./paths.js";
 import { UserError } from "./errors.js";
 import {
   GapSchema,
@@ -14,24 +13,29 @@ import {
   type View,
   type ViewSummary,
 } from "./schema.js";
+import { FolderStore } from "./storage/folder.js";
+import { writeOpen } from "./storage/local.js";
+import { ConflictError, type Kind, type Op, type Storage } from "./storage/types.js";
+
+export { jsonText, writeJson, writeText } from "./storage/folder.js";
+export { ConflictError } from "./storage/types.js";
 
 export class NotFoundError extends UserError {}
 
 const ID = /^[A-Za-z0-9_-]+$/;
 
-/** The file text a JSON item is saved as: 2-space JSON so it diffs cleanly. */
-export const jsonText = (data: unknown) => JSON.stringify(data, null, 2) + "\n";
-
-/** Write through a temp file then rename. */
-export async function writeText(file: string, text: string): Promise<void> {
-  await mkdir(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-  await writeFile(tmp, text, "utf8");
-  await rename(tmp, file);
+/**
+ * One project in a Storage backend: every read and write of its data goes
+ * through `storage` (see storage/types.ts), addressed by the project's slug.
+ */
+export interface ProjectRef {
+  storage: Storage;
+  project: string;
 }
 
-export async function writeJson(file: string, data: unknown): Promise<void> {
-  await writeText(file, jsonText(data));
+/** The folder store over one data folder (the default, and the 0.1.0 single-repo layout). */
+export function folderRef(dataDir: string, root = dataDir, slug = basename(resolve(root))): ProjectRef {
+  return { storage: FolderStore.single({ dataDir, root, slug }), project: slug };
 }
 
 /**
@@ -49,13 +53,15 @@ export interface Stage {
   write(target: ChangeTarget, ref: string, before: unknown, after: unknown): Promise<void>;
 }
 
-/** One JSON file per item in a folder, validated on read and on write. */
+/** One object per item (a JSON file in the folder store, a row in Postgres), validated on read and on write. */
 class JsonDir<T extends { id: string }> {
   constructor(
     readonly dir: string,
     private readonly schema: { parse(x: unknown): T },
     private readonly noun: string,
     private readonly target: ChangeTarget,
+    private readonly kind: Kind,
+    readonly ref: ProjectRef,
     private readonly stage?: Stage,
   ) {}
 
@@ -63,9 +69,9 @@ class JsonDir<T extends { id: string }> {
     return !!this.stage && (await this.stage.active());
   }
 
-  protected path(id: string): string {
+  protected check(id: string): string {
     if (!ID.test(id)) throw new NotFoundError(`no ${this.noun} ${id}`);
-    return join(this.dir, `${id}.json`);
+    return id;
   }
 
   async all(): Promise<T[]> {
@@ -79,20 +85,14 @@ class JsonDir<T extends { id: string }> {
     return out;
   }
 
-  /** Every item on disk, ignoring any approval. */
+  /** Every item in the store, ignoring any approval. */
   async liveAll(): Promise<T[]> {
-    let files: string[];
-    try {
-      files = await readdir(this.dir);
-    } catch {
-      return [];
-    }
     const items: T[] = [];
-    for (const f of files.filter((f) => f.endsWith(".json")).sort()) {
+    for (const it of await this.ref.storage.list(this.kind, this.ref.project)) {
       try {
-        items.push(await this.liveGet(f.slice(0, -5)));
+        items.push(this.schema.parse(it.data));
       } catch {
-        // A broken file is left alone; it must not hide the others.
+        // A broken item is left alone; it must not hide the others.
       }
     }
     return items;
@@ -109,15 +109,16 @@ class JsonDir<T extends { id: string }> {
     return this.liveGet(id);
   }
 
-  /** The item on disk, ignoring any approval. */
+  /** The item and its version (for a save with an expected version), ignoring any approval. */
+  async liveItem(id: string): Promise<{ value: T; version: string }> {
+    const it = await this.ref.storage.get(this.kind, this.ref.project, this.check(id));
+    if (!it) throw new NotFoundError(`no ${this.noun} ${id}`);
+    return { value: this.schema.parse(it.data), version: it.version };
+  }
+
+  /** The item in the store, ignoring any approval. */
   async liveGet(id: string): Promise<T> {
-    let raw: string;
-    try {
-      raw = await readFile(this.path(id), "utf8");
-    } catch {
-      throw new NotFoundError(`no ${this.noun} ${id}`);
-    }
-    return this.schema.parse(JSON.parse(raw));
+    return (await this.liveItem(id)).value;
   }
 
   async has(id: string): Promise<boolean> {
@@ -129,37 +130,46 @@ class JsonDir<T extends { id: string }> {
     }
   }
 
-  async save(item: T): Promise<T> {
+  /** Save; with `expected` (a version from liveItem, or null for new) it is refused with a ConflictError if someone saved first. */
+  async save(item: T, opts: { expected?: string | null } = {}): Promise<T> {
     const clean = this.schema.parse(item);
-    const file = this.path(clean.id);
+    this.check(clean.id);
     if (await this.staging()) {
       await this.stage!.write(this.target, clean.id, await this.liveGet(clean.id).catch(() => null), clean);
       return clean;
     }
-    await writeJson(file, clean);
+    await this.ref.storage.put(this.kind, this.ref.project, clean.id, clean, opts);
     return clean;
   }
 
+  /** The version of the item now (null: none), for an approval's conflict check. */
+  async version(id: string): Promise<string | null> {
+    return (await this.ref.storage.get(this.kind, this.ref.project, this.check(id)))?.version ?? null;
+  }
+
   async remove(id: string): Promise<void> {
-    const file = this.path(id);
+    this.check(id);
     if (!(await this.has(id))) throw new NotFoundError(`no ${this.noun} ${id}`);
     if (await this.staging()) {
       await this.stage!.write(this.target, id, await this.liveGet(id).catch(() => null), null);
       return;
     }
-    await rm(file);
+    await this.ref.storage.delete(this.kind, this.ref.project, id);
   }
 
-  /** The file an item lives in. */
-  fileFor(id: string): string {
-    return this.path(id);
+  /** The write that puts `value` live (null removes it), for an atomic approve. */
+  op(id: string, value: unknown, expected: string | null): Op {
+    this.check(id);
+    return value === null
+      ? { op: "delete", kind: this.kind, project: this.ref.project, id, expected }
+      : { op: "put", kind: this.kind, project: this.ref.project, id, data: this.schema.parse(value), expected };
   }
 }
 
 /** Views live one per file in `<data>/views/<id>.json` (`<repo>/.spatial/views/` for a repo). */
 export class ViewStore extends JsonDir<View> {
-  constructor(repoRoot: string, dataDir = join(repoRoot, ".spatial"), stage?: Stage) {
-    super(join(dataDir, "views"), ViewSchema, "View", "view", stage);
+  constructor(repoRoot: string, dataDir = join(repoRoot, ".spatial"), stage?: Stage, ref = folderRef(dataDir, repoRoot)) {
+    super(join(dataDir, "views"), ViewSchema, "View", "view", "view", ref, stage);
   }
 
   listViews(): Promise<View[]> {
@@ -173,8 +183,8 @@ export class ViewStore extends JsonDir<View> {
 
 /** Gaps live one per file in `<data>/gaps/<id>.json`. */
 export class GapStore extends JsonDir<Gap> {
-  constructor(repoRoot: string, dataDir = join(repoRoot, ".spatial"), stage?: Stage) {
-    super(join(dataDir, "gaps"), GapSchema, "Gap", "gap", stage);
+  constructor(repoRoot: string, dataDir = join(repoRoot, ".spatial"), stage?: Stage, ref = folderRef(dataDir, repoRoot)) {
+    super(join(dataDir, "gaps"), GapSchema, "Gap", "gap", "gap", ref, stage);
   }
 }
 
@@ -195,7 +205,7 @@ function normalPin(p: Pin): Pin {
   }
 }
 
-/** The pin map, `<data>/pins.json`. */
+/** The pin map (`<data>/pins.json` in the folder store). */
 export class PinStore {
   readonly file: string;
 
@@ -203,38 +213,65 @@ export class PinStore {
     repoRoot: string,
     dataDir = join(repoRoot, ".spatial"),
     private readonly stage?: Stage,
+    readonly ref: ProjectRef = folderRef(dataDir, repoRoot),
   ) {
     this.file = join(dataDir, "pins.json");
   }
 
+  private async staging(): Promise<boolean> {
+    return !!this.stage && (await this.stage.active());
+  }
+
   async read(): Promise<PinsFile> {
-    if (this.stage && (await this.stage.active())) {
-      const hit = await this.stage.read("pins", "pins");
+    if (await this.staging()) {
+      const hit = await this.stage!.read("pins", "pins");
       if (hit && hit.value !== null) return PinsFileSchema.parse(hit.value);
     }
     return this.liveRead();
   }
 
-  /** pins.json on disk, ignoring any approval. */
+  /** The pin map in the store, ignoring any approval. */
   async liveRead(): Promise<PinsFile> {
-    let raw: string;
-    try {
-      raw = await readFile(this.file, "utf8");
-    } catch {
-      return { sources: [], pins: [] };
-    }
-    return PinsFileSchema.parse(JSON.parse(raw));
+    return (await this.liveItem())?.value ?? { sources: [], pins: [] };
+  }
+
+  async liveItem(): Promise<{ value: PinsFile; version: string } | null> {
+    const it = await this.ref.storage.get("pins", this.ref.project, "pins");
+    return it ? { value: PinsFileSchema.parse(it.data), version: it.version } : null;
   }
 
   async write(data: PinsFile): Promise<PinsFile> {
     const clean = PinsFileSchema.parse(data);
-    if (this.stage && (await this.stage.active())) {
-      const live = await readFile(this.file, "utf8").then((r) => PinsFileSchema.parse(JSON.parse(r)), () => null);
-      await this.stage.write("pins", "pins", live, clean);
+    if (await this.staging()) {
+      const live = await this.liveItem().then((x) => x?.value ?? null, () => null);
+      await this.stage!.write("pins", "pins", live, clean);
       return clean;
     }
-    await writeJson(this.file, clean);
+    await this.ref.storage.put("pins", this.ref.project, "pins", clean);
     return clean;
+  }
+
+  /**
+   * Read, change and write the map. Live, it retries if another client wrote in
+   * between (an expected-version put), so two canvases adding pins keep both.
+   */
+  private async change<R>(fn: (data: PinsFile) => { next: PinsFile | null; out: R }): Promise<R> {
+    if (await this.staging()) {
+      const r = fn(await this.read());
+      if (r.next) await this.write(r.next);
+      return r.out;
+    }
+    for (let n = 1; ; n++) {
+      const cur = await this.liveItem();
+      const r = fn(cur ? structuredClone(cur.value) : { sources: [], pins: [] });
+      if (!r.next) return r.out;
+      try {
+        await this.ref.storage.put("pins", this.ref.project, "pins", PinsFileSchema.parse(r.next), { expected: cur?.version ?? null });
+        return r.out;
+      } catch (err) {
+        if (!(err instanceof ConflictError) || n >= 5) throw err;
+      }
+    }
   }
 
   async list(): Promise<Pin[]> {
@@ -242,41 +279,58 @@ export class PinStore {
   }
 
   /** Add a pin; pinning the same path to the same target again is a no-op. Returns false then. */
-  async add(pin: Pin): Promise<boolean> {
-    const data = await this.read();
-    if (data.pins.some((p) => samePin(p, pin))) return false;
-    data.pins.push(normalPin(pin));
-    await this.write(data);
-    return true;
+  add(pin: Pin): Promise<boolean> {
+    return this.change((data) => {
+      if (data.pins.some((p) => samePin(p, pin))) return { next: null, out: false };
+      data.pins.push(normalPin(pin));
+      return { next: data, out: true };
+    });
   }
 
   /** Remove matching pins; returns how many went. */
-  async remove(pin: Pin): Promise<number> {
-    const data = await this.read();
-    const kept = data.pins.filter((p) => !samePin(p, pin));
-    const gone = data.pins.length - kept.length;
-    if (gone) await this.write({ ...data, pins: kept });
-    return gone;
+  remove(pin: Pin): Promise<number> {
+    return this.change((data) => {
+      const kept = data.pins.filter((p) => !samePin(p, pin));
+      const gone = data.pins.length - kept.length;
+      return { next: gone ? { ...data, pins: kept } : null, out: gone };
+    });
   }
 
-  async addSource(path: string): Promise<boolean> {
-    const data = await this.read();
-    if (data.sources.includes(path)) return false;
-    data.sources.push(path);
-    await this.write(data);
-    return true;
+  addSource(path: string): Promise<boolean> {
+    return this.change((data) => {
+      if (data.sources.includes(path)) return { next: null, out: false };
+      data.sources.push(path);
+      return { next: data, out: true };
+    });
   }
+
+  op(value: unknown, expected: string | null): Op {
+    return value === null
+      ? { op: "delete", kind: "pins", project: this.ref.project, id: "pins", expected }
+      : { op: "put", kind: "pins", project: this.ref.project, id: "pins", data: PinsFileSchema.parse(value), expected };
+  }
+}
+
+/** One saved version of a doc (`doc-versions/<path>/<n>.json` in the folder store). */
+export interface DocVersion {
+  path: string;
+  version: number;
+  markdown: string;
+  at: string;
+  by?: string;
 }
 
 /**
  * Docs the tools write (OpenSpec change files, audit reports), by path under the
  * project's root. Only .md files inside it, never in .git/ or the local hand-off folder.
+ * Every write keeps a version (DocVersion), in the same transaction.
  */
 export class DocFiles {
   constructor(
     readonly root: string,
     private readonly stage?: Stage,
     private readonly localRel = ".spatial-local",
+    readonly ref: ProjectRef = folderRef(join(root, ".spatial"), root),
   ) {}
 
   /** The checked repo path of a doc. */
@@ -288,7 +342,12 @@ export class DocFiles {
   }
 
   async liveRead(path: string): Promise<string | null> {
-    return readFile(absPath(this.root, this.rel(path)), "utf8").catch(() => null);
+    return (await this.liveItem(path))?.value ?? null;
+  }
+
+  async liveItem(path: string): Promise<{ value: string; version: string } | null> {
+    const it = await this.ref.storage.get<string>("doc", this.ref.project, this.rel(path));
+    return it ? { value: it.data, version: it.version } : null;
   }
 
   async read(path: string): Promise<string | null> {
@@ -300,11 +359,51 @@ export class DocFiles {
     return this.liveRead(rel);
   }
 
-  async write(path: string, text: string): Promise<string> {
+  async write(path: string, text: string, by?: string): Promise<string> {
     const rel = this.rel(path);
-    if (this.stage && (await this.stage.active())) await this.stage.write("doc", rel, await this.liveRead(rel), text);
-    else await writeText(absPath(this.root, rel), text);
+    if (this.stage && (await this.stage.active())) {
+      await this.stage.write("doc", rel, await this.liveRead(rel), text);
+      return rel;
+    }
+    await this.commit([{ rel, text, expected: undefined }], by);
     return rel;
+  }
+
+  /** Every saved version of a doc, oldest first. */
+  async versions(path: string): Promise<DocVersion[]> {
+    const rel = this.rel(path);
+    const all = await this.ref.storage.list<DocVersion>("doc_version", this.ref.project, { prefix: `${rel}@` });
+    return all.map((x) => x.data).filter((v) => v.path === rel).sort((a, b) => a.version - b.version);
+  }
+
+  /** The writes that put docs live and record their versions (null text removes a doc; its versions stay). */
+  async ops(docs: { rel: string; text: string | null; expected: string | null | undefined }[], by?: string): Promise<Op[]> {
+    const ops: Op[] = [];
+    const at = new Date().toISOString();
+    for (const d of docs) {
+      const rel = this.rel(d.rel);
+      if (d.text === null) {
+        ops.push({ op: "delete", kind: "doc", project: this.ref.project, id: rel, ...(d.expected !== undefined ? { expected: d.expected } : {}) });
+        continue;
+      }
+      ops.push({ op: "put", kind: "doc", project: this.ref.project, id: rel, data: d.text, ...(d.expected !== undefined ? { expected: d.expected } : {}) });
+      const n = (await this.versions(rel)).reduce((m, v) => Math.max(m, v.version), 0) + 1;
+      const v: DocVersion = { path: rel, version: n, markdown: d.text, at, ...(by ? { by } : {}) };
+      ops.push({ op: "put", kind: "doc_version", project: this.ref.project, id: `${rel}@${n}`, data: v, expected: null });
+    }
+    return ops;
+  }
+
+  /** Write docs and their versions in one transaction (a version number taken by another client is retried). */
+  private async commit(docs: { rel: string; text: string | null; expected: string | null | undefined }[], by?: string): Promise<void> {
+    for (let n = 1; ; n++) {
+      try {
+        return await this.ref.storage.transact(await this.ops(docs, by), by ? { by } : {});
+      } catch (err) {
+        const lostVersion = err instanceof ConflictError && err.kind === "doc_version";
+        if (!lostVersion || n >= 5) throw err;
+      }
+    }
   }
 }
 
@@ -320,12 +419,15 @@ export interface SpatialOptions {
   mode?: "repo" | "home";
   /** With a Stage, writes go into an Approval instead of the files (see approvals.ts). */
   stage?: Stage;
+  /** The backend and the project's id in it (default: the folder store over `dataDir`). */
+  ref?: ProjectRef;
 }
 
 /**
  * One project's data. For a repo (0.1.0, `init`): the repo's `.spatial/`. For a
  * project in the home folder: `~/SpatialViews/projects/<slug>/`, with `root`
- * the same folder.
+ * the same folder. Everything is read and written through `ref.storage`; with
+ * Postgres the folder paths only name things (a doc's path, the local hand-off).
  */
 export class Spatial {
   readonly views: ViewStore;
@@ -336,21 +438,27 @@ export class Spatial {
   readonly localDir: string;
   readonly mode: "repo" | "home";
   readonly stage?: Stage;
+  readonly ref: ProjectRef;
 
   constructor(readonly root: string, opts: SpatialOptions = {}) {
     this.dataDir = opts.dataDir ?? join(root, ".spatial");
     this.localDir = opts.localDir ?? join(root, ".spatial-local");
     this.mode = opts.mode ?? "repo";
     this.stage = opts.stage;
-    this.views = new ViewStore(root, this.dataDir, this.stage);
-    this.gaps = new GapStore(root, this.dataDir, this.stage);
-    this.pins = new PinStore(root, this.dataDir, this.stage);
-    this.docs = new DocFiles(root, this.stage, relative(resolve(root), resolve(this.localDir)).split(sep).join("/"));
+    this.ref = opts.ref ?? folderRef(this.dataDir, root);
+    this.views = new ViewStore(root, this.dataDir, this.stage, this.ref);
+    this.gaps = new GapStore(root, this.dataDir, this.stage, this.ref);
+    this.pins = new PinStore(root, this.dataDir, this.stage, this.ref);
+    this.docs = new DocFiles(root, this.stage, relative(resolve(root), resolve(this.localDir)).split(sep).join("/"), this.ref);
+  }
+
+  get storage(): Storage {
+    return this.ref.storage;
   }
 
   /** The same project's data, with writes going through `stage`. */
   withStage(stage: Stage): Spatial {
-    return new Spatial(this.root, { dataDir: this.dataDir, localDir: this.localDir, mode: this.mode, stage });
+    return new Spatial(this.root, { dataDir: this.dataDir, localDir: this.localDir, mode: this.mode, stage, ref: this.ref });
   }
 
   /** The local, never-committed UI hand-off file (open_view writes it, the canvas follows it). */
@@ -359,6 +467,6 @@ export class Spatial {
   }
 
   async requestOpen(viewId: string): Promise<void> {
-    await writeJson(this.openFile, { view_id: viewId, at: new Date().toISOString() });
+    await writeOpen(this.localDir, viewId);
   }
 }

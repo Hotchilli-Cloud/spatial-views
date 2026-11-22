@@ -16,7 +16,8 @@
     "dist",
     "schema",
     "skills",
-    "toolboxes"
+    "toolboxes",
+    "migrations"
   ],
   "engines": {
     "node": ">=20"
@@ -41,6 +42,7 @@
     "lucide-react": "^1.77.0",
     "marked": "^18.2.1",
     "mermaid": "^12.3.0",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "yaml": "^2.9.1",
@@ -49,6 +51,7 @@
   "devDependencies": {
     "@playwright/test": "^1.61.1",
     "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",

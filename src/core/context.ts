@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { resolveGap, syncGap } from "./gaps.js";
 import { resolveChangePath } from "./openspec.js";
 import { absPath } from "./paths.js";
-import { resolveDocPath } from "./project.js";
+import { readDoc, resolveDocPath } from "./project.js";
 import { type Gap, type Module, type Pin, type View, type ViewSummary } from "./schema.js";
 import type { Spatial } from "./storage.js";
 import { attr, cdata, esc, viewToXml } from "./xml.js";
@@ -157,8 +157,9 @@ async function readPinned(spatial: Spatial, path: string): Promise<ContextDoc["f
   const doc = await resolveDocPath(spatial, path).catch(() => null);
   if (!doc) return [];
   // A file in one of the project's sources (`docs:prd.md`): read it where it is.
-  if (doc.source) {
-    const text = (await stat(doc.abs).catch(() => null))?.isFile() ? await readFile(doc.abs, "utf8").catch(() => "") : "";
+  if (doc.source || doc.report) {
+    // A report is project data (read through the store); a source file is read where it is.
+    const text = (await readDoc(spatial, doc)) ?? "";
     if (!text) return [];
     return [text.length > MAX_FILE ? { path: doc.rel, text: text.slice(0, MAX_FILE), truncated: true as const } : { path: doc.rel, text }];
   }

@@ -1,28 +1,24 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { UserError } from "./errors.js";
-import { absPath } from "./paths.js";
 import {
-  GapSchema,
-  PinsFileSchema,
   ApprovalSchema,
   SettingsSchema,
-  ViewSchema,
   type ChangeTarget,
   type Decision,
   type Approval,
   type ApprovalChange,
   type Settings,
 } from "./schema.js";
-import { jsonText, NotFoundError, writeJson, writeText, type Spatial, type Stage } from "./storage.js";
+import { ConflictError, folderRef, NotFoundError, Spatial, type ProjectRef, type Stage } from "./storage.js";
+import type { Op } from "./storage/types.js";
 
 /**
  * Approvals (M1): with "AI changes need approval" on (the default), every MCP
  * write lands at once as a pending change in Approvals: one item per agent run
- * (MCP session), in the active project's data: `<data>/approvals/<id>.json`
- * (`~/SpatialViews/projects/<slug>/approvals/`, or `.spatial/approvals/` in a
- * repo). There is no send step, and the live Views are not touched. A person reviews it from the picture and
+ * (MCP session), in the active project's data (`<data>/approvals/<id>.json` in
+ * the folder store: `~/SpatialViews/projects/<slug>/approvals/`, or
+ * `.spatial/approvals/` in a repo; the approvals table in Postgres). There is no send step, and the live Views are not touched. A person reviews it from the picture and
  * approves it (applied atomically), denies it, or picks change by change.
  */
 
@@ -31,58 +27,72 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 
 // ---- Settings ----------------------------------------------------------------
 
-/** A project's settings: `<data>/settings.json`. */
+/** Where a project's data is: a Spatial, a ProjectRef, or (the folder store) its data folder. */
+export type DataTarget = Spatial | ProjectRef | string;
+
+export function refOf(t: DataTarget): ProjectRef {
+  if (typeof t === "string") return folderRef(t);
+  return t instanceof Spatial ? t.ref : t;
+}
+
+/** A project's settings (`<data>/settings.json` in the folder store). */
 export const settingsFile = (dataDir: string) => join(dataDir, "settings.json");
 
-export async function readSettings(dataDir: string): Promise<Settings> {
-  const raw = await readFile(settingsFile(dataDir), "utf8").catch(() => null);
-  if (!raw) return SettingsSchema.parse({});
+export async function readSettings(at: DataTarget): Promise<Settings> {
+  const ref = refOf(at);
+  const it = await ref.storage.get("settings", ref.project, "settings").catch(() => null);
+  if (!it) return SettingsSchema.parse({});
   try {
-    return SettingsSchema.parse(JSON.parse(raw));
+    return SettingsSchema.parse(it.data);
   } catch {
     return SettingsSchema.parse({});
   }
 }
 
-export async function writeSettings(dataDir: string, patch: Partial<Settings>): Promise<Settings> {
-  const next = SettingsSchema.parse({ ...(await readSettings(dataDir)), ...patch });
-  await writeJson(settingsFile(dataDir), next);
+export async function writeSettings(at: DataTarget, patch: Partial<Settings>): Promise<Settings> {
+  const ref = refOf(at);
+  const next = SettingsSchema.parse({ ...(await readSettings(ref)), ...patch });
+  await ref.storage.put("settings", ref.project, "settings", next);
   return next;
 }
 
-// ---- The approval files --------------------------------------------------------
+// ---- The approvals ---------------------------------------------------------------
 
 export class ApprovalStore {
-  readonly dir: string;
+  readonly ref: ProjectRef;
 
-  /** `dataDir`: the project's data folder (Spatial.dataDir). */
-  constructor(readonly dataDir: string) {
-    this.dir = join(dataDir, "approvals");
+  /** The project's data (a Spatial, or the folder store's data folder). */
+  constructor(at: DataTarget) {
+    this.ref = refOf(at);
   }
 
-  file(id: string): string {
+  private check(id: string): string {
     if (!ID.test(id)) throw new NotFoundError(`no approval ${id}`);
-    return join(this.dir, `${id}.json`);
+    return id;
   }
 
   async get(id: string): Promise<Approval> {
-    const raw = await readFile(this.file(id), "utf8").catch(() => null);
-    if (raw == null) throw new NotFoundError(`no approval ${id}`);
-    return ApprovalSchema.parse(JSON.parse(raw));
+    const it = await this.ref.storage.get("approval", this.ref.project, this.check(id));
+    if (!it) throw new NotFoundError(`no approval ${id}`);
+    return ApprovalSchema.parse(it.data);
   }
 
   async save(p: Approval): Promise<Approval> {
     const clean = ApprovalSchema.parse(p);
-    await writeJson(this.file(clean.id), clean);
+    await this.ref.storage.put("approval", this.ref.project, this.check(clean.id), clean);
     return clean;
   }
 
   /** Newest first. */
   async list(): Promise<Approval[]> {
-    const files = await readdir(this.dir).catch(() => [] as string[]);
     const out: Approval[] = [];
-    for (const f of files.filter((f) => f.endsWith(".json")))
-      await this.get(f.slice(0, -5)).then((p) => out.push(p), () => undefined);
+    for (const it of await this.ref.storage.list("approval", this.ref.project)) {
+      try {
+        out.push(ApprovalSchema.parse(it.data));
+      } catch {
+        // A broken item must not hide the others.
+      }
+    }
     return out.sort((a, b) => (a.created < b.created ? 1 : a.created > b.created ? -1 : a.id < b.id ? 1 : -1));
   }
 }
@@ -179,17 +189,17 @@ export class Staging implements Stage {
   /** Called after each staged write (the server uses it to note the tool and the Approval). */
   onWrite?: (p: Approval, change: ApprovalChange) => void;
 
-  /** `dataDir`: the project's data folder; its approvals/ and settings.json are used. */
+  /** The project's data: its approvals and settings are used. */
   constructor(
-    readonly dataDir: string,
+    at: DataTarget,
     private readonly who: () => string,
     private readonly tool: () => string | undefined,
   ) {
-    this.store = new ApprovalStore(dataDir);
+    this.store = new ApprovalStore(at);
   }
 
   async active(): Promise<boolean> {
-    return (await readSettings(this.dataDir)).ai_changes === "approval";
+    return (await readSettings(this.store.ref)).ai_changes === "approval";
   }
 
   /** This run's pending Approval, if it has one. */
@@ -284,48 +294,35 @@ export async function denyItem(store: ApprovalStore, id: string, note?: string):
   return store.save(p);
 }
 
-/** The file one change writes, and its new text (null: remove the file). */
-function plan(spatial: Spatial, c: ApprovalChange): { file: string; text: string | null; live: () => Promise<unknown> } {
+/** What is live for one change now (its value and version), and the writes that apply it. */
+async function plan(spatial: Spatial, c: ApprovalChange): Promise<{ live: unknown; ops: Op[] }> {
   switch (c.target) {
-    case "view": {
-      const after = c.after === null ? null : ViewSchema.parse(c.after);
-      if (after && after.id !== c.ref) throw new UserError(`change ${c.id}: the View's id is not ${c.ref}`);
-      return {
-        file: spatial.views.fileFor(c.ref),
-        text: after && jsonText(after),
-        live: () => spatial.views.liveGet(c.ref).catch(() => null),
-      };
-    }
+    case "view":
     case "gap": {
-      const after = c.after === null ? null : GapSchema.parse(c.after);
-      if (after && after.id !== c.ref) throw new UserError(`change ${c.id}: the Gap's id is not ${c.ref}`);
-      return {
-        file: spatial.gaps.fileFor(c.ref),
-        text: after && jsonText(after),
-        live: () => spatial.gaps.liveGet(c.ref).catch(() => null),
-      };
+      const store = c.target === "view" ? spatial.views : spatial.gaps;
+      const after = c.after === null ? null : (c.after as { id?: unknown });
+      if (after && after.id !== c.ref) throw new UserError(`change ${c.id}: the ${c.target === "view" ? "View" : "Gap"}'s id is not ${c.ref}`);
+      const cur = await store.liveItem(c.ref).catch(() => null);
+      return { live: cur?.value ?? null, ops: [store.op(c.ref, c.after, cur?.version ?? null)] };
     }
     case "pins": {
-      const after = c.after === null ? null : PinsFileSchema.parse(c.after);
-      return {
-        file: spatial.pins.file,
-        text: after && jsonText(after),
-        live: () => readFile(spatial.pins.file, "utf8").then((r) => PinsFileSchema.parse(JSON.parse(r)), () => null),
-      };
+      const cur = await spatial.pins.liveItem().catch(() => null);
+      return { live: cur?.value ?? null, ops: [spatial.pins.op(c.after, cur?.version ?? null)] };
     }
     case "doc": {
       const rel = spatial.docs.rel(c.ref);
       if (c.after !== null && typeof c.after !== "string") throw new UserError(`change ${c.id}: a doc change holds text`);
-      return { file: absPath(spatial.root, rel), text: c.after as string | null, live: () => spatial.docs.liveRead(rel) };
+      const cur = await spatial.docs.liveItem(rel);
+      return { live: cur?.value ?? null, ops: await spatial.docs.ops([{ rel, text: c.after as string | null, expected: cur?.version ?? null }]) };
     }
   }
 }
 
 /**
- * Approve: apply every change not denied, all or nothing. Each change must
- * still start from what is live (else it is a conflict and nothing is
- * written); new files are written beside their targets first, then swapped in;
- * if any swap fails, every file already swapped is put back.
+ * Approve: apply every change not denied, all or nothing, in one transaction
+ * of the store. Each change must still start from what is live (else it is a
+ * conflict and nothing is written), and each write expects the version that was
+ * checked, so a write by anyone in between fails the lot too.
  * `spatial` must be a live (unstaged) Spatial.
  */
 export async function approveItem(spatial: Spatial, store: ApprovalStore, id: string, note?: string): Promise<Approval> {
@@ -335,40 +332,19 @@ export async function approveItem(spatial: Spatial, store: ApprovalStore, id: st
   const chosen = p.changes.filter((c) => c.decision !== "denied");
   if (!chosen.length) throw new UserError("every change is denied: deny the Approval instead");
 
-  const steps = chosen.map((c) => ({ c, ...plan(spatial, c) }));
   const conflicts: string[] = [];
-  for (const s of steps) {
-    const live = await s.live();
-    if (!same(live, s.c.before === undefined ? null : s.c.before)) conflicts.push(`${s.c.target} ${s.c.ref}`);
+  const ops: Op[] = [];
+  for (const c of chosen) {
+    const s = await plan(spatial, c);
+    if (!same(s.live, c.before === undefined ? null : c.before)) conflicts.push(`${c.target} ${c.ref}`);
+    ops.push(...s.ops);
   }
   if (conflicts.length) throw new UserError(`changed since the Approval was made, nothing applied: ${conflicts.join(", ")}`);
 
-  const tag = `${process.pid}.${randomBytes(3).toString("hex")}`;
-  const backups: { file: string; old: string | null }[] = [];
-  const temps: string[] = [];
   try {
-    // 1. Write every new file beside its target. A failure here changes nothing.
-    for (const s of steps) {
-      if (s.text === null) continue;
-      const tmp = `${s.file}.${tag}.tmp`;
-      await mkdir(join(s.file, ".."), { recursive: true });
-      await writeFile(tmp, s.text, "utf8");
-      temps.push(tmp);
-    }
-    // 2. Swap them in, keeping what was there.
-    for (const s of steps) {
-      const old = await readFile(s.file, "utf8").catch(() => null);
-      backups.push({ file: s.file, old });
-      if (s.text === null) {
-        if (old !== null) await rm(s.file);
-      } else await rename(`${s.file}.${tag}.tmp`, s.file);
-    }
+    await spatial.storage.transact(ops, { by: `approval ${p.id}` });
   } catch (err) {
-    for (const b of backups.reverse()) {
-      if (b.old === null) await rm(b.file, { force: true }).catch(() => undefined);
-      else await writeText(b.file, b.old).catch(() => undefined);
-    }
-    for (const t of temps) await rm(t, { force: true }).catch(() => undefined);
+    if (err instanceof ConflictError) throw new UserError(`changed since the Approval was made, nothing applied: ${err.kind} ${err.id}`);
     throw err instanceof UserError ? err : new UserError(`could not apply the Approval, nothing changed: ${(err as Error).message}`);
   }
 

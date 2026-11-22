@@ -118,10 +118,23 @@ Projects live in your `SpatialViews` folder, which is visible and easy to find: 
 - `projects/<slug>/reports/<name>.md`: onboarding and audit reports, pinned like any doc.
 - `projects/<slug>/approvals/<id>.json`: one agent run's AI changes in this project `{id, title, author, created, status: pending | approved | denied, changes[]}`, each change holding the whole before and after.
 - `projects/<slug>/settings.json`: `ai_changes` (`approval` or `direct`) and `follow`.
+- `projects/<slug>/doc-versions/<path>/<n>.json`: every saved version of a doc the tools wrote.
+- `projects/<slug>/toolboxes/<id>.json`: the project's toolboxes.
 
 **One repo on its own.** `npx spatial-views init` in a repo makes it a single-repo project, with its data in the repo's `.spatial/` as in 0.1.0.
 
 JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `format=json` for JSON.
+
+## Storage
+
+Storage: folder for one person, Postgres for teams.
+
+- **Folder** (the default): the files above, with live updates from the file system.
+- **Postgres**: the same objects, one row each, in tables `projects`, `views`, `gaps`, `docs`, `doc_versions`, `approvals`, `pins`, `settings`, `toolboxes` and `reports` (each with `id`, `project_id`, a `data` jsonb column holding exactly what the file holds, `version`, `updated_at` and `updated_by`). Every canvas and MCP server on the same database stays in sync through `LISTEN`/`NOTIFY`, and a save made from a stale version is refused. The schema is plain SQL in [`migrations/postgres/`](migrations/postgres), applied on connect.
+
+Pick one in Settings → Storage, or with `SPATIAL_VIEWS_STORAGE=postgres` and `SPATIAL_VIEWS_DATABASE_URL`. The environment wins over Settings. The URL is kept in `~/SpatialViews/config.json` (owner-only) and is never logged or shown; the canvas only sees host and database.
+
+To move your projects, run `npx spatial-views migrate --to postgres` (or `--to folder`). It copies every project and checks the counts and a hash of every object. The source is left untouched, and a project the target already has is never overwritten. A single-repo project (`init`) always stays in its repo's `.spatial/`.
 
 ## MCP tools
 
@@ -160,7 +173,8 @@ If it can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\you`
 ```bash
 npm install
 npm run build      # the canvas (Vite) and the CLI / MCP server (tsc)
-npm test           # unit tests (vitest)
+npm test           # unit tests (vitest); the storage contract runs on both stores, Postgres on a
+                   # throwaway local database (initdb; SPATIAL_VIEWS_TEST_DATABASE_URL to use your own)
 npm run test:ui    # Playwright: the canvas, the examples/platform System Overview screenshot, and the flow on examples/shop-openspec
 ```
 
