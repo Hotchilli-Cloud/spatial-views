@@ -472,9 +472,13 @@ export function App(props: AppProps) {
           </button>
           <button
             type="button"
-            className={`sv-tool${top?.kind === "settings" ? " is-on" : ""}`}
-            aria-pressed={top?.kind === "settings"}
-            onClick={() => togglePanel("settings")}
+            className={`sv-tool${!review && top?.kind === "settings" ? " is-on" : ""}`}
+            aria-pressed={!review && top?.kind === "settings"}
+            onClick={() => {
+              // Settings lives on the canvas side: leave the review screen to show it.
+              if (review) return setReview(null), setPanel([{ kind: "settings" }]);
+              togglePanel("settings");
+            }}
           >
             <Icon icon={SettingsIcon} />
             Settings

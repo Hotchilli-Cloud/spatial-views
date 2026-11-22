@@ -37,7 +37,7 @@
   --sv-new-fill: #ecfdf5;
   --sv-new-border: #16a34a;
   --sv-new-text: #166534;
-  --sv-amended-fill: #fff7e6;
+  --sv-amended-fill: #fff1e0;
   --sv-amended-border: #d97706;
   --sv-deleted-fill: #fef2f2;
   --sv-deleted-border: #dc2626;
@@ -84,8 +84,8 @@
   --sv-new-fill: #15291e;
   --sv-new-border: #3fbf6f;
   --sv-new-text: #8fdcaa;
-  --sv-amended-fill: #2e2512;
-  --sv-amended-border: #e5a03a;
+  --sv-amended-fill: #33241a;
+  --sv-amended-border: #f0953a;
   --sv-deleted-fill: #321a1a;
   --sv-deleted-border: #ef5b5b;
   --sv-danger: #f08a8a;
