@@ -48,8 +48,40 @@ export const ModuleTypeSchema = z.object({
   properties: z.array(PropertyDefSchema).default([]),
 });
 
+/**
+ * A doc type (`types/docs/<id>.yaml`): a PRD, an SDD, an ADR... Dropping one on
+ * a module makes a doc from its markdown template and pins it there. The
+ * template may use {{title}}, {{module}}, {{view}} and {{date}}.
+ */
+export const DocTypeSchema = z.object({
+  id: Id,
+  name: z.string().min(1),
+  description: z.string().optional(),
+  icon: z.string().default("file-text"),
+  color: ColorTokenSchema.default("gray"),
+  /** Where new docs of this type go, under the repo (default docs/). */
+  folder: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/, "a folder is a repo-relative path like docs or docs/adr")
+    .default("docs"),
+  /** The title a new doc gets, before a person renames it ({{module}}, {{view}}, {{type}}). */
+  title: z.string().default("{{module}} {{type}}"),
+  template: z.string().default("# {{title}}\n"),
+});
+
 export const ToolboxSchema = z.object({
-  groups: z.array(z.object({ name: z.string().min(1), types: z.array(z.string()).default([]) })).default([]),
+  groups: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        /** The group's lucide icon in the Toolbox bar. */
+        icon: z.string().optional(),
+        types: z.array(z.string()).default([]),
+        /** Doc types (types/docs/*.yaml) in this group. */
+        docs: z.array(z.string()).default([]),
+      }),
+    )
+    .default([]),
 });
 
 export type ColorToken = z.infer<typeof ColorTokenSchema>;
@@ -57,12 +89,33 @@ export type PropertyDef = z.infer<typeof PropertyDefSchema>;
 export type PropertyValue = z.infer<typeof PropertyValueSchema>;
 export type ModuleType = z.infer<typeof ModuleTypeSchema>;
 export type ToolboxFile = z.infer<typeof ToolboxSchema>;
+export type DocType = z.infer<typeof DocTypeSchema>;
 
-/** The Toolbox as the canvas draws it: groups of types, in order. */
-export interface Toolbox {
-  groups: { name: string; types: ModuleType[] }[];
+export interface ToolboxGroup {
+  name: string;
+  /** A lucide icon name for the group's button in the Toolbox bar. */
+  icon: string;
   types: ModuleType[];
+  docs: DocType[];
 }
+
+/** The Toolbox as the canvas draws it: groups of module types and doc types, in order. */
+export interface Toolbox {
+  groups: ToolboxGroup[];
+  types: ModuleType[];
+  docs: DocType[];
+}
+
+/** A group's icon when toolbox.yaml gives none. */
+const GROUP_ICONS: Record<string, string> = {
+  services: "server",
+  data: "database",
+  messaging: "message-square",
+  external: "globe",
+  docs: "file-text",
+  custom: "shapes",
+};
+const groupIcon = (name: string, icon?: string) => icon ?? GROUP_ICONS[name.toLowerCase()] ?? "shapes";
 
 /** The package's own toolbox/ folder (the defaults). */
 export const BUILTIN_DIR = fileURLToPath(new URL("../../toolbox/", import.meta.url));
@@ -73,18 +126,25 @@ export function parseType(text: string, id: string): ModuleType {
   return ModuleTypeSchema.parse({ ...raw, id: raw.id ?? id });
 }
 
-async function readTypesIn(dir: string): Promise<ModuleType[]> {
+/** A doc type as written in YAML: the id comes from the file name when it is left out. */
+export function parseDocType(text: string, id: string): DocType {
+  const raw = (parse(text) ?? {}) as Record<string, unknown>;
+  return DocTypeSchema.parse({ ...raw, id: raw.id ?? id });
+}
+
+async function readYamlIn<T>(dir: string, read: (text: string, id: string) => T): Promise<T[]> {
   const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith(".yaml") || f.endsWith(".yml")).sort();
-  const out: ModuleType[] = [];
+  const out: T[] = [];
   for (const f of files) {
     try {
-      out.push(parseType(await readFile(join(dir, f), "utf8"), f.replace(/\.ya?ml$/, "")));
+      out.push(read(await readFile(join(dir, f), "utf8"), f.replace(/\.ya?ml$/, "")));
     } catch {
       // A broken file is left out; the rest still load.
     }
   }
   return out;
 }
+const readTypesIn = (dir: string) => readYamlIn(dir, parseType);
 
 async function readToolboxFile(file: string): Promise<ToolboxFile | null> {
   const text = await readFile(file, "utf8").catch(() => null);
@@ -104,26 +164,64 @@ export async function loadTypes(dataDir: string | null, builtinDir = BUILTIN_DIR
   return [...byId.values()];
 }
 
-/** The Toolbox: the project's toolbox.yaml, else the default one; types in no group go under "Custom". */
+/** Every doc type: the defaults (toolbox/types/docs), then the project's (<data>/types/docs; same id replaces). */
+export async function loadDocTypes(dataDir: string | null, builtinDir = BUILTIN_DIR): Promise<DocType[]> {
+  const byId = new Map<string, DocType>();
+  for (const t of await readYamlIn(join(builtinDir, "types", "docs"), parseDocType)) byId.set(t.id, t);
+  if (dataDir) for (const t of await readYamlIn(join(dataDir, "types", "docs"), parseDocType)) byId.set(t.id, t);
+  return [...byId.values()];
+}
+
+/**
+ * The Toolbox: the project's toolbox.yaml, else the default one. Module types
+ * in no group go under "Custom"; doc types in no group go under "Docs".
+ */
 export async function loadToolbox(dataDir: string | null, builtinDir = BUILTIN_DIR): Promise<Toolbox> {
   const types = await loadTypes(dataDir, builtinDir);
+  const docs = await loadDocTypes(dataDir, builtinDir);
   const byId = new Map(types.map((t) => [t.id, t]));
+  const docById = new Map(docs.map((t) => [t.id, t]));
   const file = (dataDir && (await readToolboxFile(join(dataDir, "toolbox.yaml")))) || (await readToolboxFile(join(builtinDir, "toolbox.yaml"))) || { groups: [] };
   const used = new Set<string>();
-  const groups = file.groups
-    .map((g) => ({
-      name: g.name,
-      types: g.types.flatMap((id) => {
-        const t = byId.get(id);
-        if (!t || used.has(id)) return [];
-        used.add(id);
-        return [t];
-      }),
-    }))
-    .filter((g) => g.types.length);
+  const usedDocs = new Set<string>();
+  const pick = <T>(ids: string[], from: Map<string, T>, seen: Set<string>) =>
+    ids.flatMap((id) => {
+      const t = from.get(id);
+      if (!t || seen.has(id)) return [];
+      seen.add(id);
+      return [t];
+    });
+  const groups: ToolboxGroup[] = file.groups
+    .map((g) => ({ name: g.name, icon: groupIcon(g.name, g.icon), types: pick(g.types, byId, used), docs: pick(g.docs, docById, usedDocs) }))
+    .filter((g) => g.types.length || g.docs.length);
   const rest = types.filter((t) => !used.has(t.id));
-  if (rest.length) groups.push({ name: "Custom", types: rest });
-  return { groups, types };
+  if (rest.length) groups.push({ name: "Custom", icon: groupIcon("Custom"), types: rest, docs: [] });
+  const restDocs = docs.filter((t) => !usedDocs.has(t.id));
+  if (restDocs.length) {
+    const home = groups.find((g) => g.name.toLowerCase() === "docs");
+    if (home) home.docs.push(...restDocs);
+    else groups.push({ name: "Docs", icon: groupIcon("Docs"), types: [], docs: restDocs });
+  }
+  return { groups, types, docs };
+}
+
+/** A doc type by id or name (case-insensitive). */
+export function findDocType(docs: readonly DocType[], ref: string): DocType {
+  const hit = docs.find((t) => t.id === ref) ?? docs.find((t) => t.name.toLowerCase() === ref.toLowerCase());
+  if (!hit) throw new UserError(`no doc type "${ref}"; list_types shows them (${docs.map((t) => t.id).join(", ")})`);
+  return hit;
+}
+
+/** Fill a doc type's template: {{title}}, {{type}}, {{module}}, {{view}}, {{date}} (one pass; unknown names are left as they are). */
+export function fillTemplate(template: string, vars: { title?: string; type?: string; module?: string; view?: string; date?: string }): string {
+  const values: Record<string, string> = {
+    title: vars.title ?? "",
+    type: vars.type ?? "",
+    module: vars.module ?? "",
+    view: vars.view ?? "",
+    date: vars.date ?? new Date().toISOString().slice(0, 10),
+  };
+  return template.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, k: string) => values[k] ?? all);
 }
 
 /** A type by id or name (case-insensitive). */
@@ -160,7 +258,7 @@ export function checkProperties(type: ModuleType | undefined, values: Record<str
   return out;
 }
 
-const slug = (name: string) =>
+export const slug = (name: string) =>
   name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -182,14 +280,35 @@ export async function createType(
   await mkdir(dir, { recursive: true });
   const { id, ...body } = type;
   await writeFile(join(dir, `${id}.yaml`), stringify(body), "utf8");
-  if (group) {
-    const own = join(dataDir, "toolbox.yaml");
-    const file = (await readToolboxFile(own)) ?? (await readToolboxFile(join(builtinDir, "toolbox.yaml"))) ?? { groups: [] };
-    const groups = file.groups.map((g) => ({ ...g, types: g.types.filter((t) => t !== id) }));
-    const g = groups.find((x) => x.name.toLowerCase() === group.toLowerCase());
-    if (g) g.types.push(id);
-    else groups.push({ name: group, types: [id] });
-    await writeFile(own, stringify({ groups }), "utf8");
-  }
+  if (group) await putInGroup(dataDir, "types", id, group, builtinDir);
   return type;
+}
+
+/** Add (or replace) a project doc type: `<data>/types/docs/<id>.yaml`, and with `group`, put it in that group. */
+export async function createDocType(
+  dataDir: string,
+  input: Omit<z.input<typeof DocTypeSchema>, "id"> & { id?: string; group?: string },
+  builtinDir = BUILTIN_DIR,
+): Promise<DocType> {
+  const { group, ...rest } = input;
+  const type = DocTypeSchema.parse({ ...rest, id: rest.id ?? slug(rest.name) });
+  const dir = join(dataDir, "types", "docs");
+  await mkdir(dir, { recursive: true });
+  const { id, ...body } = type;
+  await writeFile(join(dir, `${id}.yaml`), stringify(body), "utf8");
+  if (group) await putInGroup(dataDir, "docs", id, group, builtinDir);
+  return type;
+}
+
+/** Put a type in a Toolbox group (the project's toolbox.yaml is made from the default one the first time). */
+async function putInGroup(dataDir: string, key: "types" | "docs", id: string, group: string, builtinDir: string) {
+  const own = join(dataDir, "toolbox.yaml");
+  const file = (await readToolboxFile(own)) ?? (await readToolboxFile(join(builtinDir, "toolbox.yaml"))) ?? { groups: [] };
+  const groups = file.groups.map((g) => ({ ...g, [key]: g[key].filter((t) => t !== id) }));
+  const g = groups.find((x) => x.name.toLowerCase() === group.toLowerCase());
+  if (g) g[key].push(id);
+  else groups.push({ name: group, types: key === "types" ? [id] : [], docs: key === "docs" ? [id] : [] });
+  // Empty lists are left out, so the file stays as short as a person would write it.
+  const tidy = groups.map(({ types, docs, ...g }) => ({ ...g, ...(types.length ? { types } : {}), ...(docs.length ? { docs } : {}) }));
+  await writeFile(own, stringify({ groups: tidy }), "utf8");
 }

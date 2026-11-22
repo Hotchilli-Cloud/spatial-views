@@ -59,7 +59,7 @@ export async function savedLink(page: Page, moduleId: string): Promise<string | 
   return v.modules.find((m) => m.id === moduleId)?.linked_view_id;
 }
 
-const repo = (rel: string) => join(process.env.SV_UI_ROOT!, rel);
+export const repo = (rel: string) => join(process.env.SV_UI_ROOT!, rel);
 export const repoFile = (rel: string) => readFileSync(repo(rel), "utf8");
 export const repoHas = (rel: string) => existsSync(repo(rel));
 export function writeRepoFile(rel: string, body: string) {

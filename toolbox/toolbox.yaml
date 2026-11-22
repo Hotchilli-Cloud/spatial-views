@@ -1,10 +1,20 @@
-# The Toolbox on the left of the canvas: groups of module types, top to bottom.
-# A project can replace it with its own toolbox.yaml (in the project's folder).
-# Types not named in any group still show, under "Custom".
+# The Toolbox: the icon bar on the right of the canvas. One icon per group;
+# click it to see the group's module types and doc types.
+# A project can replace this with its own toolbox.yaml (in the project's folder).
+# Module types in no group show under "Custom"; doc types in no group, under "Docs".
 groups:
-  - name: Architecture
+  - name: Services
+    icon: server
     types: [frontend, api, service, auth]
   - name: Data
-    types: [database, queue]
-  - name: Around it
-    types: [external, doc]
+    icon: database
+    types: [database]
+  - name: Messaging
+    icon: message-square
+    types: [queue]
+  - name: External
+    icon: globe
+    types: [external]
+  - name: Docs
+    icon: file-text
+    docs: [prd, sdd, mdd, feature, adr, runbook, plain]

@@ -1,0 +1,15 @@
+name: SDD
+description: Software design - how the system is put together.
+icon: file-code
+template: |
+  # {{title}}
+
+  ## Context
+
+  ## Design
+
+  ## Interfaces
+
+  ## Data
+
+  ## Risks and open questions

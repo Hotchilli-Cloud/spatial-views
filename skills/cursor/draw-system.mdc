@@ -24,7 +24,7 @@ Build the picture of the system with the `spatial-views` MCP tools. People see i
 8. `open_view` the top View, and report: the Views drawn, which specs went on which modules, and anything left unpinned.
 
 ## Rules
-- **Types**: `list_types` once, then give each module the `type` that fits (Frontend, API, Service, Auth, Database, Queue, External, Doc, or a project type) and fill in the properties you know. If none fits, say so; only `create_type` when a person asks.
+- **Types**: `list_types` once, then give each module the `type` that fits (Frontend, API, Service, Auth, Database, Queue, External, or a project type) and fill in the properties you know. A doc for a module (PRD, SDD, MDD, Feature doc, ADR, Runbook, Plain doc) is `create_doc` with its doc type, which pins it there. If none fits, say so; only `create_type` when a person asks.
 - **Layout**: leave out `x` and `y` on `add_module`. The View is laid out for you as you add modules and connections (layered, left to right, orthogonal lines). On a View a person has arranged, only what you add is placed. Call `layout_view` only when a person asks to tidy a View.
 - Names a person would use, not file names. One module per real boundary.
 - Don't invent parts that aren't in the code or the docs; say what you could not place.

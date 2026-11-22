@@ -64,6 +64,7 @@ export class ViewWatcher {
         { type: "approval", dir: join(dataDir, "approvals"), match: jsonId },
         { type: "settings", dir: dataDir, match: only("settings.json", "settings") },
         { type: "types", dir: join(dataDir, "types"), match: (f) => (f.endsWith(".yaml") ? f.slice(0, -5) : null) },
+        { type: "types", dir: join(dataDir, "types", "docs"), match: (f) => (f.endsWith(".yaml") ? `docs/${f.slice(0, -5)}` : null) },
         { type: "types", dir: dataDir, match: only("toolbox.yaml", "toolbox") },
       ],
       pollMs,

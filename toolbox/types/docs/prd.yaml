@@ -1,0 +1,15 @@
+name: PRD
+description: Product requirements - what we build and why.
+icon: clipboard-list
+template: |
+  # {{title}}
+
+  ## Problem
+
+  ## Who it is for
+
+  ## What we build
+
+  ## Out of scope
+
+  ## Done when

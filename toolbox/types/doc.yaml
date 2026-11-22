@@ -1,8 +1,0 @@
-name: Doc
-description: A document on the picture - a PRD, an SDD, a decision.
-icon: file-text
-color: gray
-size: { w: 150, h: 44 }
-properties:
-  - { name: kind, type: enum, options: [PRD, SDD, ADR, Runbook, Other], default: PRD }
-  - { name: path, type: string, label: Path }

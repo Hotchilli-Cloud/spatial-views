@@ -1,4 +1,5 @@
 import { loadToolbox } from "./types.js";
+import { createDoc } from "./newdoc.js";
 import { layoutView } from "./layout.js";
 import { flags } from "./flags.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -39,7 +40,8 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *   GET  /api/views/:id          one View (JSON)
  *   PUT  /api/views/:id          save a View
  *   GET  /api/home               {view_id}: the View the project always opens on (root_view_id, else System Overview)
- *   GET  /api/toolbox            the Toolbox: {groups: [{name, types}], types} (module types from YAML)
+ *   GET  /api/toolbox            the Toolbox: {groups: [{name, icon, types, docs}], types, docs} (from YAML)
+ *   POST /api/docs/new           a doc from a doc type's template, pinned ({type, view_id, module_id?, title?})
  *   POST /api/views/:id/layout   Tidy layout: lay the View out ({direction?: right | down, sizes?: {id: {w, h}}})
  *   GET  /api/open               the View open_view asked for, with its breadcrumb trail
  *   GET  /api/trail?view=        the breadcrumb trail from the top View down to a View
@@ -274,6 +276,15 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
 
       // ---- The Toolbox: groups of module types (toolbox.yaml, types/*.yaml)
       if (route === "GET /api/toolbox") return send(200, await loadToolbox(spatial.dataDir)), true;
+      if (route === "POST /api/docs/new") {
+        const b = z
+          .object({ type: z.string().min(1), view_id: z.string().optional(), module_id: z.string().optional(), title: z.string().optional() })
+          .parse(await readJson(req));
+        const view = b.view_id ? await spatial.views.get(b.view_id) : undefined;
+        const module = b.module_id ? view?.modules.find((m) => m.id === b.module_id) : undefined;
+        if (b.module_id && !module) throw new NotFoundError(`no module ${b.module_id} on ${b.view_id}`);
+        return send(201, await createDoc(spatial, { type: b.type, ...(b.title ? { title: b.title } : {}), ...(view ? { view } : {}), ...(module ? { module } : {}) })), true;
+      }
 
       // ---- Views
       // Tidy layout (a person asked): lay out the whole View on the server, where ELK runs.

@@ -1,0 +1,15 @@
+name: ADR
+description: An architecture decision record.
+icon: scale
+folder: docs/adr
+template: |
+  # {{title}}
+
+  Date: {{date}}
+  Status: proposed
+
+  ## Context
+
+  ## Decision
+
+  ## Consequences

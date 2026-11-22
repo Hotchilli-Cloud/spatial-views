@@ -42,7 +42,8 @@ import { PROJECT_TOOL_NAMES, registerProjectTools } from "./project-tools.js";
 import { parseSkill, skillNames, skillText } from "../core/skills.js";
 import { experimental } from "../core/flags.js";
 import { afterAiChange, layoutView, typeSizes } from "../core/layout.js";
-import { checkProperties, ColorTokenSchema, createType, findType, loadToolbox, loadTypes, PropertyDefSchema } from "../core/types.js";
+import { checkProperties, ColorTokenSchema, createDocType, createType, findType, loadToolbox, loadTypes, PropertyDefSchema } from "../core/types.js";
+import { createDoc } from "../core/newdoc.js";
 
 /**
  * The Skills, served as MCP prompts, so a global install needs no per-repo
@@ -100,6 +101,7 @@ export const TOOL_NAMES = [
   "layout_view",
   "list_types",
   "create_type",
+  "create_doc",
   "create_gap",
   "list_gaps",
   "update_gap",
@@ -511,8 +513,9 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     "list_types",
     {
       description:
-        "List the module types (the Toolbox): id, name, lucide icon, colour, default size and properties " +
-        "(name, type, default, options), in their Toolbox groups. Use a type's id in add_module.",
+        "List the Toolbox: module types (id, name, lucide icon, colour, default size, properties with name, type, " +
+        "default, options) and doc types (id, name, icon, folder, markdown template: PRD, SDD, MDD, Feature doc, " +
+        "ADR, Runbook, Plain doc), in their Toolbox groups. Use a module type's id in add_module, a doc type's in create_doc.",
     },
     async () => guard(async () => json(await loadToolbox(sp().dataDir))),
   );
@@ -521,23 +524,64 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     "create_type",
     {
       description:
-        "Add a module type to the project (types/<id>.yaml in its folder), or replace one by id. It shows in " +
-        "the Toolbox (under group, else Custom) for people and in list_types for you.",
+        "Add a type to the project, or replace one by id. kind module (default): types/<id>.yaml, used by add_module. " +
+        "kind doc: types/docs/<id>.yaml with a markdown template ({{title}}, {{module}}, {{view}}, {{date}}), used by " +
+        "create_doc. It shows in the Toolbox (under group; else Custom for modules, Docs for docs) and in list_types.",
       inputSchema: {
+        kind: z.enum(["module", "doc"]).optional(),
         name: z.string().min(1),
         id: z.string().optional().describe("lower-case id; made from the name if left out"),
         description: z.string().optional(),
         icon: z.string().optional().describe("a lucide icon name, e.g. server, database, cloud, cpu (lucide.dev/icons)"),
         color: ColorTokenSchema.optional(),
-        size: z.object({ w: z.number(), h: z.number() }).optional(),
-        properties: z.array(PropertyDefSchema).optional(),
+        size: z.object({ w: z.number(), h: z.number() }).optional().describe("module types only"),
+        properties: z.array(PropertyDefSchema).optional().describe("module types only"),
+        template: z.string().optional().describe("doc types only: the new doc's markdown"),
+        folder: z.string().optional().describe("doc types only: where new docs go (default docs)"),
+        title: z.string().optional().describe("doc types only: the default title, e.g. '{{module}} {{type}}'"),
         group: z.string().optional().describe("the Toolbox group to put it in"),
       },
     },
-    async (input) =>
+    async ({ kind, template, folder, title, size, properties, ...input }) =>
       guard(async () => {
-        const t = await createType(sp().dataDir, input);
-        return json(t);
+        if (kind === "doc") {
+          if (size || properties) throw new UserError("size and properties are for module types; a doc type has a template");
+          return json(await createDocType(sp().dataDir, { ...input, ...(template ? { template } : {}), ...(folder ? { folder } : {}), ...(title ? { title } : {}) }));
+        }
+        if (template || folder || title) throw new UserError("template, folder and title are for doc types (kind: doc)");
+        return json(await createType(sp().dataDir, { ...input, ...(size ? { size } : {}), ...(properties ? { properties } : {}) }));
+      }),
+  );
+
+  server.registerTool(
+    "create_doc",
+    {
+      description:
+        "Make a doc from a doc type's template (list_types: PRD, SDD, MDD, Feature doc, ADR, Runbook, Plain doc) " +
+        "and pin it to a module (module + view) or a View (view alone). It goes in the type's folder (docs/ by " +
+        "default), named from the title; an existing file is never overwritten. The same as dropping a doc type " +
+        "from the Toolbox onto a module. Returns the path and the pin.",
+      inputSchema: {
+        type: z.string().min(1).describe("a doc type id or name from list_types"),
+        title: z.string().optional().describe("default: the module's name and the type, e.g. 'Payments PRD'"),
+        view: Ref.view.optional().describe("the View to pin to (or the module's View)"),
+        module: z.string().optional().describe("module id or name to pin to"),
+        path: z.string().optional().describe("the repo path, e.g. docs/payments/prd.md (default: <folder>/<title>.md)"),
+      },
+    },
+    async ({ type, title, view, module, path }) =>
+      guard(async () => {
+        const all = await sp().views.listViews();
+        const hit = module ? resolveModule(all, module, view) : null;
+        const v = hit?.view ?? (view ? resolveView(all, view) : undefined);
+        const made = await createDoc(sp(), {
+          type,
+          ...(title ? { title } : {}),
+          ...(path ? { path } : {}),
+          ...(v ? { view: v } : {}),
+          ...(hit ? { module: hit.module } : {}),
+        });
+        return json({ path: made.path, type: made.type.id, title: made.title, ...(made.pin ? { pin: made.pin } : {}) });
       }),
   );
 

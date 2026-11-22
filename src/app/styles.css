@@ -1536,41 +1536,97 @@ body,
   border-color: var(--tone-border);
 }
 
-/* The Toolbox, on the left */
-.sv-toolbox {
-  width: 188px;
+/* The Toolbox: a slim icon bar on the right of the canvas, one icon per group */
+.sv-toolbar {
+  position: relative;
+  z-index: 6;
   flex: none;
-  border-right: 1px solid #e5e7eb;
-  background: #fff;
-  overflow-y: auto;
-  padding: 10px 8px 16px;
-  box-sizing: border-box;
-}
-.sv-toolbox.is-closed {
-  width: 34px;
-  padding: 8px 4px;
-}
-.sv-toolbox-head {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 4px 6px;
+  gap: 4px;
+  width: 44px;
+  padding: 8px 0;
+  box-sizing: border-box;
+  border-left: 1px solid #e5e7eb;
+  background: #fff;
 }
-.sv-toolbox h2 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: #374151;
+.sv-toolbar-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: #4b5563;
+  cursor: pointer;
 }
-.sv-toolbox-group h3 {
-  margin: 12px 4px 4px;
+.sv-toolbar-btn:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+.sv-toolbar-btn.is-open {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
+}
+.sv-toolbar-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+/* The tooltip: the group's name, to the left of its icon */
+.sv-toolbar-btn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #111827;
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease 0.25s;
+}
+.sv-toolbar-btn:hover::after {
+  opacity: 1;
+}
+.sv-toolbar-btn.is-open::after {
+  display: none;
+}
+/* The flyout: the group's types, beside the bar */
+.sv-flyout {
+  position: absolute;
+  right: calc(100% + 6px);
+  width: 200px;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  padding: 8px 6px;
+  box-sizing: border-box;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+.sv-flyout.is-dragging {
+  opacity: 0;
+  pointer-events: none;
+}
+.sv-flyout h3 {
+  margin: 2px 6px 6px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #6b7280;
 }
-.sv-toolbox-group ul {
+.sv-flyout ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -1597,10 +1653,25 @@ body,
 .sv-tool-item:active {
   cursor: grabbing;
 }
-[data-theme="dark"] .sv-toolbox {
+/* A module under a doc type being dragged */
+.react-flow__node.sv-drop-target .sv-module {
+  outline: 2px dashed #2563eb;
+  outline-offset: 3px;
+}
+[data-theme="dark"] .sv-toolbar,
+[data-theme="dark"] .sv-flyout {
   background: var(--sv-surface);
   border-color: #334155;
 }
-[data-theme="dark"] .sv-toolbox h2 {
-  color: var(--sv-text);
+[data-theme="dark"] .sv-toolbar-btn {
+  color: #cbd5e1;
+}
+[data-theme="dark"] .sv-toolbar-btn:hover {
+  background: #334155;
+  color: #f8fafc;
+}
+[data-theme="dark"] .sv-toolbar-btn.is-open {
+  background: #1e3a8a;
+  border-color: #1d4ed8;
+  color: #dbeafe;
 }

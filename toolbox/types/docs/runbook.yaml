@@ -1,0 +1,15 @@
+name: Runbook
+description: How to run, check and recover it.
+icon: book-open
+template: |
+  # {{title}}
+
+  ## What it is
+
+  ## How to check it is healthy
+
+  ## Alerts and what to do
+
+  ## Recover
+
+  ## Contacts

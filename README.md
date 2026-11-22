@@ -31,7 +31,7 @@ The AI draws the system as Views (System Overview, then Repo and Sub-views), and
 
 Connections are drawn orthogonally: straight segments with right-angle bends, leaving each module on the side that faces the other, with one label on the longest clear segment. Drag from a module's handle (any side) to another module to connect them. Select a connection to see its bends: double-click the line to add one, drag a bend or a segment to move it, and double-click a bend to remove it. Bends are saved on the connection (`bends` in the View JSON). Modules snap to a 10px grid; Ctrl+Z undoes and Ctrl+Shift+Z (or Ctrl+Y) redoes.
 
-**Toolbox and module types.** The Toolbox on the left lists module types in groups; drag one onto the canvas (or click it) to add a module of that type. Types are YAML: [`toolbox/types/*.yaml`](toolbox/types) ships Service, Frontend, API, Database, Queue, External, Auth and Doc, each with a name, a [lucide](https://lucide.dev/icons) icon, a colour token, a default size and a properties schema (name, type, default):
+**Toolbox and module types.** The Toolbox is a slim icon bar on the right of the canvas, one icon per group (Services, Data, Messaging, External, Docs, and any of your own). Click an icon and a flyout lists that group's types; drag one onto the canvas, or click it to add it in the middle. Types are YAML: [`toolbox/types/*.yaml`](toolbox/types) ships Service, Frontend, API, Database, Queue, External and Auth, each with a name, a [lucide](https://lucide.dev/icons) icon, a colour token, a default size and a properties schema (name, type, default):
 
 ```yaml
 # <project folder>/types/cache.yaml
@@ -44,7 +44,9 @@ properties:
   - { name: ttl, type: number, label: TTL (s), default: 60 }
 ```
 
-A project adds its own types (or replaces a default by id) in its folder's `types/`, and can set its own groups in `toolbox.yaml`. Types in no group show under Custom. The AI uses the same types: `list_types`, `create_type`, and `type` / `properties` on `add_module` and `update_module`.
+**Doc types** are in the Toolbox too, in the Docs group: PRD, SDD, MDD, Feature doc, ADR, Runbook and Plain doc, from [`toolbox/types/docs/*.yaml`](toolbox/types/docs) (a name, an icon, a folder and a markdown template using `{{title}}`, `{{module}}`, `{{view}}`, `{{date}}`). Drop one on a module and the doc is made from its template in `docs/` (never overwriting a file), pinned to that module and opened beside the canvas. Clicked, it goes on the selected module, else on the View.
+
+A project adds its own types (or replaces a default by id) in its folder's `types/` and `types/docs/`, and can set its own groups (`name`, `icon`, `types`, `docs`) in `toolbox.yaml`. Module types in no group show under Custom, doc types under Docs. The AI uses the same types: `list_types` (module and doc types), `create_type` (`kind: doc` for a doc type), `create_doc` (a doc from a type, pinned to a module or a View), and `type` / `properties` on `add_module` and `update_module`.
 
 **Layout.** When the AI draws a View, it is laid out as it grows: layered, left to right, evenly spaced, with orthogonal lines (MCP `layout: auto`, the default; `layout: keep` moves nothing). Once you move anything, the positions are yours: the AI then only places the modules it adds. **Tidy layout** (in the canvas controls, or `layout_view` when you ask the AI) lays out the whole View; Ctrl+Z puts it back.
 
@@ -72,7 +74,7 @@ JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `forma
 ## MCP tools
 
 - **Read and show:** `list_views`, `get_view`, `open_view`.
-- **Draw:** `create_view` (flow or `kind: sequence`), `add_module`, `connect`, `layout_view`, `list_types`, `create_type`, `move_module`, `update_module`, `remove`, `link_module`, `unlink_module`, `add_file_pointer`.
+- **Draw:** `create_view` (flow or `kind: sequence`), `add_module`, `connect`, `layout_view`, `list_types`, `create_type`, `create_doc`, `move_module`, `update_module`, `remove`, `link_module`, `unlink_module`, `add_file_pointer`.
 - **Swim lanes and sequences:** `set_lanes`, `assign_lane` (lanes are horizontal bands; a connection across lanes is drawn as a dependency), `add_message` (ordered calls on a sequence View). On the canvas, add or remove a View's lanes in Settings (Lanes on this View); drop a module in a band to put it in that lane.
 - **Pins:** `pin`, `list_pins`, `import_docs`.
 - **Projects:** `list_projects`, `create_project`, `use_project`, `get_project`, `add_source`, `remove_source`, `list_sources`, `scan_source` (read-only, size-capped), `suggest_sources` (the other repos a source points at, with evidence; read-only), `record_audit`, `save_report`. With no project in use, every other tool answers "pick a project: list_projects, then use_project".

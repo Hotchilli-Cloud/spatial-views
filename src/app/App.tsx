@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Background, ConnectionMode, ControlButton, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
 import { addFeature, addModule, connect, removeConnection, removeModule, uniqueName } from "../core/edit.js";
-import type { ModuleType, Toolbox as ToolboxData } from "../core/types.js";
+import type { DocType, ModuleType, Toolbox as ToolboxData } from "../core/types.js";
 import { addBend, cleanBends, type XY } from "../core/route.js";
 import { UndoStack } from "../core/history.js";
 import { laneAt, setLanes } from "../core/lanes.js";
@@ -15,7 +15,7 @@ import { extraNodeTypes, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type Extra
 import { orthoEdges } from "./edges.js";
 import { edgeTypes, GRID, type OrthoEdgeType } from "./OrthoEdge.js";
 import { ModuleNode, type BadgeKind, type ModuleNodeType } from "./ModuleNode.js";
-import { Toolbox, TYPE_MIME } from "./Toolbox.js";
+import { DOC_MIME, Toolbox, TYPE_MIME } from "./Toolbox.js";
 import { ChangeView, DocsPanel, DocView, GapsPanel, ModulePanel, moduleInfo, type PanelState } from "./Panel.js";
 import { ProjectSelect, SourcesPanel } from "./Projects.js";
 import { SettingsPanel } from "./Settings.js";
@@ -405,6 +405,31 @@ export function App(props: AppProps) {
     void commit(byHand(next), `Added ${name}`).then(() => select([module.id]));
   };
 
+  /**
+   * A doc from a doc type's template, pinned to a module (the one it was dropped
+   * on, else the one selected) or to the View, then opened beside the canvas.
+   */
+  const addDoc = async (d: DocType, moduleId?: string) => {
+    if (!view) return;
+    const on = moduleId ?? (selectedIds.length === 1 ? selectedIds[0] : undefined);
+    try {
+      const made = await api.newDoc({ type: d.id, view_id: view.id, ...(on ? { module_id: on } : {}) });
+      void refreshSide().catch(() => undefined);
+      openPanel({ kind: "doc", path: made.path });
+      show(`Made ${made.path}, pinned to ${on ? (moduleOf(on)?.name ?? on) : view.name}`);
+    } catch (e) {
+      show((e as Error).message);
+    }
+  };
+  /** The module under a drag (a doc type over a module): outlined, so the drop target is clear. */
+  const dropOn = useRef<Element | null>(null);
+  const markDrop = (el: Element | null) => {
+    if (dropOn.current === el) return;
+    dropOn.current?.classList.remove("sv-drop-target");
+    el?.classList.add("sv-drop-target");
+    dropOn.current = el;
+  };
+
   /** Tidy layout: a person asked, so every module may move. Undo puts them back. */
   const tidy = async () => {
     if (!view || view.kind === "sequence") return;
@@ -685,17 +710,31 @@ export function App(props: AppProps) {
         />
       )}
       <div className="sv-body" hidden={!!review}>
-        {view && <Toolbox toolbox={toolbox} onAdd={(t) => addTyped(t)} />}
         <main
           className="sv-canvas"
           ref={canvasRef}
           onContextMenu={(e) => e.preventDefault()}
           onDragOver={(e) => {
-            if (!e.dataTransfer.types.includes(TYPE_MIME)) return;
+            const doc = e.dataTransfer.types.includes(DOC_MIME);
+            if (!doc && !e.dataTransfer.types.includes(TYPE_MIME)) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = "copy";
+            markDrop(doc ? ((e.target as Element).closest?.(".react-flow__node[data-id]") ?? null) : null);
+          }}
+          onDragLeave={(e) => {
+            if (!(e.currentTarget as Element).contains(e.relatedTarget as Node | null)) markDrop(null);
           }}
           onDrop={(e) => {
+            const target = dropOn.current?.getAttribute("data-id") ?? undefined;
+            markDrop(null);
+            const docId = e.dataTransfer.getData(DOC_MIME);
+            if (docId) {
+              const d = toolbox?.docs.find((x) => x.id === docId);
+              if (!d) return;
+              e.preventDefault();
+              void addDoc(d, target && view?.modules.some((m) => m.id === target) ? target : undefined);
+              return;
+            }
             const id = e.dataTransfer.getData(TYPE_MIME);
             const t = toolbox?.types.find((x) => x.id === id);
             if (!t || !flow.current) return;
@@ -913,6 +952,7 @@ export function App(props: AppProps) {
             </div>
           </aside>
         )}
+        {view && <Toolbox toolbox={toolbox} onAdd={(t) => addTyped(t)} onAddDoc={(d) => void addDoc(d)} />}
       </div>
 
       {menu && menuModule && menuLink && (

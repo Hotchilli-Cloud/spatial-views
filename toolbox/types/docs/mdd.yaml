@@ -1,0 +1,19 @@
+name: MDD
+description: Module design - one module's components, stores, APIs and rules.
+icon: layers
+template: |
+  # {{title}}
+
+  Module: {{module}}
+
+  ## Responsibilities
+
+  ## Components
+
+  ## Stores
+
+  ## APIs
+
+  ## Rules
+
+  ## Required state

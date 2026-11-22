@@ -26,6 +26,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   unlink_module: { module: "x" },
   layout_view: { view: "x" },
   create_type: { name: "x" },
+  create_doc: { type: "prd" },
   add_file_pointer: { module: "x", path: "/etc/passwd" },
   set_lanes: { view: "x", lanes: [] },
   assign_lane: { module: "x", lane: "" },
