@@ -46,8 +46,8 @@ describe("draw", () => {
     expect((await h.call("create_view", { name: "x", id: "high-level" })).isError).toBe(true);
   });
 
-  it("add_module places modules in free slots, or where asked", async () => {
-    await h.call("add_module", { view: "high-level", name: "Queue" });
+  it("add_module places modules in free slots (layout: keep), or where asked", async () => {
+    await h.call("add_module", { view: "high-level", name: "Queue", layout: "keep" });
     await h.call("add_module", { view: "high-level", name: "Worker", x: 10, y: 20, description: "jobs" });
     const v = await h.spatial.views.get("high-level");
     expect(v.modules[3]).toEqual({ id: "queue", name: "Queue", x: 720, y: 0 });

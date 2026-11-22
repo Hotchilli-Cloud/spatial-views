@@ -41,6 +41,7 @@ import { viewToXml } from "../core/xml.js";
 import { PROJECT_TOOL_NAMES, registerProjectTools } from "./project-tools.js";
 import { parseSkill, skillNames, skillText } from "../core/skills.js";
 import { experimental } from "../core/flags.js";
+import { afterAiChange, layoutView } from "../core/layout.js";
 
 /**
  * The Skills, served as MCP prompts, so a global install needs no per-repo
@@ -95,6 +96,7 @@ export const TOOL_NAMES = [
   "remove",
   "link_module",
   "unlink_module",
+  "layout_view",
   "create_gap",
   "list_gaps",
   "update_gap",
@@ -137,6 +139,12 @@ const Ref = {
   module: z.string().describe("module id or name"),
   in_view: z.string().optional().describe("the View the module is in, when its name is not unique"),
   format: z.enum(["xml", "json"]).optional().describe("xml (default) or json"),
+  layout: z
+    .enum(["auto", "keep"])
+    .optional()
+    .describe(
+      "auto (default): a View the AI drew is laid out again (layered, orthogonal); on a View a person has arranged, only modules added without x/y are placed and nothing else moves. keep: move nothing",
+    ),
 };
 
 /**
@@ -192,9 +200,9 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     }) as never)) as typeof server.registerTool;
 
   /** Load a View by ref, change it, save it. */
-  const editView = async (ref: string, change: (v: View) => View) => {
+  const editView = async (ref: string, change: (v: View) => View, layout?: "auto" | "keep", fresh?: Set<string>) => {
     const v = resolveView(await sp().views.listViews(), ref);
-    return sp().views.save(change(v));
+    return sp().views.save(await afterAiChange(change(v), layout, fresh));
   };
 
   // ---- Read and show ------------------------------------------------------
@@ -252,9 +260,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         id: z.string().optional().describe("a file-safe id; made from the name if left out"),
         from_module: z.string().optional().describe("a module to link to the new View"),
         in_view: Ref.in_view,
+        layout: Ref.layout,
       },
     },
-    async ({ name, type, kind, id, from_module, in_view }) =>
+    async ({ name, type, kind, id, from_module, in_view, layout }) =>
       guard(async () => {
         const all = await sp().views.listViews();
         const newId = id ?? slugId(name, all.map((v) => v.id));
@@ -265,6 +274,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
           name,
           type: type ?? "sub-view",
           ...(kind === "sequence" ? { kind, messages: [] } : {}),
+          // A View the AI draws is laid out as it grows, until a person moves something.
+          ...(kind !== "sequence" && layout !== "keep" ? { auto_layout: true } : {}),
           modules: [],
           connections: [],
         });
@@ -279,7 +290,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   server.registerTool(
     "add_module",
     {
-      description: "Add a module to a View. Without x/y it goes in the next free slot.",
+      description:
+        "Add a module to a View. Leave out x/y and it is placed by the layout (layout: auto), or in the next free slot (layout: keep).",
       inputSchema: {
         view: Ref.view,
         name: z.string().min(1),
@@ -287,16 +299,29 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         description: z.string().optional(),
         x: z.number().optional(),
         y: z.number().optional(),
+        layout: Ref.layout,
       },
     },
-    async ({ view, ...input }) =>
+    async ({ view, layout, ...input }) =>
       guard(async () => {
         let added = "";
-        const v = await editView(view, (cur) => {
-          const r = addModule(cur, input);
-          added = `${r.module.name} (${r.module.id})`;
-          return r.view;
-        });
+        const fresh = new Set<string>();
+        const v = await editView(
+          view,
+          (cur) => {
+            const r = addModule(cur, input);
+            added = `${r.module.name} (${r.module.id})`;
+            if (input.x === undefined && input.y === undefined) {
+              fresh.add(r.module.id);
+              return r.view;
+            }
+            // Placed on purpose: the View's positions are no longer the layout's to change.
+            const { auto_layout: _auto, ...placed } = r.view;
+            return placed;
+          },
+          layout,
+          fresh,
+        );
         return text(`added ${added} to ${v.id}`);
       }),
   );
@@ -310,16 +335,21 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         from: z.string().describe("module id or name"),
         to: z.string().describe("module id or name"),
         label: z.string().optional(),
+        layout: Ref.layout,
       },
     },
-    async ({ view, from, to, label }) =>
+    async ({ view, from, to, label, layout }) =>
       guard(async () => {
         let id = "";
-        const v = await editView(view, (cur) => {
-          const r = connect(cur, from, to, label);
-          id = r.connection.id;
-          return r.view;
-        });
+        const v = await editView(
+          view,
+          (cur) => {
+            const r = connect(cur, from, to, label);
+            id = r.connection.id;
+            return r.view;
+          },
+          layout,
+        );
         return text(`connected ${from} -> ${to} on ${v.id} (${id})`);
       }),
   );
@@ -327,13 +357,14 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   server.registerTool(
     "move_module",
     {
-      description: "Move a module to x, y on its View.",
+      description: "Move a module to x, y on its View. The View is then no longer re-laid out automatically (only what you add is placed).",
       inputSchema: { module: Ref.module, in_view: Ref.in_view, x: z.number(), y: z.number() },
     },
     async ({ module, in_view, x, y }) =>
       guard(async () => {
         const hit = resolveModule(await sp().views.listViews(), module, in_view);
-        await sp().views.save(moveModule(hit.view, hit.module.id, x, y));
+        const { auto_layout: _auto, ...placed } = moveModule(hit.view, hit.module.id, x, y);
+        await sp().views.save(placed);
         return text(`moved ${hit.module.name} to ${Math.round(x)}, ${Math.round(y)}`);
       }),
   );
@@ -441,6 +472,24 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         const hit = resolveModule(await sp().views.listViews(), module, in_view);
         await sp().views.save(addFilePointer(hit.view, hit.module.id, rel));
         return text(`${rel} is on ${hit.module.name} (${hit.view.id})`);
+      }),
+  );
+
+  server.registerTool(
+    "layout_view",
+    {
+      description:
+        "Lay out a whole View again: layered, left to right (or direction: down), with orthogonal connections " +
+        "and even spacing. It moves every module, including ones a person placed, so use it only when a person " +
+        "asks to tidy the View. To add to a View, use add_module and connect (layout: auto places only what you add).",
+      inputSchema: { view: Ref.view, direction: z.enum(["right", "down"]).optional() },
+    },
+    async ({ view, direction }) =>
+      guard(async () => {
+        const v = resolveView(await sp().views.listViews(), view);
+        if (v.kind === "sequence") throw new UserError(`${v.id} is a sequence View: its participants are laid out left to right already`);
+        const laid = await sp().views.save({ ...(await layoutView(v, direction ? { direction } : {})), auto_layout: true });
+        return text(`laid out ${laid.modules.length} modules on ${laid.id}`);
       }),
   );
 

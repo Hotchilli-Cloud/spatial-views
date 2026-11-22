@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Background, ConnectionMode, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
+import { Background, ConnectionMode, ControlButton, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
 import { addFeature, connect, removeConnection, removeModule } from "../core/edit.js";
 import { addBend, cleanBends, type XY } from "../core/route.js";
 import { UndoStack } from "../core/history.js";
@@ -24,6 +24,12 @@ const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
 type CanvasNode = ModuleNodeType | ExtraNode;
 
 type Menu = { moduleId: string; x: number; y: number };
+
+/** A person arranged something: the positions are theirs now, and the AI's layout leaves them be. */
+const byHand = (v: View): View => {
+  const { auto_layout: _auto, ...rest } = v;
+  return rest;
+};
 type Toast = { text: string; canUndo: boolean };
 
 /** The breadcrumb trail lives in the URL hash (#/high-level/auth-service), so a reload keeps the place. */
@@ -302,13 +308,31 @@ export function App(props: AppProps) {
     if (!view) return;
     const clean = cleanBends(bends);
     void commit({
-      ...view,
+      ...byHand(view),
       connections: view.connections.map((c) => {
         if (c.id !== id) return c;
         const { bends: _old, ...rest } = c;
         return clean.length ? { ...rest, bends: clean } : rest;
       }),
     });
+  };
+
+  /** Tidy layout: a person asked, so every module may move. Undo puts them back. */
+  const tidy = async () => {
+    if (!view || view.kind === "sequence") return;
+    const sizes = Object.fromEntries(
+      nodes.filter((n) => n.type === "module" && n.measured?.width && n.measured.height).map((n) => [n.id, { w: n.measured!.width!, h: n.measured!.height! }]),
+    );
+    try {
+      const laid = await api.layout(view.id, { sizes });
+      undo.current.push(view);
+      setView(laid);
+      await refreshViews();
+      show("Tidied", true);
+      setTimeout(() => void flow.current?.fitView({ duration: 200 }), 60);
+    } catch (e) {
+      show((e as Error).message);
+    }
   };
 
   const runRedo = useCallback(async () => {
@@ -616,7 +640,7 @@ export function App(props: AppProps) {
               const pos = new Map(dragged.filter((n) => n.type === "module").map((n) => [n.id, n.position]));
               const lanes = exp && (view.lanes ?? []).length > 0;
               void commit({
-                ...view,
+                ...byHand(view),
                 modules: view.modules.map((m) => {
                   const p = pos.get(m.id);
                   if (!p) return m;
@@ -641,7 +665,18 @@ export function App(props: AppProps) {
             fitView
           >
             <Background gap={GRID * 2} />
-            <Controls />
+            <Controls showInteractive={false}>
+              {view && view.kind !== "sequence" && (
+                <ControlButton onClick={() => void tidy()} title="Tidy layout" aria-label="Tidy layout" data-testid="sv-tidy">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <rect x="3" y="3" width="7" height="5" rx="1" />
+                    <rect x="14" y="9" width="7" height="5" rx="1" />
+                    <rect x="3" y="16" width="7" height="5" rx="1" />
+                    <path d="M10 5.5h2v12h-2M12 11.5h2" />
+                  </svg>
+                </ControlButton>
+              )}
+            </Controls>
           </ReactFlow>
           {lasso && (
             <Lasso
