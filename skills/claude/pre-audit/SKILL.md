@@ -17,6 +17,7 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
 ## Start: the project
 1. `list_projects`. If `<project>` is there, `use_project` it. If not, `create_project` with that name: the System Overview is made with it, and it becomes the active project.
 2. Every tool now works on that project only, and reads only the folders you add. Nothing else on disk is read, even if it sits next to them.
+3. Before you change a View that already has modules, `name_version` it with `name: "before pre-audit"`, so a person can preview and restore it from History.
 
 ## Steps
 <!-- default -->
