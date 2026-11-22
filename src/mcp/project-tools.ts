@@ -1,6 +1,7 @@
 import { basename, resolve } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { readSettings } from "../core/approvals.js";
 import { UserError } from "../core/errors.js";
 import type { Session, Workspace } from "../core/home.js";
 import { AuditKindSchema, localPath, SourceKindSchema } from "../core/project.js";
@@ -52,7 +53,9 @@ export function registerProjectTools(
   const summary = async () => {
     const w = ws();
     const p = await w.info();
-    return { ...p, views: await w.spatial.views.list() };
+    // How the project writes specs (Settings → Project → Spec format): the Skills follow it.
+    const { spec_format } = await readSettings(w.spatial);
+    return { ...p, spec_format, views: await w.spatial.views.list() };
   };
 
   server.registerTool(
@@ -97,7 +100,11 @@ export function registerProjectTools(
 
   server.registerTool(
     "get_project",
-    { description: "The active project: name, slug, its sources (with last_audit_sha), past audits and its Views." },
+    {
+      description:
+        "The active project: name, slug, its sources (with last_audit_sha), past audits, its Views, and spec_format: " +
+        "spatial-views (specs are PRD, MDD and Gap docs) or openspec (openspec/specs and openspec/changes).",
+    },
     async () => guard(async () => json(await summary())),
   );
 

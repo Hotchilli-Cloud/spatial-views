@@ -16,6 +16,11 @@ description_experimental: Keep a Spatial Views project true - re-read only what 
 
 Use the `spatial-views` MCP tools. The sources are only read.
 
+## Spec format
+Call `get_project` once and read its spec_format (Settings → Project → Spec format). Read and write specs in that format only:
+- **spatial-views**: the specs are PRD, MDD and Gap docs (`specs/prd/`, `specs/mdd/`, `specs/gaps/`). A Gap here is a doc: title, intent, modules, acceptance.
+- **openspec**: the specs are `openspec/specs/<capability>/spec.md`, and proposed work is a change in `openspec/changes/<id>/` (`proposal.md`, `tasks.md`, delta specs under `specs/`). Don't write PRD, MDD or Gap docs.
+
 ## Steps
 1. `get_project` and `list_sources`. Note each source's `last_audit_sha`.
 2. **What changed.** For a repo, list the files changed since its `last_audit_sha`, with a read-only git command run in the source (`git diff --name-status <sha> HEAD`, plus `git status --porcelain` for uncommitted work). For a docs or diagrams folder, which isn't a git repo, `last_audit_sha` is a time: take the files whose mtime is later. If a source has no `last_audit_sha`, run `pre-audit` instead.

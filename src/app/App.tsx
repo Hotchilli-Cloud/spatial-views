@@ -415,11 +415,11 @@ export function App(props: AppProps) {
     return () => clearTimeout(t);
   }, [sideLayout]);
 
-  // The Project panel reads the tree when it opens and again on every live change.
+  // The tree (the Project panel, and the Toolbox's Docs in the project's spec format): read again on every live change.
+  const specFormat = settings?.spec_format;
   useEffect(() => {
-    if (bar !== "project") return;
     void refreshTree().catch(() => undefined);
-  }, [bar, changeCount, refreshTree]);
+  }, [bar, changeCount, specFormat, refreshTree]);
 
   // Closing the tab or reloading with unsaved changes: the browser asks.
   useEffect(() => {
@@ -1418,7 +1418,7 @@ export function App(props: AppProps) {
             tree={tree}
             activeView={view?.id ?? null}
             activeDoc={openDoc?.path ?? null}
-            onOpenDoc={(i: TreeItem) => setOpenDoc({ path: i.ref, name: i.name })}
+            onOpenDoc={(i: TreeItem) => setOpenDoc({ path: i.ref, name: i.group ? `${i.group} / ${i.name}` : i.name })}
             onOpenView={(id) => leave(() => void goTo([id]))}
             onChanged={async () => {
               await Promise.all([refreshTree(), refreshViews()]);
@@ -1438,7 +1438,18 @@ export function App(props: AppProps) {
             onClose={() => setBar(null)}
           />
         )}
-        {view && <Toolbox toolbox={toolbox} />}
+        {view && (
+          <Toolbox
+            toolbox={toolbox}
+            {...(tree ? { docTypes: tree.doc_types } : {})}
+            onNewDoc={(type) =>
+              void api.newTreeDoc(type).then(
+                (item) => (setOpenDoc({ path: item.ref, name: item.group ? `${item.group} / ${item.name}` : item.name }), void refreshTree().catch(() => undefined)),
+                (e: Error) => show(e.message),
+              )
+            }
+          />
+        )}
       </div>
       <RightBar
         open={review || top ? null : bar}

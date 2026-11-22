@@ -35,6 +35,14 @@
         }
       ]
     },
+    "spec_format": {
+      "default": "spatial-views",
+      "type": "string",
+      "enum": [
+        "spatial-views",
+        "openspec"
+      ]
+    },
     "tree": {
       "type": "object",
       "properties": {

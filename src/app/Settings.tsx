@@ -125,6 +125,21 @@ export function SettingsPanel(props: {
           )}
         </section>
       )}
+      <section className="sv-section sv-settings" aria-label="Project">
+        <h3>Project</h3>
+        <label className="sv-settings-row">
+          Spec format
+          <select
+            aria-label="Spec format"
+            data-testid="sv-spec-format"
+            value={s?.spec_format ?? "spatial-views"}
+            onChange={(e) => props.onChange({ spec_format: e.target.value as Settings["spec_format"] })}
+          >
+            <option value="spatial-views">Spatial Views Spec (PRD, MDD, Gap)</option>
+            <option value="openspec">OpenSpec (specs and changes)</option>
+          </select>
+        </label>
+      </section>
       <StorageSettings />
       {lanes && props.onLanes && (
         <section className="sv-section" aria-label="Lanes" data-testid="sv-lanes-settings">

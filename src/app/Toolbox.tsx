@@ -18,6 +18,10 @@ export const DOC_MIME = "application/x-spatial-views-doc";
 export function Toolbox(props: {
   toolbox: ToolboxData | null;
   disabled?: boolean;
+  /** The project's doc types, in its spec format (PRD, MDD, Gap, Plain doc; or an OpenSpec Change). */
+  docTypes?: { id: string; name: string; icon: string; description?: string }[];
+  /** Make a doc of that type and open it beside the canvas. */
+  onNewDoc?: (type: string) => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -61,6 +65,25 @@ export function Toolbox(props: {
           <TypeIcon name={g.icon} {...(g.icon_svg ? { src: g.icon_svg } : {})} size={18} />
         </button>
       ))}
+      {!!props.docTypes?.length && props.onNewDoc && (
+        <button
+          type="button"
+          className={`sv-toolbar-btn sv-toolbar-spec${open === SPEC ? " is-open" : ""}`}
+          data-testid="sv-tool-spec"
+          aria-label="New doc"
+          aria-expanded={open === SPEC}
+          data-tip="New doc"
+          onClick={(e) => {
+            setTop((e.currentTarget as HTMLElement).offsetTop);
+            setOpen((cur) => (cur === SPEC ? null : SPEC));
+          }}
+        >
+          <TypeIcon name="lucide:file-plus" size={18} />
+        </button>
+      )}
+      {open === SPEC && props.docTypes && props.onNewDoc && (
+        <SpecFlyout top={top} docTypes={props.docTypes} onNew={(id) => (setOpen(null), props.onNewDoc!(id))} />
+      )}
       {group && (
         <Flyout
           group={group}
@@ -74,6 +97,37 @@ export function Toolbox(props: {
         />
       )}
     </nav>
+  );
+}
+
+/** The bar's own button for the project's spec docs (not a toolbox). */
+const SPEC = "__spec";
+
+/** The project's doc types in its spec format: a click makes a new doc of that type and opens it. */
+function SpecFlyout(props: { top: number; docTypes: { id: string; name: string; icon: string; description?: string }[]; onNew: (id: string) => void }) {
+  return (
+    <div className="sv-flyout" role="dialog" aria-label="New doc" data-testid="sv-toolbox-docs" style={{ top: Math.max(8, props.top) }}>
+      <h3>New doc</h3>
+      <ul>
+        {props.docTypes.map((t) => (
+          <li key={t.id}>
+            <button
+              type="button"
+              className="sv-tool-item sv-tone-slate"
+              data-testid="sv-tool-spec-doc"
+              data-doc-type={t.id}
+              title={t.description ? `New ${t.name}: ${t.description}` : `New ${t.name}`}
+              onClick={() => props.onNew(t.id)}
+            >
+              <span className="sv-type-icon">
+                <TypeIcon name={t.icon} size={15} />
+              </span>
+              <span>{t.name}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

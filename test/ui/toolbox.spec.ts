@@ -95,6 +95,11 @@ test("the bar on the right has one icon per toolbox: Software, Cloud, AWS, Azure
   // No flyout until an icon is clicked; the tooltip is the toolbox's name.
   await expect(page.getByTestId("sv-flyout")).toHaveCount(0);
   await expect(groups.first()).toHaveAttribute("data-tip", "Software");
+  // New doc, below the toolboxes: the doc types of the project's spec format (Spatial Views Spec by default).
+  await bar.getByTestId("sv-tool-spec").click();
+  await expect(page.getByTestId("sv-toolbox-docs").getByTestId("sv-tool-spec-doc")).toHaveText(["PRD", "MDD", "Gap", "Plain doc"]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("sv-toolbox-docs")).toHaveCount(0);
 
   // Typed modules carry their type's icon.
   await expect(module(page, "Orders DB").locator(".sv-module")).toHaveAttribute("data-type", "Database");

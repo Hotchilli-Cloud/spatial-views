@@ -1,6 +1,7 @@
 import { readSettings, writeSettings } from "./approvals.js";
 import { fillTemplate, findDocType, loadDocTypes, slugOf, type DocType } from "./doctypes.js";
 import { UserError } from "./errors.js";
+import { createChange, findChange } from "./openspec.js";
 import type { Settings, View } from "./schema.js";
 import { NotFoundError, type Spatial } from "./storage.js";
 
@@ -14,6 +15,8 @@ import { NotFoundError, type Spatial } from "./storage.js";
 export interface TreeFolder {
   id: string;
   name: string;
+  /** OpenSpec's Specs and Changes: they follow openspec/, so they can't be renamed, dropped or added to by hand. */
+  fixed?: boolean;
 }
 
 export interface TreeItem {
@@ -24,9 +27,14 @@ export interface TreeItem {
   folder: string;
   /** A doc's type (prd, mdd, gap...), from the folder it is in. */
   doc_type?: string;
+  /** OpenSpec: the change a file belongs to (its proposal, tasks, design and delta specs are listed under it). */
+  group?: string;
 }
 
+export type SpecFormat = Settings["spec_format"];
+
 export interface ProjectTree {
+  spec_format: SpecFormat;
   folders: TreeFolder[];
   items: TreeItem[];
   /** Deleted docs and Views: restorable from their versions. */
@@ -42,6 +50,27 @@ export const DEFAULT_FOLDERS: readonly TreeFolder[] = [
   { id: "software", name: "Software" },
   { id: "cloud", name: "Cloud" },
 ];
+
+/** In the OpenSpec format, the Project panel's first two folders: openspec/specs and openspec/changes. */
+export const OPENSPEC_FOLDERS: readonly TreeFolder[] = [
+  { id: "openspec-specs", name: "Specs", fixed: true },
+  { id: "openspec-changes", name: "Changes", fixed: true },
+];
+const isFixed = (id: string) => OPENSPEC_FOLDERS.some((f) => f.id === id);
+
+/** The OpenSpec format's one doc type: a change (proposal, tasks and a delta spec). */
+export const CHANGE_TYPE = { id: "change", name: "Change", description: "An OpenSpec change: proposal, tasks and a delta spec.", icon: "git-pull-request" };
+
+/** Where an openspec/ file goes in the OpenSpec format, and what it is called (null: not listed). */
+export function openspecPlace(path: string): Pick<TreeItem, "folder" | "name" | "group"> | null {
+  const spec = /^openspec\/specs\/([^/]+)\/spec\.md$/.exec(path);
+  if (spec) return { folder: "openspec-specs", name: spec[1]! };
+  const ch = /^openspec\/changes\/(?!archive\/)([^/]+)\/(.+)\.md$/.exec(path);
+  if (!ch) return null;
+  const file = ch[2]!;
+  const delta = /^specs\/([^/]+)\/spec$/.exec(file);
+  return { folder: "openspec-changes", group: ch[1]!, name: delta ? `spec: ${delta[1]}` : file };
+}
 
 export const itemKey = (kind: "doc" | "view", ref: string) => `${kind}:${ref}`;
 
@@ -71,7 +100,10 @@ const listed = (path: string) => !path.startsWith("reports/") && !path.startsWit
 
 export async function projectTree(spatial: Spatial): Promise<ProjectTree> {
   const settings = await readSettings(spatial);
-  const folders = foldersOf(settings);
+  const format = settings.spec_format;
+  const own = foldersOf(settings);
+  // OpenSpec: its Specs and Changes come first and replace the Specs folder.
+  const folders = format === "openspec" ? [...OPENSPEC_FOLDERS, ...own.filter((f) => f.id !== "specs")] : own;
   const place = settings.tree?.place ?? {};
   const types = await loadDocTypes(spatial.dataDir);
   const where = (item: Omit<TreeItem, "folder">, view?: View): string => {
@@ -82,7 +114,13 @@ export async function projectTree(spatial: Spatial): Promise<ProjectTree> {
   const items: TreeItem[] = [];
   const docs = (await spatial.storage.listIds("doc", spatial.ref.project)).filter(listed);
   for (const path of docs) {
-    const t = docTypeOf(path, types);
+    if (format === "openspec" && path.startsWith("openspec/")) {
+      const at = openspecPlace(path);
+      if (at) items.push({ kind: "doc", ref: path, ...at });
+      continue;
+    }
+    // OpenSpec: PRDs, MDDs and Gap docs are plain docs there.
+    const t = format === "openspec" ? undefined : docTypeOf(path, types);
     const base = { kind: "doc" as const, ref: path, name: docTitle(path, await spatial.docs.liveRead(path).catch(() => null)), ...(t ? { doc_type: t.id } : {}) };
     items.push({ ...base, folder: where(base) });
   }
@@ -111,15 +149,18 @@ export async function projectTree(spatial: Spatial): Promise<ProjectTree> {
 
   const byName = (a: TreeItem, b: TreeItem) => a.name.localeCompare(b.name);
   return {
+    spec_format: format,
     folders,
     items: items.sort(byName),
     deleted: deleted.sort(byName),
-    doc_types: types.map(({ id, name, description, icon }) => ({ id, name, icon, ...(description ? { description } : {}) })),
+    doc_types: format === "openspec" ? [CHANGE_TYPE] : types.map(({ id, name, description, icon }) => ({ id, name, icon, ...(description ? { description } : {}) })),
   };
 }
 
 /** Add or rename folders (the whole list, in order). A folder that still holds items can't be dropped. */
-export async function saveFolders(spatial: Spatial, next: TreeFolder[]): Promise<TreeFolder[]> {
+export async function saveFolders(spatial: Spatial, all: TreeFolder[]): Promise<TreeFolder[]> {
+  // OpenSpec's Specs and Changes are not the project's own folders.
+  const next = all.filter((f) => !isFixed(f.id));
   const ids = new Set<string>();
   for (const f of next) {
     if (!f.name.trim()) throw new UserError("a folder needs a name");
@@ -127,7 +168,7 @@ export async function saveFolders(spatial: Spatial, next: TreeFolder[]): Promise
     ids.add(f.id);
   }
   const tree = await projectTree(spatial);
-  const dropped = tree.folders.filter((f) => !ids.has(f.id));
+  const dropped = tree.folders.filter((f) => !f.fixed && !ids.has(f.id));
   for (const f of dropped)
     if (tree.items.some((i) => i.folder === f.id)) throw new UserError(`${f.name} isn't empty: move or delete what's in it first`);
   const s = await readSettings(spatial);
@@ -147,6 +188,7 @@ export function folderId(name: string, folders: readonly TreeFolder[]): string {
 /** Put an item in a folder. */
 export async function placeItem(spatial: Spatial, kind: "doc" | "view", ref: string, folder: string): Promise<void> {
   const s = await readSettings(spatial);
+  if (isFixed(folder)) throw new UserError("Specs and Changes follow openspec/: add a change instead");
   if (!foldersOf(s).some((f) => f.id === folder)) throw new NotFoundError(`no folder ${folder}`);
   await writeSettings(spatial, { tree: { ...s.tree, place: { ...(s.tree?.place ?? {}), [itemKey(kind, ref)]: folder } } });
 }
@@ -160,6 +202,7 @@ async function freePath(spatial: Spatial, base: string): Promise<string> {
 
 /** A new doc from a doc type's template, in the type's folder; optionally placed in a Project folder. */
 export async function newDoc(spatial: Spatial, input: { type: string; title?: string; folder?: string }): Promise<TreeItem> {
+  if (input.type === CHANGE_TYPE.id || (await readSettings(spatial)).spec_format === "openspec") return newChange(spatial, input.title);
   const type = findDocType(await loadDocTypes(spatial.dataDir), input.type);
   const title = input.title?.trim() || type.title;
   const path = await freePath(spatial, `${type.folder}/${slugOf(title)}`);
@@ -167,6 +210,25 @@ export async function newDoc(spatial: Spatial, input: { type: string; title?: st
   await spatial.docs.write(path, text.endsWith("\n") ? text : `${text}\n`);
   if (input.folder) await placeItem(spatial, "doc", path, input.folder);
   return { kind: "doc", ref: path, name: title, folder: input.folder ?? "", ...(type.id !== "plain" ? { doc_type: type.id } : {}) };
+}
+
+/**
+ * A new OpenSpec change, in the layout OpenSpec's own commands read:
+ * openspec/changes/<id>/proposal.md, tasks.md and specs/<id>/spec.md (a delta
+ * spec with an ADDED requirement to fill in). Returns its proposal.
+ */
+export async function newChange(spatial: Spatial, title?: string): Promise<TreeItem> {
+  const name = title?.trim() || "New change";
+  const base = slugOf(name);
+  let id = base;
+  for (let n = 2; (await findChange(spatial.root, id)) || (await spatial.docs.liveRead(`openspec/changes/${id}/proposal.md`)) !== null; n++) id = `${base}-${n}`;
+  const write = (rel: string, text: string) => spatial.docs.write(rel, text);
+  const rel = await createChange(spatial.root, { id, title: name, intent: "", view: "", modules: [] }, write);
+  await write(
+    `${rel}/specs/${id}/spec.md`,
+    `## ADDED Requirements\n\n### Requirement: ${name}\nThe system SHALL ...\n\n#### Scenario: ...\n- **WHEN** ...\n- **THEN** ...\n`,
+  );
+  return { kind: "doc", ref: `${rel}/proposal.md`, name: "proposal", folder: "openspec-changes", group: id };
 }
 
 /** A new, empty flow View (a diagram); optionally placed in a Project folder. */
