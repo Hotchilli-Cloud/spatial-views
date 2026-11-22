@@ -186,9 +186,16 @@ for (const b of BACKENDS) {
       await staged.views.save(view("checkout", "Checkout flow"));
       await staged.docs.write("docs/checkout.md", "# Checkout v2\n");
       expect((await ws.spatial.views.get("checkout")).name).toBe("Checkout");
-      const [pending] = await approvals.list();
-      expect(pending!.changes.map((c) => `${c.target} ${c.ref}`).sort()).toEqual(["doc docs/checkout.md", "view checkout"]);
-      await approveItem(ws.spatial, approvals, pending!.id);
+      // One draft per file.
+      const drafts = await approvals.list();
+      expect(drafts.map((p) => p.changes.map((c) => `${c.target} ${c.ref}`)).flat().sort()).toEqual(["doc docs/checkout.md", "view checkout"]);
+      // Amending the View again folds into its draft.
+      await staged.views.save(view("checkout", "Checkout flow"));
+      await staged.views.save({ ...view("checkout", "Checkout flow"), modules: [{ id: "pay", name: "Pay", x: 0, y: 0 }] });
+      const draft = (await approvals.list()).find((p) => p.changes[0]!.target === "view")!;
+      expect(draft.revisions).toHaveLength(2);
+      await expect(approveItem(ws.spatial, approvals, draft.id, undefined, 1)).rejects.toThrow(/reload diff/);
+      for (const p of await approvals.list()) await approveItem(ws.spatial, approvals, p.id, undefined, p.revisions.length);
       expect((await ws.spatial.views.get("checkout")).name).toBe("Checkout flow");
       expect(await ws.spatial.docs.read("docs/checkout.md")).toBe("# Checkout v2\n");
       expect((await ws.spatial.docs.versions("docs/checkout.md")).map((v) => v.data)).toEqual(["# Checkout\n", "# Checkout (reviewed)\n", "# Checkout v2\n"]);

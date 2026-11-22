@@ -21,6 +21,7 @@ import {
   readSettings,
   summarizeApproval,
   writeSettings,
+  StaleError,
 } from "./approvals.js";
 import { docExists, readDoc, resolveDocPath } from "./project.js";
 import { DecisionSchema, GapStateSchema, PinSchema, SettingsSchema, ViewSchema } from "./schema.js";
@@ -84,8 +85,8 @@ export interface StorageApi {
  *   GET  /api/approvals          approval summaries, newest first
  *   GET  /api/approvals/:id      one approval, every change with its before and after
  *   POST /api/approvals/:id/changes/:cid   {decision: approved | denied | null}
- *   POST /api/approvals/:id/approve        apply every change not denied, atomically ({note})
- *   POST /api/approvals/:id/deny           discard it ({note})
+ *   POST /api/approvals/:id/approve        apply the head, atomically, as a new version ({note, rev}; 409 if amended since rev)
+ *   POST /api/approvals/:id/deny           discard the draft; the live content stays ({note})
  *   GET  /api/events             Server-Sent Events, one per change in the project's data, from
  *                                MCP or anyone: `view`, `gap` and `approval` ({id, removed}),
  *                                `pins`, `settings`, `open_view` (open_view asked to show a View),
@@ -230,9 +231,15 @@ export function createApiHandler(target: Spatial | Session, watch?: Watcher | Wa
           return send(200, await decideChange(approvals, id, decodeURIComponent(changeId), decision)), true;
         }
         if (method === "POST" && action) {
-          const { note } = z.object({ note: z.string().optional() }).parse(await readJson(req));
-          const p = action === "approve" ? await approveItem(spatial, approvals, id, note) : await denyItem(approvals, id, note);
-          return send(200, p), true;
+          // rev: how many revisions the person saw; approve refuses (409) if the AI amended it since.
+          const { note, rev } = z.object({ note: z.string().optional(), rev: z.number().int().nonnegative().optional() }).parse(await readJson(req));
+          try {
+            const p = action === "approve" ? await approveItem(spatial, approvals, id, note, rev) : await denyItem(approvals, id, note);
+            return send(200, p), true;
+          } catch (err) {
+            if (err instanceof StaleError) return send(409, { error: err.message, stale: true, rev: err.rev }), true;
+            throw err;
+          }
         }
         return send(405, { error: "method not allowed" }), true;
       }

@@ -22,7 +22,7 @@ import { createGap, listGaps, resolveGap, updateGap } from "../core/gaps.js";
 import { linkModule, slugId, unlinkModule } from "../core/links.js";
 import { resolveChangePath } from "../core/openspec.js";
 import { absPath, repoPath } from "../core/paths.js";
-import { outcome, Staging, summarizeApproval } from "../core/approvals.js";
+import { approvalState, outcome, Staging, summarizeApproval, type Approval } from "../core/approvals.js";
 import { docExists, resolveDocPath } from "../core/project.js";
 import { resolveModule, resolveView } from "../core/resolve.js";
 import {
@@ -183,7 +183,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   const server = new McpServer({ name: "spatial-views", version: VERSION });
   const exp = opts.experimental ?? experimental();
   // The tool being run, and the Approval it wrote to (if any).
-  const call = new AsyncLocalStorage<{ tool: string; approval?: string }>();
+  const call = new AsyncLocalStorage<{ tool: string; approval?: Approval }>();
   // One Staging per project: this session's writes in a project wait in that project's Approvals.
   const stagings = new Map<string, { staging: Staging; ws: Workspace }>();
   /** The active project, with its writes going through this session's Staging for it. */
@@ -198,7 +198,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       );
       staging.onWrite = (p) => {
         const ctx = call.getStore();
-        if (ctx) ctx.approval = p.id;
+        if (ctx) ctx.approval = p;
       };
       hit = { staging, ws: new Workspace(live.kind, live.slug, live.spatial.withStage(staging, () => server.server.getClientVersion()?.name || "AI")) };
       stagings.set(live.spatial.dataDir, hit);
@@ -219,10 +219,13 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     !exp && EXPERIMENTAL_TOOLS.includes(name)
       ? undefined
       : register(name, config as never, (async (...a: unknown[]) => {
-      const ctx = { tool: name } as { tool: string; approval?: string };
+      const ctx = { tool: name } as { tool: string; approval?: Approval };
       const res = (await call.run(ctx, () => cb(...a))) as { content?: { type: string; text: string }[]; isError?: boolean };
       if (ctx.approval && !res?.isError && Array.isArray(res?.content))
-        res.content.push({ type: "text", text: `(pending in Approvals as ${ctx.approval}: not live until a person approves it; get_approval for the outcome)` });
+        res.content.push({
+          type: "text",
+          text: `(pending in Approvals as ${ctx.approval.id}: not live until a person approves it; ${approvalState(ctx.approval)}; get_approval for the outcome)`,
+        });
       return res;
     }) as never)) as typeof server.registerTool;
 
@@ -1035,9 +1038,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     "list_approvals",
     {
       description:
-        "List Approvals, newest first: one item per agent run (MCP session), e.g. \"Cursor: 2 new Views, " +
-        "1 amended Doc\", with its status (pending, approved, denied) and the changed Views and docs. " +
-        "Every write lands in Approvals at once; there is nothing to send.",
+        "List Approvals, newest first: one draft per View or Doc, e.g. \"#12 Cursor: amended View Checkout\", " +
+        "with its status (pending, approved, denied), its number of revisions and the changed Views and docs. " +
+        "Every write to approved content lands in Approvals at once (a write to a file with a pending " +
+        "Approval amends that one); there is nothing to send.",
       inputSchema: { status: z.enum(["pending", "approved", "denied"]).optional() },
     },
     async ({ status }) =>
@@ -1048,9 +1052,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     "get_approval",
     {
       description:
-        "Read an Approval and its outcome (pending, approved, approved in part, denied), the reviewer's " +
-        "note, and each change (target, ref, op, decision). Without id: this session's latest. " +
-        "full: true adds each change's before and after.",
+        "Read an Approval: its state in words (\"amended pending approval #12 (3 revisions, from v4)\"), its " +
+        "outcome (pending, approved, approved in part, denied), the reviewer's note, its base version, its " +
+        "revisions (at, by, summary) and each change (target, ref, op, decision). Without id: the one this " +
+        "session last wrote to. full: true adds each change's before (the base) and after (the head).",
       inputSchema: { id: z.string().optional(), full: z.boolean().optional() },
     },
     async ({ id, full }) =>
@@ -1059,8 +1064,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         if (!pid) throw new UserError("this session has no Approval yet; pass id (see list_approvals)");
         const p = await staging().store.get(pid);
         const changes = p.changes.map(({ before, after, ...c }) => (full ? { ...c, before, after } : c));
-        const { changes: _c, ...head } = p;
-        return json({ ...head, outcome: outcome(p), changes });
+        const { changes: _c, ...rest } = p;
+        return json({ ...rest, rev: p.revisions.length, state: approvalState(p), outcome: outcome(p), changes });
       }),
   );
 

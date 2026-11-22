@@ -104,9 +104,8 @@ describe("an audit that changed nothing makes no Approval", () => {
     const r = await h.call("save_report", { name: "changes-2026-11-22", markdown: "# Changes\n" });
     expect(r.isError).toBe(false);
     expect(await readFile(join(h.spatial.dataDir, "reports", "changes-2026-11-22.md"), "utf8")).toContain("# Changes");
+    // The View's change waits, and so does the report's pin on that approved View (one draft each).
     const list = await new ApprovalStore(h.spatial.dataDir).list();
-    expect(list).toHaveLength(1);
-    // Its pin on the approved View waits with the change.
-    expect(list[0]!.changes.map((c) => c.target).sort()).toEqual(["pins", "view"]);
+    expect(list.map((p) => p.changes.map((c) => c.target)).flat().sort()).toEqual(["pins", "view"]);
   });
 });

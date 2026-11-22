@@ -12,16 +12,20 @@ import {
 } from "./schema.js";
 import { ConflictError, folderRef, keepVersions, NotFoundError, Spatial, type ProjectRef, type Stage } from "./storage.js";
 import { canonical, type Op } from "./storage/types.js";
-import { withVersion, type SaveMeta } from "./versions.js";
+import { summarizeDoc, summarizeView, Versions, withVersion, type SaveMeta } from "./versions.js";
+import type { View } from "./schema.js";
 
 /**
  * Approvals (M1): with "AI changes need approval" on (the default), every MCP
- * write lands at once as a pending change in Approvals: one item per agent run
- * (MCP session), in the active project's data (`<data>/approvals/<id>.json` in
+ * write to approved content lands at once as a pending draft in Approvals: one
+ * item per View or Doc, which the AI keeps amending (each write a revision)
+ * until a person decides it, in the active project's data (`<data>/approvals/<id>.json` in
  * the folder store: `~/SpatialViews/projects/<slug>/approvals/`, or
  * `.spatial/approvals/` in a repo; the approvals table in Postgres). There is no send step, and the live Views are not touched. A person reviews it from the picture and
  * approves it (applied atomically), denies it, or picks change by change.
  */
+
+export type { Approval };
 
 const ID = /^[A-Za-z0-9_-]+$/;
 // Key order is not data: Postgres (jsonb) hands objects back with their keys reordered.
@@ -108,12 +112,14 @@ export class ApprovalStore {
 export function summarizeApproval(p: Approval) {
   return {
     id: p.id,
+    ...(p.n ? { n: p.n } : {}),
     title: p.title,
     author: p.author,
     created: p.created,
     status: p.status,
     ...(p.decided ? { decided: p.decided } : {}),
     changes: p.changes.length,
+    revisions: p.revisions.length,
     views: [...new Set(p.changes.filter((c) => c.target === "view").map((c) => c.ref))],
     docs: [...new Set(p.changes.filter((c) => c.target === "doc").map((c) => c.ref))],
   };
@@ -130,6 +136,31 @@ export function outcome(p: Approval): string {
     }
     case "denied":
       return "denied: nothing was applied";
+  }
+}
+
+/** Its name for people: "#12" (older Approvals have no number: their id). */
+export const approvalName = (p: Pick<Approval, "id" | "n">) => (p.n ? `#${p.n}` : p.id);
+
+/**
+ * Where a pending draft stands, in words a Skill can repeat: "amended pending
+ * approval #12 (3 revisions, from v4)". Decided ones say their outcome.
+ */
+export function approvalState(p: Approval): string {
+  if (p.status !== "pending") return `approval ${approvalName(p)}: ${outcome(p)}`;
+  const revs = p.revisions.length;
+  const verb = revs > 1 ? "amended pending approval" : "pending approval";
+  const base = p.base_version ? `, from v${p.base_version}` : "";
+  return `${verb} ${approvalName(p)} (${revs} ${revs === 1 ? "revision" : "revisions"}${base})`;
+}
+
+/** The refusal when a person approves a draft that has changed since they opened it. */
+export const STALE = "Updated since you opened it: reload diff";
+
+/** An approve for a draft that moved on: nothing is applied (the API answers 409). */
+export class StaleError extends UserError {
+  constructor(readonly rev: number) {
+    super(STALE);
   }
 }
 
@@ -179,19 +210,37 @@ export function approvalTitle(author: string, changes: Pick<ApprovalChange, "tar
   return `${agentName(author)}: ${parts.join(", ") || "no changes"}`;
 }
 
-// ---- Staging: the Stage for one agent run ----------------------------------------
+/** A draft's title: "Cursor: amended View Checkout" (several changes: the counts). */
+export function draftTitle(author: string, changes: Pick<ApprovalChange, "target" | "op" | "ref" | "before" | "after">[]): string {
+  if (changes.length !== 1) return approvalTitle(author, changes);
+  const c = changes[0]!;
+  const v = (c.after ?? c.before) as { name?: string; title?: string } | string | null;
+  const name = c.target === "view" ? (v as { name?: string })?.name ?? c.ref : c.target === "gap" ? (v as { title?: string })?.title ?? c.ref : c.target === "pins" ? "" : c.ref;
+  return `${agentName(author)}: ${VERB[c.op]} ${NOUN[c.target][0]}${name ? ` ${name}` : ""}`;
+}
+
+/** One revision's summary: what this write changed on top of the draft before it. */
+function revisionSummary(target: ChangeTarget, before: unknown, after: unknown): string {
+  if (after === null) return "deleted";
+  if (target === "view") return summarizeView(before as View | null, after as View);
+  if (target === "doc") return summarizeDoc(before as string | null, after as string);
+  return before === null ? "created" : "updated";
+}
+
+// ---- Staging: where an agent run's writes to approved content go ------------------
 
 /**
- * One agent run's writes: one MCP session is one Approval item. The first
- * write opens it as pending, later writes fold into it, and it shows in
- * Approvals straight away (nothing to send). Once a person decides it, the
- * next write opens a new item. It is re-read from disk on each call, so a
- * decision made on the canvas is seen straight away.
+ * An agent run's writes to approved content. Each View or Doc (or Gap, or the
+ * pin map) gets one pending Approval, a draft: the first write opens it, and
+ * every later write to the same file, from this run or any other, folds into
+ * THAT Approval as a new revision. Reads see the drafts on top of the live
+ * files. Once a person decides it, the next write opens a new one. It is
+ * re-read from the store on each call, so a decision made on the canvas is
+ * seen straight away.
  */
 export class Staging implements Stage {
   readonly store: ApprovalStore;
   readonly session = newId("s");
-  private pendingId: string | null = null;
   private lock: Promise<unknown> = Promise.resolve();
   /** Called after each staged write (the server uses it to note the tool and the Approval). */
   onWrite?: (p: Approval, change: ApprovalChange) => void;
@@ -209,34 +258,36 @@ export class Staging implements Stage {
     return (await readSettings(this.store.ref)).ai_changes === "approval";
   }
 
-  /** This run's pending Approval, if it has one. */
-  async current(): Promise<Approval | null> {
-    if (!this.pendingId) return null;
-    const p = await this.store.get(this.pendingId).catch(() => null);
-    if (p && p.status === "pending") return p;
-    this.pendingId = null;
-    return null;
-  }
-
   /** The id of the Approval this run last wrote to (pending or decided). */
   lastId: string | null = null;
 
+  /** This run's latest Approval, if it is still pending. */
+  async current(): Promise<Approval | null> {
+    if (!this.lastId) return null;
+    const p = await this.store.get(this.lastId).catch(() => null);
+    return p && p.status === "pending" ? p : null;
+  }
+
+  /** The pending draft of one file (anyone's), newest first. */
+  async draftOf(target: ChangeTarget, ref: string): Promise<Approval | null> {
+    return (await this.store.list()).find((p) => p.status === "pending" && p.changes.some((x) => x.target === target && x.ref === ref)) ?? null;
+  }
+
   async read(target: ChangeTarget, ref: string) {
-    const p = await this.current();
-    const c = p?.changes.find((x) => x.target === target && x.ref === ref);
+    const c = (await this.draftOf(target, ref))?.changes.find((x) => x.target === target && x.ref === ref);
     return c ? { value: c.after } : undefined;
   }
 
-  async pending(target: ChangeTarget, ref: string): Promise<boolean> {
-    const holds = (p: Approval) => p.status === "pending" && p.changes.some((x) => x.target === target && x.ref === ref);
-    const mine = await this.current();
-    if (mine && holds(mine)) return true;
-    return (await this.store.list()).some(holds);
+  async all(target: ChangeTarget) {
+    const out = new Map<string, unknown>();
+    // Oldest first, so the newest draft of a file wins.
+    for (const p of (await this.store.list()).reverse())
+      if (p.status === "pending") for (const c of p.changes) if (c.target === target) out.set(c.ref, c.after);
+    return [...out].map(([ref, value]) => ({ ref, value }));
   }
 
-  async all(target: ChangeTarget) {
-    const p = await this.current();
-    return (p?.changes ?? []).filter((x) => x.target === target).map((x) => ({ ref: x.ref, value: x.after }));
+  async pending(target: ChangeTarget, ref: string): Promise<boolean> {
+    return (await this.draftOf(target, ref)) !== null;
   }
 
   write(target: ChangeTarget, ref: string, before: unknown, after: unknown): Promise<void> {
@@ -245,41 +296,58 @@ export class Staging implements Stage {
     return run;
   }
 
+  /** The live content's newest version: the base a new draft starts from (Views and Docs). */
+  private async baseVersion(target: ChangeTarget, ref: string): Promise<number | null> {
+    if (target !== "view" && target !== "doc") return null;
+    const kind = target === "view" ? "view_version" : "doc_version";
+    const v = await new Versions<unknown>(this.store.ref.storage, this.store.ref.project, kind, (x) => x, () => "").latest(ref).catch(() => null);
+    return v?.n ?? null;
+  }
+
   private async record(target: ChangeTarget, ref: string, before: unknown, after: unknown): Promise<void> {
     const now = new Date().toISOString();
-    let p = await this.current();
+    const by = this.who();
+    let p = await this.draftOf(target, ref);
     if (!p) {
+      // Nothing to review: no Approval (an audit that changes nothing makes nothing).
+      if (same(before, after)) return;
+      const n = (await this.store.list()).reduce((m, x) => Math.max(m, x.n ?? 0), 0) + 1;
       p = {
         id: newId("a"),
-        title: approvalTitle(this.who(), []),
-        author: this.who(),
+        n,
+        title: "",
+        author: by,
         created: now,
         status: "pending",
         session: this.session,
-        changes: [],
+        base_version: await this.baseVersion(target, ref),
+        revisions: [],
+        changes: [{ id: "c1", target, ref, op: "update", before, after: before, tools: [], at: now }],
       };
-      this.pendingId = p.id;
     }
     const tool = this.tool();
     let c = p.changes.find((x) => x.target === target && x.ref === ref);
     if (!c) {
-      const n = p.changes.reduce((m, x) => Math.max(m, Number(/^c(\d+)$/.exec(x.id)?.[1] ?? 0)), 0) + 1;
-      c = { id: `c${n}`, target, ref, op: "update", before, after, tools: [], at: now };
+      // An older Approval holding several files: this one joins it.
+      const k = p.changes.reduce((m, x) => Math.max(m, Number(/^c(\d+)$/.exec(x.id)?.[1] ?? 0)), 0) + 1;
+      c = { id: `c${k}`, target, ref, op: "update", before, after: before, tools: [], at: now };
       p.changes.push(c);
     }
+    const prev = c.after;
+    if (same(prev, after)) return; // the draft already says this
     c.after = after;
     c.at = now;
     if (tool) c.tools.push(tool);
     c.op = c.before === null ? "create" : c.after === null ? "delete" : "update";
+    p.revisions.push({ n: p.revisions.length + 1, at: now, by, summary: revisionSummary(target, prev, after), ...(tool ? { tool } : {}) });
+    p.session = this.session;
     // Made then removed, or put back as it was: nothing left to review.
     if ((c.before === null && c.after === null) || same(c.before, c.after)) p.changes = p.changes.filter((x) => x !== c);
-    p.title = approvalTitle(p.author, p.changes);
-    // Nothing left to review: no Approval (an audit that changes nothing makes nothing).
     if (!p.changes.length) {
       await this.store.remove(p.id);
-      this.pendingId = null;
       return;
     }
+    p.title = draftTitle(p.author, p.changes);
     const saved = await this.store.save(p);
     this.lastId = saved.id;
     this.onWrite?.(saved, c);
@@ -303,7 +371,7 @@ export async function decideChange(store: ApprovalStore, id: string, changeId: s
   return store.save(p);
 }
 
-/** Deny the whole Approval: nothing is applied. */
+/** Deny the whole Approval: the draft is discarded and the live content (the base) stays. */
 export async function denyItem(store: ApprovalStore, id: string, note?: string): Promise<Approval> {
   const p = await store.get(id);
   undecided(p);
@@ -341,16 +409,19 @@ async function plan(spatial: Spatial, c: ApprovalChange, meta: SaveMeta): Promis
 }
 
 /**
- * Approve: apply every change not denied, all or nothing, in one transaction
+ * Approve: apply every change not denied (a draft's head), all or nothing, as a
+ * new version of each View and Doc, in one transaction
  * of the store. Each change must still start from what is live (else it is a
  * conflict and nothing is written), and each write expects the version that was
  * checked, so a write by anyone in between fails the lot too.
  * `spatial` must be a live (unstaged) Spatial.
  */
-export async function approveItem(spatial: Spatial, store: ApprovalStore, id: string, note?: string): Promise<Approval> {
+export async function approveItem(spatial: Spatial, store: ApprovalStore, id: string, note?: string, rev?: number): Promise<Approval> {
   if (spatial.stage) throw new Error("approve needs the live store");
   const p = await store.get(id);
   undecided(p);
+  // Approve applies the head the person saw: if the AI amended it since, refuse.
+  if (rev !== undefined && rev !== p.revisions.length) throw new StaleError(p.revisions.length);
   const chosen = p.changes.filter((c) => c.decision !== "denied");
   if (!chosen.length) throw new UserError("every change is denied: deny the Approval instead");
 

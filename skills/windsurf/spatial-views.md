@@ -46,7 +46,7 @@ Build the picture of the system with the `spatial-views` MCP tools. People see i
 - Names a person would use, not file names.
 - Don't invent parts that aren't in the code or the docs; say what you could not place.
 - OpenSpec stays OpenSpec: read `openspec/`, never rewrite it.
-- **Approvals**: a new project, and a View or Doc you make that no person has approved yet, take your writes directly. Only a change to approved content waits: then the reply says "pending in Approvals" and nothing is live yet. There is nothing to send. When the work is done, tell the person what is waiting in Approvals, and check `get_approval` (or `list_approvals`) later for the outcome (approved, approved in part or denied, with any note). If nothing changed, nothing waits.
+- **Approvals**: a new project, and a View or Doc you make that no person has approved yet, take your writes directly. Only a change to approved content waits, as a draft of that View or Doc: the reply says "pending in Approvals" and where it stands, e.g. "amended pending approval #12 (3 revisions, from v4)", and nothing is live yet. A later write to the same View or Doc amends that same draft (a new revision), so keep working; there is nothing to send. When you are done, tell the person what is waiting in their words ("amended pending approval #12"), and check `get_approval` later for the outcome (approved, approved in part or denied, with any note). If nothing changed, nothing waits.
 
 ## pre-audit
 
@@ -86,7 +86,7 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
 - Never write to a source.
 - Read only the project's sources. If a flow leads to a folder that isn't one, say so; don't read it.
 - Draw and pin, nothing else: no reports, no sequence Views, no changes for drift. If the docs and the code disagree, say so in your report; a person decides which is right.
-- **Approvals**: a new project, and a View or Doc you make that no person has approved yet, take your writes directly. Only a change to approved content waits: then the reply says "pending in Approvals" and nothing is live yet. There is nothing to send. Tell the person what is waiting in Approvals, and check `get_approval` later for the outcome. If nothing changed, nothing waits.
+- **Approvals**: a new project, and a View or Doc you make that no person has approved yet, take your writes directly. Only a change to approved content waits, as a draft of that View or Doc: the reply says "pending in Approvals" and where it stands, e.g. "amended pending approval #12 (3 revisions, from v4)", and nothing is live yet. A later write to the same View or Doc amends that same draft (a new revision), so keep working; there is nothing to send. When you are done, tell the person what is waiting in their words ("amended pending approval #12"), and check `get_approval` later for the outcome (approved, approved in part or denied, with any note). If nothing changed, nothing waits.
 
 ## update-state
 
@@ -122,7 +122,7 @@ Use the `spatial-views` MCP tools. The sources are only read.
 ### Rules
 - Change only what changed. Don't redraw Views that are still true.
 - Never write to a source. The git commands are read-only: no checkout, no fetch, no stash.
-- **Approvals**: a new project, and a View or Doc you make that no person has approved yet, take your writes directly. Only a change to approved content waits: then the reply says "pending in Approvals" and nothing is live yet. There is nothing to send. Tell the person what is waiting in Approvals, and check `get_approval` later for the outcome. If nothing changed, nothing waits.
+- **Approvals**: a new project, and a View or Doc you make that no person has approved yet, take your writes directly. Only a change to approved content waits, as a draft of that View or Doc: the reply says "pending in Approvals" and where it stands, e.g. "amended pending approval #12 (3 revisions, from v4)", and nothing is live yet. A later write to the same View or Doc amends that same draft (a new revision), so keep working; there is nothing to send. When you are done, tell the person what is waiting in their words ("amended pending approval #12"), and check `get_approval` later for the outcome (approved, approved in part or denied, with any note). If nothing changed, nothing waits.
 
 ## post-audit
 
