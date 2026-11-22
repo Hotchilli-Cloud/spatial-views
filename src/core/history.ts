@@ -1,14 +1,18 @@
-/** A bounded undo stack of snapshots, with redo (the canvas keeps one per View). */
+/** A bounded undo stack of steps, with redo (the canvas keeps one). */
 export class UndoStack<T> {
   private items: T[] = [];
   private redos: T[] = [];
 
   constructor(private readonly limit = 50) {}
 
-  /** A new change: keep what was there before it. Redo is cleared. */
-  push(before: T): void {
-    this.items.push(before);
+  private keep(x: T): void {
+    this.items.push(x);
     if (this.items.length > this.limit) this.items.shift();
+  }
+
+  /** A new change: keep what was there before it (or the step itself). Redo is cleared. */
+  push(before: T): void {
+    this.keep(before);
     this.redos = [];
   }
 
@@ -22,11 +26,22 @@ export class UndoStack<T> {
   /** Step forward again after an undo: the snapshot to restore. `current` goes back on the undo stack. */
   redo(current: T): T | undefined {
     const next = this.redos.pop();
-    if (next !== undefined) {
-      this.items.push(current);
-      if (this.items.length > this.limit) this.items.shift();
-    }
+    if (next !== undefined) this.keep(current);
     return next;
+  }
+
+  /** For steps that are their own inverse (a pin): put one on the redo stack, or take one off it. */
+  pushRedo(step: T): void {
+    this.redos.push(step);
+  }
+
+  popRedo(): T | undefined {
+    return this.redos.pop();
+  }
+
+  /** Back on the undo stack after a redo, without clearing redo. */
+  pushBack(step: T): void {
+    this.keep(step);
   }
 
   get size(): number {

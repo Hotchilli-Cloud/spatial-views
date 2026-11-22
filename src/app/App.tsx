@@ -1,12 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Background, ConnectionMode, ControlButton, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
+import {
+  Background,
+  ConnectionMode,
+  ControlButton,
+  Controls,
+  ReactFlow,
+  useNodesState,
+  ViewportPortal,
+  type Edge,
+  type NodeChange,
+  type NodeChangeset,
+  type ReactFlowInstance,
+} from "@xyflow/react";
+import { alignDrag, type Guide } from "./guides.js";
 import { addFeature, addModule, connect, removeConnection, removeModule, uniqueName } from "../core/edit.js";
 import type { DocType, ModuleType, Toolbox as ToolboxData } from "../core/types.js";
 import { addBend, cleanBends, type XY } from "../core/route.js";
 import { UndoStack } from "../core/history.js";
 import { laneAt, setLanes } from "../core/lanes.js";
 import { linkModule, linkState, newSubView, unlinkModule } from "../core/links.js";
-import type { Gap, Pin, Approval, ApprovalChange, Settings, View, ViewSummary } from "../core/schema.js";
+import type { Gap, Pin, Approval, ApprovalChange, Connection, Module, Settings, View, ViewSummary } from "../core/schema.js";
+import { Properties } from "./Properties.js";
 import { api, type DocsIndex } from "./api.js";
 import { FeatureDialog, GapDialog } from "./Dialogs.js";
 import { Lasso } from "./Lasso.js";
@@ -31,6 +45,8 @@ const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
 type CanvasNode = ModuleNodeType | ExtraNode;
 
 type Menu = { moduleId: string; x: number; y: number };
+type PinStep = { pin: Pin; added: boolean };
+const isPinStep = (s: View | PinStep): s is PinStep => "pin" in s;
 
 /** A person arranged something: the positions are theirs now, and the AI's layout leaves them be. */
 const byHand = (v: View): View => {
@@ -57,6 +73,8 @@ export function App(props: AppProps) {
   const [changeCount, setChangeCount] = useState(0);
   /** SPATIAL_VIEWS_EXPERIMENTAL=1: Gaps, Features and the lasso. Off by default. */
   const [exp, setExp] = useState(false);
+  /** The Properties panel on the right (always there for a flow View; it can be collapsed). */
+  const [propsOpen, setPropsOpen] = useState(true);
   /** The toolboxes (toolboxes/*.yaml: built-in, user, project), one icon each on the bar. */
   const [toolbox, setToolbox] = useState<ToolboxData | null>(null);
   // A toolbox file with a mistake (new since the last load) shows as a toast naming the file and line.
@@ -78,6 +96,26 @@ export function App(props: AppProps) {
   const [trail, setTrail] = useState<string[]>([]);
   const [view, setView] = useState<View | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>([]);
+  /** Alignment guides while a module is dragged. */
+  const [guides, setGuides] = useState<Guide[]>([]);
+  const nodesRef = useRef<CanvasNode[]>([]);
+  nodesRef.current = nodes;
+  const onNodesChangeAligned = useCallback(
+    (changes: NodeChangeset<CanvasNode>) => {
+      const list = [...changes] as NodeChange[];
+      // Within 8 screen pixels, whatever the zoom.
+      const a = alignDrag(list, nodesRef.current, GRID, 8 / (flow.current?.getZoom() ?? 1));
+      setGuides((g) => (g.length || a.guides.length ? a.guides : g));
+      // Swap the dragged module's position change for the aligned one.
+      a.changes.forEach((c, i) => {
+        if (c === list[i]) return;
+        changes.remove(list[i] as NodeChange<CanvasNode>);
+        changes.add(c as NodeChange<CanvasNode>);
+      });
+      onNodesChange(changes);
+    },
+    [onNodesChange],
+  );
   const [menu, setMenu] = useState<Menu | null>(null);
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -99,7 +137,10 @@ export function App(props: AppProps) {
   const settingsRef = useRef<Settings | null>(null);
   settingsRef.current = settings;
   const seenChange = useRef(new Map<string, string>());
-  const undo = useRef(new UndoStack<View>());
+  /** Undo steps: a View as it was, or a pin added or removed. */
+  const undo = useRef(new UndoStack<View | PinStep>());
+  /** The field being typed in (Properties): its edits are one undo step. */
+  const editing = useRef<string | null>(null);
   const canvasRef = useRef<HTMLElement>(null);
   const flow = useRef<ReactFlowInstance<CanvasNode> | null>(null);
   const [locked, setLocked] = useState(false);
@@ -386,9 +427,11 @@ export function App(props: AppProps) {
 
   /** Save a change to the current View, keeping the old one for undo. */
   const commit = useCallback(
-    async (next: View, text?: string) => {
+    async (next: View, text?: string, field?: string) => {
       if (!view) return;
-      undo.current.push(view);
+      // Typing in one field is one undo step: only its first edit keeps the View as it was.
+      if (!field || editing.current !== field) undo.current.push(view);
+      editing.current = field ?? null;
       setView(await api.save(next));
       await refreshViews();
       if (text) show(text, true);
@@ -460,25 +503,52 @@ export function App(props: AppProps) {
     }
   };
 
+  /** Add or remove a pin (the Properties panel), as an undo step. */
+  const setPin = useCallback(
+    async (pin: Pin, add: boolean, record = true) => {
+      await (add ? api.addPin(pin) : api.removePin(pin));
+      if (record) {
+        undo.current.push({ pin, added: add });
+        editing.current = null;
+      }
+      await refreshSide();
+    },
+    [refreshSide],
+  );
+
   const runRedo = useCallback(async () => {
+    editing.current = null;
+    const step = undo.current.popRedo();
+    if (!step) return;
+    if (isPinStep(step)) {
+      await setPin(step.pin, step.added, false);
+      undo.current.pushBack(step);
+      return show("Redone");
+    }
     const cur = viewRef.current;
-    if (!cur) return;
-    const next = undo.current.redo(cur);
-    if (!next) return;
-    const saved = await api.save(next);
+    if (cur) undo.current.pushBack(cur);
+    const saved = await api.save(step);
     if (saved.id === viewRef.current?.id) setView(saved);
     await refreshViews();
     show("Redone");
-  }, [refreshViews, show]);
+  }, [refreshViews, show, setPin]);
 
   const runUndo = useCallback(async () => {
-    const before = undo.current.pop(viewRef.current ?? undefined);
-    if (!before) return;
-    const saved = await api.save(before);
-    if (saved.id === view?.id) setView(saved);
+    editing.current = null;
+    const step = undo.current.pop();
+    if (!step) return;
+    if (isPinStep(step)) {
+      await setPin(step.pin, !step.added, false);
+      undo.current.pushRedo(step);
+      return show("Undone");
+    }
+    const cur = viewRef.current;
+    if (cur) undo.current.pushRedo(cur);
+    const saved = await api.save(step);
+    if (saved.id === viewRef.current?.id) setView(saved);
     await refreshViews();
     show("Undone");
-  }, [view, refreshViews, show]);
+  }, [refreshViews, show, setPin]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -595,6 +665,22 @@ export function App(props: AppProps) {
       show((e as Error).message);
     }
   };
+
+  /** One module or one connection selected: the Properties panel shows it. */
+  const selEdges = view ? view.connections.filter((c) => selectedEdges.has(c.id)) : [];
+  const selMods = view ? view.modules.filter((m) => selectedIds.includes(m.id)) : [];
+  const propsTarget: { module?: Module; connection?: Connection; many?: Module[] } =
+    selMods.length === 1 && selEdges.length === 0
+      ? { module: selMods[0]! }
+      : selMods.length === 0 && selEdges.length === 1
+        ? { connection: selEdges[0]! }
+        : selMods.length > 1
+          ? { many: selMods }
+          : {};
+  const docPaths = [
+    ...(docs?.docs.flatMap((d) => d.files) ?? []),
+    ...(docs?.openspec?.specs.map((x) => x.path) ?? []),
+  ];
 
   const nameOf = (id: string) => views.find((v) => v.id === id)?.name ?? id;
   const milestones = [...new Set(gaps.map((g) => g.milestone).filter((m): m is string => !!m))].sort();
@@ -789,8 +875,6 @@ export function App(props: AppProps) {
             nodesDraggable={!locked}
             nodesConnectable={!locked}
             elementsSelectable={!locked}
-            snapToGrid
-            snapGrid={[GRID, GRID]}
             connectionMode={ConnectionMode.Loose}
             deleteKeyCode={["Backspace", "Delete"]}
             onEdgesChange={(changes) =>
@@ -826,11 +910,23 @@ export function App(props: AppProps) {
               const p = flow.current.screenToFlowPosition({ x: e.clientX, y: e.clientY });
               saveBends.current(edge.id, addBend(d.route, p));
             }}
-            onNodesChange={onNodesChange}
+            onNodesChange={onNodesChangeAligned}
+            multiSelectionKeyCode={["Shift", "Meta", "Control"]}
             onNodeDragStop={(_e, _n, dragged) => {
+              setGuides([]);
               if (!view) return;
               if (view.kind === "sequence") return;
-              const pos = new Map(dragged.filter((n) => n.type === "module").map((n) => [n.id, n.position]));
+              // Where they land: lined up with another module, or on the grid (as shown while dragging).
+              const moved = dragged.filter((n) => n.type === "module");
+              const landed = alignDrag(
+                moved.map((n) => ({ type: "position", id: n.id, position: n.position, dragging: true }) as NodeChange),
+                nodesRef.current,
+                GRID,
+                8 / (flow.current?.getZoom() ?? 1),
+              ).changes;
+              const pos = new Map(
+                landed.flatMap((c) => (c.type === "position" && c.position ? [[c.id, c.position] as const] : [])),
+              );
               const lanes = (view.lanes ?? []).length > 0;
               void commit({
                 ...byHand(view),
@@ -858,6 +954,22 @@ export function App(props: AppProps) {
             fitView
           >
             <Background gap={GRID * 2} />
+            {guides.length > 0 && (
+              <ViewportPortal>
+                {guides.map((g, i) => (
+                  <div
+                    key={i}
+                    className="sv-guide"
+                    data-testid="sv-guide"
+                    style={
+                      g.x !== undefined
+                        ? { left: g.x, top: g.from, width: 0, height: g.to - g.from, borderLeftWidth: 1 }
+                        : { left: g.from, top: g.y, height: 0, width: g.to - g.from, borderTopWidth: 1 }
+                    }
+                  />
+                ))}
+              </ViewportPortal>
+            )}
             <Controls showZoom={false} showFitView={false} showInteractive={false}>
               <ControlButton title="Zoom in" aria-label="Zoom in" onClick={() => void flow.current?.zoomIn()}>
                 <Icon icon={ZoomIn} />
@@ -905,6 +1017,37 @@ export function App(props: AppProps) {
             </div>
           )}
         </main>
+        {view && !seq && !propsOpen && !top && (
+          <aside className="sv-props is-closed" aria-label="Properties">
+            <button type="button" className="sv-icon-btn" aria-label="Show properties" title="Properties" onClick={() => setPropsOpen(true)}>
+              ‹
+            </button>
+          </aside>
+        )}
+        {/* Properties steps aside while Docs, Sources or another side panel is open. */}
+        {view && !seq && propsOpen && !top && (
+          <Properties
+            key={`${view.id}:${propsTarget.module?.id ?? propsTarget.connection?.id ?? (propsTarget.many ? "many" : "view")}`}
+            view={view}
+            {...propsTarget}
+            size={(id) => {
+              const n = nodes.find((x) => x.id === id);
+              return { w: n?.measured?.width ?? 160, h: n?.measured?.height ?? 44 };
+            }}
+            types={toolbox?.types ?? []}
+            pins={pins}
+            docPaths={docPaths}
+            onChange={(next, field) => void commit(next, undefined, field)}
+            onFieldDone={() => (editing.current = null)}
+            onPin={(path, add) => {
+              const m = propsTarget.module;
+              if (m) void setPin({ path, kind: "module", view_id: view.id, module_id: m.id }, add).catch((e) => show((e as Error).message));
+            }}
+            onOpenDoc={(path) => openPanel({ kind: "doc", path })}
+            onDeleteConnection={(id) => (setSelectedEdges(new Set()), void commit(removeConnection(view, id), "Deleted"))}
+            onClose={() => setPropsOpen(false)}
+          />
+        )}
         {top && (
           <aside className="sv-panel" aria-label={panelTitle} data-testid="sv-panel">
             <div className="sv-panel-head">
