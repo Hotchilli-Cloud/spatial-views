@@ -53,6 +53,7 @@ export interface ChangeDoc extends Omit<ChangeEntry, "progress"> {
 export interface TreeFolder {
   id: string;
   name: string;
+  fixed?: boolean;
 }
 export interface TreeItem {
   kind: "doc" | "view";
@@ -60,8 +61,10 @@ export interface TreeItem {
   name: string;
   folder: string;
   doc_type?: string;
+  group?: string;
 }
 export interface ProjectTree {
+  spec_format: "spatial-views" | "openspec";
   folders: TreeFolder[];
   items: TreeItem[];
   deleted: TreeItem[];
@@ -141,8 +144,8 @@ export const api = {
   tree: () => fetch("/api/tree").then((r) => json<ProjectTree>(r)),
   saveFolders: (folders: { id?: string; name: string }[]) => send("PUT", "/api/tree/folders", { folders }).then((r) => json<TreeFolder[]>(r)),
   place: (kind: "doc" | "view", ref: string, folder: string) => send("POST", "/api/tree/place", { kind, ref, folder }).then((r) => json<{ ok: true }>(r)),
-  newDoc: (type: string, folder: string, title?: string) =>
-    send("POST", "/api/tree/new-doc", { type, folder, ...(title ? { title } : {}) }).then((r) => json<TreeItem>(r)),
+  newDoc: (type: string, folder?: string, title?: string) =>
+    send("POST", "/api/tree/new-doc", { type, ...(folder ? { folder } : {}), ...(title ? { title } : {}) }).then((r) => json<TreeItem>(r)),
   newView: (folder: string, name?: string) => send("POST", "/api/tree/new-view", { folder, ...(name ? { name } : {}) }).then((r) => json<View>(r)),
   restore: (kind: "doc" | "view", ref: string) => send("POST", "/api/tree/restore", { kind, ref }).then((r) => json<{ ok: true }>(r)),
   projectDoc: (path: string) => fetch(`/api/project-doc?path=${encodeURIComponent(path)}`).then((r) => json<{ path: string; text: string }>(r)),

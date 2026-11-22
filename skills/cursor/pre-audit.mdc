@@ -18,6 +18,11 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
 2. Every tool now works on that project only, and reads only the folders you add. Nothing else on disk is read, even if it sits next to them.
 3. Before you change a View that already has modules, `name_version` it with `name: "before pre-audit"`, so a person can preview and restore it from History.
 
+## Spec format
+Call `get_project` once and read its spec_format (Settings → Project → Spec format). Read and write specs in that format only:
+- **spatial-views**: the specs are PRD, MDD and Gap docs (`specs/prd/`, `specs/mdd/`, `specs/gaps/`). A Gap here is a doc: title, intent, modules, acceptance.
+- **openspec**: the specs are `openspec/specs/<capability>/spec.md`, and proposed work is a change in `openspec/changes/<id>/` (`proposal.md`, `tasks.md`, delta specs under `specs/`). Don't write PRD, MDD or Gap docs.
+
 ## Steps
 1. **Sources.** For each path given, `add_source` with the full path. It is a repo if it has `.git`, else docs. Pass `kind` when the folder name doesn't say which. Paths can be Windows or POSIX. Each repo gets a module on the System Overview. If no path was given and the project has no sources, ask for one path, then go on.
 2. **Read.** `scan_source` on each source. Repos: the parts, entry points, HTTP routes, queues, stores, and how the repos call each other. Docs: read each PRD and SDD (and any other `.md`): which part of the system it is about.

@@ -16,6 +16,11 @@ description_experimental: Check the build against the spec - list every requirem
 
 Use the `spatial-views` MCP tools. The sources are only read.
 
+## Spec format
+Call `get_project` once and read its spec_format (Settings → Project → Spec format). Read and write specs in that format only:
+- **spatial-views**: the specs are PRD, MDD and Gap docs (`specs/prd/`, `specs/mdd/`, `specs/gaps/`). A Gap here is a doc: title, intent, modules, acceptance.
+- **openspec**: the specs are `openspec/specs/<capability>/spec.md`, and proposed work is a change in `openspec/changes/<id>/` (`proposal.md`, `tasks.md`, delta specs under `specs/`). Don't write PRD, MDD or Gap docs.
+
 ## Steps
 1. `get_project`, `list_sources` and `list_pins`. The pinned specs and docs are what you audit against.
 2. **Requirements.** Read each pinned spec and doc: OpenSpec requirements, PRD and SDD statements, PBI acceptance criteria, and documented endpoints, queues and flows. List each requirement once, with an id (for example `R1`) and where it is stated (`<source_id>:<path>` and the heading or line).

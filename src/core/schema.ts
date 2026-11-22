@@ -243,6 +243,12 @@ export const SettingsSchema = z.object({
   /** How many unnamed versions each View and Doc keeps (the newest; named ones always stay). Unset or null: all of them. */
   keep_versions: z.number().int().positive().nullable().optional(),
   /**
+   * How the project writes its specs. spatial-views (default): PRD, MDD and Gap
+   * docs from the doc-type templates. openspec: openspec/specs and
+   * openspec/changes in the OpenSpec layout; new docs are OpenSpec changes.
+   */
+  spec_format: z.enum(["spatial-views", "openspec"]).default("spatial-views"),
+  /**
    * The Project panel's folders (Specs, Docs, Diagrams, Logic, Software, Cloud
    * by default; people add and rename them) and where each doc ("doc:<path>")
    * or View ("view:<id>") was put. Anything not placed goes in its default folder.

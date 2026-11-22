@@ -1320,8 +1320,12 @@ body,
   font-size: 13px;
   margin-bottom: 4px;
 }
+.sv-settings {
+  text-align: left;
+}
 .sv-settings label {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   font-size: 14px;
@@ -2098,4 +2102,17 @@ body,
 .sv-doc-preview {
   overflow: auto;
   padding: 4px 18px 18px;
+}
+/* OpenSpec: a change's files under its id */
+.sv-tree-group {
+  padding: 6px 6px 2px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+.sv-settings .sv-settings-row select {
+  margin-left: auto;
+}
+.sv-tree-item.is-grouped {
+  margin-left: 12px;
 }

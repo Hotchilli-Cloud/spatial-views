@@ -29,7 +29,14 @@ export function RightBar(props: {
   if (props.collapsed)
     return (
       <nav className="sv-rbar is-collapsed" aria-label="Side bar" data-testid="sv-rbar">
-        <button type="button" className="sv-rbar-btn" aria-label="Expand the side bar" title="Expand" data-testid="sv-rbar-expand" onClick={() => props.onCollapse(false)}>
+        <button
+          type="button"
+          className="sv-rbar-btn"
+          aria-label="Expand the side bar"
+          title="Expand"
+          data-testid="sv-rbar-expand"
+          onClick={() => props.onCollapse(false)}
+        >
           <ChevronLeft size={16} aria-hidden />
         </button>
       </nav>
@@ -55,7 +62,14 @@ export function RightBar(props: {
         </button>
       ))}
       <span className="sv-rbar-fill" />
-      <button type="button" className="sv-rbar-btn" aria-label="Collapse the side bar" title="Collapse" data-testid="sv-rbar-collapse" onClick={() => props.onCollapse(true)}>
+      <button
+        type="button"
+        className="sv-rbar-btn"
+        aria-label="Collapse the side bar"
+        title="Collapse"
+        data-testid="sv-rbar-collapse"
+        onClick={() => props.onCollapse(true)}
+      >
         <ChevronRight size={16} aria-hidden />
       </button>
     </nav>

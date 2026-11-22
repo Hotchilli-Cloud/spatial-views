@@ -97,3 +97,38 @@ describe("the Project panel's tree", () => {
     expect(docTitle("docs/plain-notes.md", "no heading")).toBe("plain-notes");
   });
 });
+
+describe("Spec format", () => {
+  it("is Spatial Views Spec by default; OpenSpec shows Specs and Changes and makes new docs as changes", async () => {
+    expect((await call("GET", "/api/settings")).body.spec_format).toBe("spatial-views");
+    await h.write("openspec/specs/caching/spec.md", "# Caching\n");
+    await call("PUT", "/api/settings", { spec_format: "openspec" });
+    let t = await tree();
+    expect(t.spec_format).toBe("openspec");
+    expect(t.folders.slice(0, 2)).toEqual([
+      { id: "openspec-specs", name: "Specs", fixed: true },
+      { id: "openspec-changes", name: "Changes", fixed: true },
+    ]);
+    expect(t.folders.map((f: { name: string }) => f.name)).not.toContain("specs");
+    expect(t.doc_types.map((d: { id: string }) => d.id)).toEqual(["change"]);
+    expect(t.items).toContainEqual(expect.objectContaining({ ref: "openspec/specs/caching/spec.md", folder: "openspec-specs", name: "caching" }));
+
+    // A new doc is an OpenSpec change: proposal, tasks and a delta spec.
+    const made = await call("POST", "/api/tree/new-doc", { type: "prd", title: "Add cache" });
+    expect(made.body).toMatchObject({ ref: "openspec/changes/add-cache/proposal.md", group: "add-cache" });
+    for (const f of ["proposal.md", "tasks.md", "specs/add-cache/spec.md"])
+      expect((await call("GET", `/api/project-doc?path=openspec/changes/add-cache/${f}`)).status).toBe(200);
+    expect((await call("GET", "/api/project-doc?path=openspec/changes/add-cache/specs/add-cache/spec.md")).body.text).toContain("## ADDED Requirements");
+    t = await tree();
+    const change = t.items.filter((i: { group?: string }) => i.group === "add-cache").map((i: { name: string }) => i.name);
+    expect(change.sort()).toEqual(["proposal", "spec: add-cache", "tasks"]);
+    // Specs and Changes follow openspec/: nothing is moved into them by hand.
+    expect((await call("POST", "/api/tree/place", { kind: "doc", ref: "docs/x.md", folder: "openspec-specs" })).status).toBe(400);
+
+    // Back to Spatial Views Spec: PRD, MDD, Gap and Doc again.
+    await call("PUT", "/api/settings", { spec_format: "spatial-views" });
+    t = await tree();
+    expect(t.doc_types.map((d: { id: string }) => d.id)).toEqual(["prd", "mdd", "gap", "plain"]);
+    expect(t.folders[0]).toEqual({ id: "specs", name: "Specs" });
+  });
+});

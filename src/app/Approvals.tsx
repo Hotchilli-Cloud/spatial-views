@@ -54,6 +54,21 @@ export function SettingsDialog(props: {
       <div className="sv-picker sv-dialog" role="dialog" aria-label="Settings" onKeyDown={(e) => e.key === "Escape" && props.onClose()}>
         <div className="sv-picker-title">Settings</div>
         <div className="sv-dialog-body sv-settings">
+          <fieldset aria-label="Project">
+            <legend>Project</legend>
+            <label className="sv-settings-row">
+              Spec format
+              <select
+                aria-label="Spec format"
+                data-testid="sv-spec-format"
+                value={s?.spec_format ?? "spatial-views"}
+                onChange={(e) => props.onChange({ spec_format: e.target.value as Settings["spec_format"] })}
+              >
+                <option value="spatial-views">Spatial Views Spec (PRD, MDD, Gap)</option>
+                <option value="openspec">OpenSpec (specs and changes)</option>
+              </select>
+            </label>
+          </fieldset>
           <fieldset aria-label="AI changes">
             <label>
               <input

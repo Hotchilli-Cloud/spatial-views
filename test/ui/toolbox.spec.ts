@@ -36,7 +36,9 @@ test("the Toolbox lists the types in their groups; drag one onto the canvas to a
   await expect(page.getByRole("status")).toContainText("Tidied");
 
   const box = page.getByTestId("sv-toolbox");
-  await expect(box.getByRole("heading", { level: 3 })).toHaveText(["Architecture", "Data", "Around it"]);
+  await expect(box.getByRole("heading", { level: 3 })).toHaveText(["Architecture", "Data", "Around it", "Docs"]);
+  // Docs: the doc types of the project's spec format (Spatial Views Spec by default).
+  await expect(box.getByTestId("sv-tool-doc")).toHaveText(["PRD", "MDD", "Gap", "Plain doc"]);
   await expect(box.getByTestId("sv-tool-item")).toHaveText(["Users", "Frontend", "Gateway", "API", "Service", "Auth", "Worker", "Database", "Queue", "External", "Doc"]);
   // Typed modules carry their type's icon.
   await expect(module(page, "Orders DB").locator(".sv-module")).toHaveAttribute("data-type", "Database");

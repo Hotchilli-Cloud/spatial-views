@@ -10,7 +10,15 @@ export const TYPE_MIME = "application/x-spatial-views-type";
  * in their groups. Drag a type onto the canvas to add a module of that type
  * (or click it to add one in the middle of the View).
  */
-export function Toolbox(props: { toolbox: ToolboxData | null; disabled?: boolean; onAdd: (t: ModuleType) => void }) {
+export function Toolbox(props: {
+  toolbox: ToolboxData | null;
+  disabled?: boolean;
+  onAdd: (t: ModuleType) => void;
+  /** The project's doc types, in its spec format (PRD, MDD, Gap, Doc; or an OpenSpec Change). */
+  docTypes?: { id: string; name: string; icon: string; description?: string }[];
+  /** Make a doc of that type and open it beside the canvas. */
+  onNewDoc?: (type: string) => void;
+}) {
   const [open, setOpen] = useState(true);
   if (!open)
     return (
@@ -59,6 +67,30 @@ export function Toolbox(props: { toolbox: ToolboxData | null; disabled?: boolean
           </ul>
         </section>
       ))}
+      {props.docTypes && props.docTypes.length > 0 && props.onNewDoc && (
+        <section className="sv-toolbox-group" data-testid="sv-toolbox-docs">
+          <h3>Docs</h3>
+          <ul>
+            {props.docTypes.map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  className="sv-tool-item sv-tone-slate"
+                  data-testid="sv-tool-doc"
+                  data-doc-type={t.id}
+                  title={t.description ? `New ${t.name}: ${t.description}` : `New ${t.name}`}
+                  onClick={() => props.onNewDoc!(t.id)}
+                >
+                  <span className="sv-type-icon">
+                    <TypeIcon name={t.icon} size={15} />
+                  </span>
+                  <span>{t.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </aside>
   );
 }

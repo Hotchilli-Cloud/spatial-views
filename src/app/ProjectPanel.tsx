@@ -6,10 +6,10 @@ import Plus from "lucide-react/icons/plus";
 import RotateCcw from "lucide-react/icons/rotate-ccw";
 import Workflow from "lucide-react/icons/workflow";
 import X from "lucide-react/icons/x";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { api, type ProjectTree, type TreeFolder, type TreeItem } from "./api.js";
 
-type Menu = { kind: "add"; folder: string; x: number; y: number } | { kind: "item"; item: TreeItem; x: number; y: number };
+type Menu = { kind: "add"; folder: TreeFolder; x: number; y: number } | { kind: "item"; item: TreeItem; fixed: boolean; x: number; y: number };
 type Editing = { kind: "item"; key: string; name: string } | { kind: "folder"; id: string | null; name: string };
 
 const keyOf = (i: TreeItem) => `${i.kind}:${i.ref}`;
@@ -60,7 +60,7 @@ export function ProjectPanel(props: {
     }
   };
 
-  const addDoc = (type: string, folder: string) =>
+  const addDoc = (type: string, folder: string | undefined) =>
     run(async () => {
       const item = await api.newDoc(type, folder);
       await props.onChanged();
@@ -84,7 +84,9 @@ export function ProjectPanel(props: {
   const saveFolder = (id: string | null, name: string) =>
     run(async () => {
       if (!tree || !name.trim()) return;
-      const folders: { id?: string; name: string }[] = id ? tree.folders.map((f) => (f.id === id ? { ...f, name: name.trim() } : f)) : [...tree.folders, { name: name.trim() }];
+      const folders: { id?: string; name: string }[] = id
+        ? tree.folders.map((f) => (f.id === id ? { ...f, name: name.trim() } : f))
+        : [...tree.folders, { name: name.trim() }];
       await api.saveFolders(folders);
     });
   const remove = (item: TreeItem) =>
@@ -97,15 +99,20 @@ export function ProjectPanel(props: {
   const open = (item: TreeItem) => (item.kind === "doc" ? props.onOpenDoc(item) : props.onOpenView(item.ref));
   const isActive = (item: TreeItem) => (item.kind === "doc" ? props.activeDoc === item.ref : props.activeView === item.ref);
 
-  const nameInput = (value: string, done: (v: string | null) => void, label: string) => (
-    <NameInput value={value} label={label} onDone={done} />
-  );
+  const nameInput = (value: string, done: (v: string | null) => void, label: string) => <NameInput value={value} label={label} onDone={done} />;
 
   return (
     <aside className="sv-project" aria-label="Project" data-testid="sv-project">
       <div className="sv-props-head">
         <h2>Project</h2>
-        <button type="button" className="sv-icon-btn" aria-label="New folder" title="New folder" data-testid="sv-folder-new" onClick={() => setEditing({ kind: "folder", id: null, name: "" })}>
+        <button
+          type="button"
+          className="sv-icon-btn"
+          aria-label="New folder"
+          title="New folder"
+          data-testid="sv-folder-new"
+          onClick={() => setEditing({ kind: "folder", id: null, name: "" })}
+        >
           <FolderPlus size={16} aria-hidden />
         </button>
         <button type="button" className="sv-icon-btn" aria-label="Close the Project panel" onClick={props.onClose}>
@@ -130,53 +137,76 @@ export function ProjectPanel(props: {
               {editing?.kind === "folder" && editing.id === f.id ? (
                 nameInput(f.name, (v) => (setEditing(null), v !== null && void saveFolder(f.id, v)), "Folder name")
               ) : (
-                <h3 onDoubleClick={() => setEditing({ kind: "folder", id: f.id, name: f.name })} title="Double-click to rename">
+                <h3
+                  onDoubleClick={() => !f.fixed && setEditing({ kind: "folder", id: f.id, name: f.name })}
+                  title={f.fixed ? undefined : "Double-click to rename"}
+                >
                   {f.name}
                 </h3>
               )}
               <span className="sv-count-muted">{items.length || ""}</span>
-              <button
-                type="button"
-                className="sv-icon-btn sv-tree-add"
-                aria-label={`Add to ${f.name}`}
-                title="Add a doc or a diagram"
-                data-testid="sv-tree-add"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  setMenu({ kind: "add", folder: f.id, x: r.right - 180, y: r.bottom + 2 });
-                }}
-              >
-                <Plus size={15} aria-hidden />
-              </button>
+              {f.id !== "openspec-specs" && (
+                <button
+                  type="button"
+                  className="sv-icon-btn sv-tree-add"
+                  aria-label={`Add to ${f.name}`}
+                  title="Add a doc or a diagram"
+                  data-testid="sv-tree-add"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setMenu({ kind: "add", folder: f, x: r.right - 180, y: r.bottom + 2 });
+                  }}
+                >
+                  <Plus size={15} aria-hidden />
+                </button>
+              )}
             </div>
             {!isClosed && (
               <ul className="sv-tree-items">
-                {items.map((i) => (
-                  <li key={keyOf(i)} className={`sv-tree-item${isActive(i) ? " is-active" : ""}`} data-testid="sv-tree-item" data-kind={i.kind} data-ref={i.ref}>
-                    {editing?.kind === "item" && editing.key === keyOf(i) ? (
-                      nameInput(i.name, (v) => (setEditing(null), v !== null && void rename(i, v)), "Name")
-                    ) : (
-                      <button type="button" className="sv-tree-open" onClick={() => open(i)} onDoubleClick={() => setEditing({ kind: "item", key: keyOf(i), name: i.name })} title={i.kind === "doc" ? i.ref : i.name}>
-                        {i.kind === "doc" ? <FileText size={14} aria-hidden /> : <Workflow size={14} aria-hidden />}
-                        <span>{i.name}</span>
-                        {i.doc_type && <span className="sv-tree-type">{tree.doc_types.find((t) => t.id === i.doc_type)?.name ?? i.doc_type}</span>}
-                      </button>
+                {items.map((i, n) => (
+                  <Fragment key={keyOf(i)}>
+                    {i.group && i.group !== items[n - 1]?.group && (
+                      <li className="sv-tree-group" data-testid="sv-tree-group">
+                        {i.group}
+                      </li>
                     )}
-                    <button
-                      type="button"
-                      className="sv-icon-btn sv-tree-more"
-                      aria-label={`More for ${i.name}`}
-                      data-testid="sv-tree-more"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        const r = e.currentTarget.getBoundingClientRect();
-                        setMenu({ kind: "item", item: i, x: r.right - 180, y: r.bottom + 2 });
-                      }}
+                    <li
+                      className={`sv-tree-item${i.group ? " is-grouped" : ""}${isActive(i) ? " is-active" : ""}`}
+                      data-testid="sv-tree-item"
+                      data-kind={i.kind}
+                      data-ref={i.ref}
                     >
-                      <Ellipsis size={15} aria-hidden />
-                    </button>
-                  </li>
+                      {editing?.kind === "item" && editing.key === keyOf(i) ? (
+                        nameInput(i.name, (v) => (setEditing(null), v !== null && void rename(i, v)), "Name")
+                      ) : (
+                        <button
+                          type="button"
+                          className="sv-tree-open"
+                          onClick={() => open(i)}
+                          onDoubleClick={() => !f.fixed && setEditing({ kind: "item", key: keyOf(i), name: i.name })}
+                          title={i.kind === "doc" ? i.ref : i.name}
+                        >
+                          {i.kind === "doc" ? <FileText size={14} aria-hidden /> : <Workflow size={14} aria-hidden />}
+                          <span>{i.name}</span>
+                          {i.doc_type && <span className="sv-tree-type">{tree.doc_types.find((t) => t.id === i.doc_type)?.name ?? i.doc_type}</span>}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="sv-icon-btn sv-tree-more"
+                        aria-label={`More for ${i.name}`}
+                        data-testid="sv-tree-more"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          const r = e.currentTarget.getBoundingClientRect();
+                          setMenu({ kind: "item", item: i, fixed: !!f.fixed, x: r.right - 180, y: r.bottom + 2 });
+                        }}
+                      >
+                        <Ellipsis size={15} aria-hidden />
+                      </button>
+                    </li>
+                  </Fragment>
                 ))}
               </ul>
             )}
@@ -184,12 +214,20 @@ export function ProjectPanel(props: {
         );
       })}
       {editing?.kind === "folder" && editing.id === null && (
-        <div className="sv-tree-folder-head sv-tree-new-folder">{nameInput("", (v) => (setEditing(null), v !== null && void saveFolder(null, v)), "New folder name")}</div>
+        <div className="sv-tree-folder-head sv-tree-new-folder">
+          {nameInput("", (v) => (setEditing(null), v !== null && void saveFolder(null, v)), "New folder name")}
+        </div>
       )}
       {tree && tree.deleted.length > 0 && (
         <section className="sv-tree-folder sv-tree-deleted" data-testid="sv-tree-deleted">
           <div className="sv-tree-folder-head">
-            <button type="button" className={`sv-tree-twist${showDeleted ? " is-open" : ""}`} aria-expanded={showDeleted} aria-label="Deleted" onClick={() => setShowDeleted((s) => !s)}>
+            <button
+              type="button"
+              className={`sv-tree-twist${showDeleted ? " is-open" : ""}`}
+              aria-expanded={showDeleted}
+              aria-label="Deleted"
+              onClick={() => setShowDeleted((s) => !s)}
+            >
               <ChevronRight size={14} aria-hidden />
             </button>
             <h3>Deleted</h3>
@@ -203,7 +241,13 @@ export function ProjectPanel(props: {
                     {i.kind === "doc" ? <FileText size={14} aria-hidden /> : <Workflow size={14} aria-hidden />}
                     <span>{i.name}</span>
                   </span>
-                  <button type="button" className="sv-icon-btn" aria-label={`Restore ${i.name}`} title="Restore" onClick={() => void run(() => api.restore(i.kind, i.ref))}>
+                  <button
+                    type="button"
+                    className="sv-icon-btn"
+                    aria-label={`Restore ${i.name}`}
+                    title="Restore"
+                    onClick={() => void run(() => api.restore(i.kind, i.ref))}
+                  >
                     <RotateCcw size={14} aria-hidden />
                   </button>
                 </li>
@@ -214,17 +258,32 @@ export function ProjectPanel(props: {
       )}
 
       {menu && (
-        <ul className="sv-menu" role="menu" style={{ left: Math.max(8, menu.x), top: menu.y }} data-testid="sv-tree-menu" onPointerDown={(e) => e.stopPropagation()}>
+        <ul
+          className="sv-menu"
+          role="menu"
+          style={{ left: Math.max(8, menu.x), top: menu.y }}
+          data-testid="sv-tree-menu"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
           {menu.kind === "add" && (
             <>
               {tree?.doc_types.map((t) => (
-                <li key={t.id} role="menuitem" tabIndex={-1} className="sv-menu-item" title={t.description} onClick={() => (setMenu(null), void addDoc(t.id, menu.folder))}>
+                <li
+                  key={t.id}
+                  role="menuitem"
+                  tabIndex={-1}
+                  className="sv-menu-item"
+                  title={t.description}
+                  onClick={() => (setMenu(null), void addDoc(t.id, menu.folder.fixed ? undefined : menu.folder.id))}
+                >
                   New {t.name}
                 </li>
               ))}
-              <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), void addView(menu.folder))}>
-                New diagram
-              </li>
+              {!menu.folder.fixed && (
+                <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), void addView(menu.folder.id))}>
+                  New diagram
+                </li>
+              )}
             </>
           )}
           {menu.kind === "item" && (
@@ -232,13 +291,26 @@ export function ProjectPanel(props: {
               <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), open(menu.item))}>
                 Open
               </li>
-              <li role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), setEditing({ kind: "item", key: keyOf(menu.item), name: menu.item.name }))}>
-                Rename
-              </li>
+              {!menu.fixed && (
+                <li
+                  role="menuitem"
+                  tabIndex={-1}
+                  className="sv-menu-item"
+                  onClick={() => (setMenu(null), setEditing({ kind: "item", key: keyOf(menu.item), name: menu.item.name }))}
+                >
+                  Rename
+                </li>
+              )}
               {tree?.folders
-                .filter((f) => f.id !== menu.item.folder)
+                .filter((f) => !menu.fixed && !f.fixed && f.id !== menu.item.folder)
                 .map((f) => (
-                  <li key={f.id} role="menuitem" tabIndex={-1} className="sv-menu-item" onClick={() => (setMenu(null), void run(() => api.place(menu.item.kind, menu.item.ref, f.id)))}>
+                  <li
+                    key={f.id}
+                    role="menuitem"
+                    tabIndex={-1}
+                    className="sv-menu-item"
+                    onClick={() => (setMenu(null), void run(() => api.place(menu.item.kind, menu.item.ref, f.id)))}
+                  >
                     Move to {f.name}
                   </li>
                 ))}
