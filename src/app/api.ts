@@ -85,6 +85,7 @@ export const api = {
 
   pins: () => fetch("/api/pins").then((r) => json<PinsFile>(r)),
   addPin: (pin: Pin) => send("POST", "/api/pins", pin).then((r) => json<{ added: boolean }>(r)),
+  removePin: (pin: Pin) => send("POST", "/api/pins/remove", pin).then((r) => json<{ removed: number }>(r)),
 
   docs: () => fetch("/api/docs").then((r) => json<DocsIndex>(r)),
   doc: (path: string) => fetch(`/api/doc?path=${encodeURIComponent(path)}`).then((r) => json<DocFile>(r)),
