@@ -1,5 +1,46 @@
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
 import { UserError } from "./errors.js";
+
+/** A Windows drive path (`c:\git\x`, `D:/docs`) or a network path (`\\server\share`). */
+export const WIN_ABS = /^[A-Za-z]:[\\/]|^\\\\/;
+/** A Windows drive as WSL mounts it: `/mnt/c/git/x`. */
+const MNT = /^\/mnt\/([A-Za-z])(?:\/(.*))?$/;
+
+/**
+ * An absolute path in this OS's spelling, or null when `p` is not absolute in
+ * either spelling. A Windows path made in WSL and a WSL path made on Windows
+ * both work: `c:\git\x` is `/mnt/c/git/x` in WSL and Linux, and `/mnt/c/git/x`
+ * is `c:\git\x` on Windows.
+ */
+export function nativeAbs(p: string, platform: NodeJS.Platform = process.platform): string | null {
+  const raw = p.trim();
+  if (platform === "win32") {
+    const m = MNT.exec(raw.replace(/\\/g, "/"));
+    if (m) return win32.join(`${m[1]!.toLowerCase()}:\\`, ...(m[2] ?? "").split("/").filter(Boolean));
+    return win32.isAbsolute(raw) ? win32.resolve(raw) : null;
+  }
+  if (WIN_ABS.test(raw)) {
+    if (raw.startsWith("\\\\")) throw new UserError(`${p}: network paths are not supported here`);
+    return posix.join("/mnt", raw[0]!.toLowerCase(), ...raw.slice(3).split(/[\\/]+/).filter(Boolean));
+  }
+  return posix.isAbsolute(raw) ? posix.resolve(raw) : null;
+}
+
+/** True when `p` is absolute in either spelling (`c:\git\x` or `/mnt/c/git/x`). */
+export function isAnyAbs(p: string): boolean {
+  const raw = p.trim();
+  return WIN_ABS.test(raw) || isAbsolute(raw) || raw.startsWith("/");
+}
+
+/**
+ * The same folder, compared as written: Windows paths ignore case (the file
+ * system does), and both spellings of a drive path are equal.
+ */
+export function samePath(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
+  const na = nativeAbs(a, platform) ?? a;
+  const nb = nativeAbs(b, platform) ?? b;
+  return platform === "win32" ? na.toLowerCase() === nb.toLowerCase() : na === nb;
+}
 
 /**
  * A repo-relative, forward-slash path for `p`, refusing anything outside the
@@ -9,9 +50,9 @@ import { UserError } from "./errors.js";
 export function repoPath(root: string, p: string): string {
   const raw = p.trim();
   if (!raw) throw new UserError("a path is needed");
-  const abs = isAbsolute(raw) ? resolve(raw) : resolve(root, raw);
+  const abs = nativeAbs(raw) ?? resolve(root, raw);
   const rel = relative(resolve(root), abs);
-  if (rel === "" ) return ".";
+  if (rel === "") return ".";
   if (rel.startsWith("..") || isAbsolute(rel)) throw new UserError(`${p} is outside the repo`);
   return rel.split(sep).join("/");
 }

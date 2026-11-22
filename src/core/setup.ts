@@ -11,29 +11,33 @@ import { readSkillFile, shellQuote, skillNames } from "./skills.js";
  * Claude Code to ~/.claude/skills/. No per-repo files. The server it starts
  * runs with `--global`: no project is active until use_project.
  *
+ * Each entry is the form that works where that IDE spawns the server, with
+ * absolute paths (see launch.ts): `cmd /c npx` on Windows, the absolute node
+ * path on macOS and Linux.
+ *
  * In WSL, Cursor and Windsurf keep their user config in the Windows profile
  * (/mnt/c/Users/<you>/...), so their entries go there. In WSL Remote mode they
- * start user MCP servers INSIDE WSL, so `spatial-views` is the absolute node
- * path and CLI path (no `wsl`: that fails with "spawn wsl EACCES"). A second
- * entry, `spatial-views-win`, runs the server through `wsl bash -lc` for when
- * the IDE opens a plain Windows folder. Claude Code runs inside WSL and gets
- * the plain form.
+ * start user MCP servers INSIDE WSL, so `spatial-views` is the absolute Linux
+ * form (no `wsl`: that fails with "spawn wsl EACCES"). A second entry,
+ * `spatial-views-win`, runs the same command through `wsl bash -lc`, for a
+ * Windows IDE on a plain Windows folder with Node only in WSL. Claude Code runs
+ * inside WSL and gets the Linux form.
  */
 
 export type Ide = "cursor" | "claude" | "windsurf";
 export const IDES: readonly Ide[] = ["cursor", "claude", "windsurf"];
 
 export interface SetupOptions {
-  /** How to start the server: ["npx", "-y", "spatial-views"] or ["node", "/abs/dist/cli/index.js"]. */
+  /** How to start the server, absolute (resolveLaunch): [node, /abs/dist/cli/index.js], or cmd /c npx on Windows. */
   launch: string[];
+  /** Env for the entry: PATH for the npx form on macOS and Linux. */
+  env?: Record<string, string>;
   ides: readonly Ide[];
   /** The Linux (or macOS, or Windows) home: ~ */
   home?: string;
   /** In WSL: the Windows profile as a WSL path (/mnt/c/Users/tony), or null when it can't be found. */
   windowsHome?: string | null;
   wsl?: boolean;
-  /** In WSL: the absolute form for Cursor and Windsurf in Remote mode: [process.execPath, "/abs/dist/cli/index.js"]. */
-  nativeLaunch?: string[];
   /** The bundled skills/ folder (for Claude Code's ~/.claude/skills/). */
   skillsDir?: string;
   /** Replace an existing spatial-views entry and Skills. */
@@ -45,14 +49,17 @@ export interface SetupOptions {
 export interface McpEntry {
   command: string;
   args: string[];
+  env?: Record<string, string>;
 }
 
 /** The MCP entry: plain, or through `wsl bash -lc` for a Windows IDE talking to WSL. */
-export function mcpEntry(launch: readonly string[], wsl: boolean): McpEntry {
+export function mcpEntry(launch: readonly string[], wsl: boolean, env?: Record<string, string>): McpEntry {
   const [command, ...pre] = launch;
   const args = [...pre, "mcp", "--global"];
-  if (!wsl) return { command: command!, args };
-  return { command: "wsl", args: ["bash", "-lc", [command!, ...args].map(shellQuote).join(" ")] };
+  const vars = Object.entries(env ?? {});
+  if (!wsl) return vars.length ? { command: command!, args, env: { ...env } } : { command: command!, args };
+  const line = [...vars.map(([k, v]) => `${k}=${shellQuote(v)}`), ...[command!, ...args].map(shellQuote)].join(" ");
+  return { command: "wsl", args: ["bash", "-lc", line] };
 }
 
 /** Where each IDE keeps its global MCP servers. */
@@ -142,9 +149,8 @@ export async function setup(opts: SetupOptions): Promise<string[]> {
     // Claude Code runs where you run it (inside WSL); Cursor and Windsurf keep their config on Windows.
     const onWindows = wsl && ide !== "claude";
     const base = onWindows ? opts.windowsHome : home;
-    const entries: Entries = onWindows
-      ? { "spatial-views": mcpEntry(opts.nativeLaunch ?? opts.launch, false), "spatial-views-win": mcpEntry(opts.launch, true) }
-      : { "spatial-views": mcpEntry(opts.launch, false) };
+    const entries: Entries = { "spatial-views": mcpEntry(opts.launch, false, opts.env) };
+    if (onWindows) entries["spatial-views-win"] = mcpEntry(opts.launch, true, opts.env);
     if (!base) {
       log.push(`skipped  ${ide}: the Windows profile was not found (set SPATIAL_VIEWS_WIN_HOME=C:\\Users\\<you>), add by hand: ${JSON.stringify({ mcpServers: entries })}`);
       continue;
@@ -167,6 +173,7 @@ export async function setup(opts: SetupOptions): Promise<string[]> {
     "",
     "Restart the IDE. The server starts with no projects: ask for `pre-audit <name> <paths...>`, or",
     "list_projects, create_project and add_source. The Skills are also served as MCP prompts.",
+    "Check it with `spatial-views doctor`.",
   );
   return log;
 }

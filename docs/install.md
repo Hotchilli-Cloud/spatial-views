@@ -19,39 +19,36 @@ Projects and your toolboxes live in `~/SpatialViews/` (`C:\Users\<you>\SpatialVi
 
 ## The entry `setup` writes
 
-The same in each file:
+The form that works where each editor starts the server, with absolute paths. On macOS and Linux:
 
 ```json
 {
   "mcpServers": {
     "spatial-views": {
-      "command": "npx",
-      "args": ["-y", "spatial-views", "mcp", "--global"]
+      "command": "/opt/homebrew/bin/node",
+      "args": ["/opt/homebrew/lib/node_modules/npm/bin/npx-cli.js", "-y", "spatial-views", "mcp", "--global"],
+      "env": { "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" }
     }
   }
 }
 ```
 
+On Windows: `"command": "cmd", "args": ["/c", "npx", "-y", "spatial-views", "mcp", "--global"]`. From a clone, every platform gets the absolute node and `dist/cli/index.js` paths instead.
+
 - **Cursor:** `~/.cursor/mcp.json`.
-- **Claude Code:** `~/.claude.json` (user scope). Or: `claude mcp add spatial-views --scope user -- npx -y spatial-views mcp --global`.
+- **Claude Code:** `~/.claude.json` (user scope).
 - **Windsurf:** `~/.codeium/windsurf/mcp_config.json`.
+
+Then run `npx spatial-views doctor`. It starts each entry exactly as written, runs MCP `initialize` and `tools/list`, and prints OK or the failure with a fix. It exits non-zero on any failure.
 
 ## WSL
 
-Run `setup` inside WSL. Cursor and Windsurf run on Windows and start MCP servers there, so `setup` writes their entries into your Windows profile (`/mnt/c/Users/<you>/.cursor/mcp.json` and `.codeium/windsurf/mcp_config.json`) in the WSL form:
+Run `setup` inside WSL. Cursor and Windsurf keep their config in your Windows profile (`/mnt/c/Users/<you>/...`), so `setup` writes two entries there:
 
-```json
-{
-  "mcpServers": {
-    "spatial-views": {
-      "command": "wsl",
-      "args": ["bash", "-lc", "npx -y spatial-views mcp --global"]
-    }
-  }
-}
-```
+- `spatial-views`: the absolute Linux node path, for **WSL Remote mode**, where the editor starts the server inside WSL.
+- `spatial-views-win`: the same command through `wsl bash -lc`, for a **plain Windows folder** with Node only in WSL.
 
-Claude Code runs inside WSL and gets the plain form. If `setup` can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\<you>` and run it again. If your folders are not in the default WSL distro, add `"-d", "<distro>"` before `"bash"`. Source paths can be given as `c:\git\api`; on WSL they are read from `/mnt/c/git/api`.
+Claude Code runs inside WSL and gets the Linux form. If `setup` can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\<you>`. If your folders are not in the default distro, add `"-d", "<distro>"` before `"bash"`. Source paths work in either spelling: `c:\git\api` and `/mnt/c/git/api` are the same source in WSL, and on Windows.
 
 ## One repo on its own
 

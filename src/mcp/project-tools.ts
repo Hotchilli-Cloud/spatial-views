@@ -6,6 +6,7 @@ import { UserError } from "../core/errors.js";
 import type { Session, Workspace } from "../core/home.js";
 import { AuditKindSchema, localPath, SourceKindSchema } from "../core/project.js";
 import { realPath, ScopeError } from "../core/scope.js";
+import { samePath } from "../core/paths.js";
 import { resolveView } from "../core/resolve.js";
 import { compactScan, scanSource } from "../core/scan.js";
 import { findRelated, parentsOf, siblingFolders } from "../core/suggest.js";
@@ -268,5 +269,5 @@ async function sourceByPath(w: Workspace, path: string): Promise<Source | undefi
   } catch {
     return undefined;
   }
-  return p.sources.find((s) => s.path === path.trim() || resolve(w.project.sourcePath(s)) === want);
+  return p.sources.find((s) => s.path === path.trim() || samePath(resolve(w.project.sourcePath(s)), want));
 }
