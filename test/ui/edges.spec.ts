@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { module, readViewFile, reset } from "./helpers";
+import { module, readViewFile, reset, save } from "./helpers";
 
 // Direction, 22 Nov 2026: orthogonal edges, bends people add, drag and delete, one label per edge,
 // handles on all four sides, no dashed or animated lines by default.
@@ -62,11 +62,16 @@ test.describe("orthogonal edges", () => {
     await reset(page);
     const mid = await edgeMiddle(page, "c3");
     await page.mouse.dblclick(mid.x, mid.y);
+    await save(page);
     await expect.poll(() => readViewFile("high-level").connections.find((c: { id: string }) => c.id === "c3").bends?.length ?? 0).toBeGreaterThan(0);
     const before = readViewFile("high-level").connections.find((c: { id: string }) => c.id === "c3").bends as { x: number; y: number }[];
 
-    // Select the edge: its bends show. Drag one down.
-    await page.mouse.click(mid.x, mid.y);
+    // Select the edge: its bends show. Drag one down. (Clear the selection first: the Properties panel
+    // the double-click opened may sit over the edge.)
+    await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
+    await expect(page.getByTestId("sv-props")).toHaveCount(0);
+    const at = await edgeMiddle(page, "c3");
+    await page.mouse.click(at.x, at.y);
     const bends = page.getByTestId("sv-bend");
     await expect(bends).toHaveCount(before.length);
     const b = (await bends.last().boundingBox())!;
@@ -74,6 +79,7 @@ test.describe("orthogonal edges", () => {
     await page.mouse.down();
     await page.mouse.move(b.x + 5, b.y + 60, { steps: 8 });
     await page.mouse.up();
+    await save(page);
     await expect.poll(() => JSON.stringify(readViewFile("high-level").connections.find((c: { id: string }) => c.id === "c3").bends)).not.toBe(JSON.stringify(before));
     expect(orthogonal(await pathPoints(page, "c3"))).toBe(true);
     await shot(page, "edge-bends");
@@ -83,6 +89,7 @@ test.describe("orthogonal edges", () => {
       await bends.first().dblclick();
       await expect(bends).toHaveCount(n - 1);
     }
+    await save(page);
     await expect.poll(() => readViewFile("high-level").connections.find((c: { id: string }) => c.id === "c3").bends).toBeUndefined();
   });
 
@@ -97,6 +104,7 @@ test.describe("orthogonal edges", () => {
     await page.mouse.down();
     await page.mouse.move(g.x + 40, g.y + g.height / 2, { steps: 8 });
     await page.mouse.up();
+    await save(page);
     await expect.poll(() => readViewFile("high-level").connections.find((c: { id: string }) => c.id === "c2").bends?.length ?? 0).toBeGreaterThan(0);
     expect(orthogonal(await pathPoints(page, "c2"))).toBe(true);
   });
@@ -113,12 +121,15 @@ test.describe("orthogonal edges", () => {
     await page.mouse.move(auth.x + 24, auth.y + auth.height / 2, { steps: 2 });
     await page.mouse.up();
     const has = () => readViewFile("high-level").connections.some((c: { from: string; to: string }) => c.from === "web" && c.to === "auth");
-    await expect.poll(has).toBe(true);
     await expect(page.getByRole("status")).toContainText("Connected");
+    await save(page);
+    await expect.poll(has).toBe(true);
     await page.keyboard.press("Control+z");
-    await expect.poll(has).toBe(false);
     await expect(page.getByRole("status")).toContainText("Undone");
+    await save(page);
+    await expect.poll(has).toBe(false);
     await page.keyboard.press("Control+Shift+z");
+    await save(page);
     await expect.poll(has).toBe(true);
   });
 });

@@ -45,7 +45,8 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *   GET  /api/toolbox            the toolboxes: {toolboxes: [{id, name, icon, enabled, types, docs}], types, docs, errors}
  *   POST /api/toolbox/open-folder open the user's toolboxes folder (~/SpatialViews/toolboxes) in the file manager: {dir}
  *   POST /api/docs/new           a doc from a doc type's template, pinned ({type, view_id, module_id?, title?})
- *   POST /api/views/:id/layout   Tidy layout: lay the View out ({direction?: right | down, sizes?: {id: {w, h}}})
+ *   POST /api/views/:id/layout   Tidy layout: lay the View out ({direction?: right | down, sizes?: {id: {w, h}}, view?, save?});
+ *                                `view` lays out that draft instead of the stored View; `save: false` returns it unsaved
  *   GET  /api/open               the View open_view asked for, with its breadcrumb trail
  *   GET  /api/trail?view=        the breadcrumb trail from the top View down to a View
  *   GET  /api/gaps               every Gap (states follow their OpenSpec change)
@@ -309,11 +310,17 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
           .object({
             direction: z.enum(["right", "down"]).optional(),
             sizes: z.record(z.string(), z.object({ w: z.number().positive(), h: z.number().positive() })).optional(),
+            // The canvas lays out its unsaved draft and keeps the result as a draft too.
+            view: ViewSchema.optional(),
+            save: z.boolean().optional(),
           })
           .parse(await readJson(req));
-        const v = await store.get(decodeURIComponent(lm[1]!));
+        const id = decodeURIComponent(lm[1]!);
+        if (b.view && b.view.id !== id) return send(400, { error: "view id does not match the path" }), true;
+        const v = b.view ?? (await store.get(id));
         if (v.kind === "sequence") return send(400, { error: "a sequence View is laid out already" }), true;
         const laid = await layoutView(v, { ...(b.direction ? { direction: b.direction } : {}), ...(b.sizes ? { sizes: b.sizes } : {}) });
+        if (b.save === false) return send(200, { ...laid, auto_layout: true }), true;
         return send(200, await store.save({ ...laid, auto_layout: true })), true;
       }
       const m = /^\/api\/views(?:\/([^/]+))?$/.exec(path);

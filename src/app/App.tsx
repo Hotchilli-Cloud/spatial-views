@@ -22,7 +22,7 @@ import { linkModule, linkState, newSubView, unlinkModule } from "../core/links.j
 import type { Gap, Pin, Approval, ApprovalChange, Connection, Module, Settings, View, ViewSummary } from "../core/schema.js";
 import { Properties } from "./Properties.js";
 import { api, type DocsIndex } from "./api.js";
-import { FeatureDialog, GapDialog } from "./Dialogs.js";
+import { FeatureDialog, GapDialog, LeaveDialog } from "./Dialogs.js";
 import { Lasso } from "./Lasso.js";
 import { LinkPicker } from "./LinkPicker.js";
 import { extraNodeTypes, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type ExtraNode } from "./LaneNodes.js";
@@ -36,6 +36,7 @@ import { SettingsPanel } from "./Settings.js";
 import { useTheme } from "./theme.js";
 import type { ProjectListing } from "./api.js";
 import { DiffCanvas, ApprovalReview, viewDiffOf } from "./Approvals.js";
+import { addChild, arrived, discard, edit, isDirty, openDraft, pinOp, pinsWith, same, summaryOf, type Draft } from "./draft.js";
 import { ArrowLeft, ChevronLeft, ChevronRight, ClipboardCheck, FileText, FolderGit2, LassoSelect, LayoutGrid, Lock, LockOpen, Maximize, Settings as SettingsIcon, Target, X, ZoomIn, ZoomOut } from "lucide-react";
 import { Icon } from "./Icon.js";
 import { fetchHome, homeOf, isNavState, navKey, parseHash, routeHash, type NavState } from "./nav.js";
@@ -94,7 +95,23 @@ export function App(props: AppProps) {
   onProjectChanged.current = props.onProjectChanged;
   const [views, setViews] = useState<ViewSummary[]>([]);
   const [trail, setTrail] = useState<string[]>([]);
-  const [view, setView] = useState<View | null>(null);
+  /** The open View as a local draft: human edits stay here until Save (AI changes save at once, over MCP). */
+  const [draft, setDraftState] = useState<Draft | null>(null);
+  const draftRef = useRef<Draft | null>(null);
+  /** Change the draft now: the ref is current at once, so Save (Ctrl+S) right after an edit saves it. */
+  const update = useCallback((fn: (d: Draft | null) => Draft | null) => {
+    const next = fn(draftRef.current);
+    draftRef.current = next;
+    setDraftState(next);
+  }, []);
+  const view = draft?.view ?? null;
+  const dirty = isDirty(draft);
+  /** A Save in flight: the store's echo of it is not an AI change. */
+  const saving = useRef(false);
+  /** Leaving with unsaved changes: what to do after Save or Don't save (or on Cancel). */
+  const [leaving, setLeaving] = useState<{ go: () => void; cancel?: () => void } | null>(null);
+  /** A module just added: select it once it is drawn. */
+  const selectNext = useRef<Set<string> | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>([]);
   /** Alignment guides while a module is dragged. */
   const [guides, setGuides] = useState<Guide[]>([]);
@@ -171,6 +188,8 @@ export function App(props: AppProps) {
   const navIdx = useRef(isNavState(history.state) ? history.state.idx : 0);
   const trailRef = useRef<string[]>([]);
   trailRef.current = trail;
+  /** A history step that undoes a cancelled back or forward: not a place to go to. */
+  const restoring = useRef(false);
   /** Counts View opens, so a late breadcrumb refresh never overwrites a newer place. */
   const navSeq = useRef(0);
 
@@ -194,7 +213,11 @@ export function App(props: AppProps) {
       navSeq.current += 1;
       try {
         const nextTrail = await api.trail(id).then((t) => (t[t.length - 1] === id ? t : [id]), () => [id]);
-        setView(await api.get(id));
+        const v = await api.get(id);
+        update(() => openDraft(v));
+        // Undo is per View and per session.
+        undo.current = new UndoStack<View | PinStep>();
+        editing.current = null;
         const top = trailRef.current[trailRef.current.length - 1];
         // Opening the View already on screen again is not a new place.
         const mode = opts.mode ?? (top === id ? "replace" : "push");
@@ -207,8 +230,14 @@ export function App(props: AppProps) {
         show("Linked view not found");
       }
     },
-    [show, writeRoute],
+    [show, writeRoute, update],
   );
+
+  /** Leave the open View (another View, a project, drill down, back): with unsaved changes, ask first. */
+  const leave = useCallback((go: () => void, cancel?: () => void) => {
+    if (isDirty(draftRef.current)) setLeaving({ go, ...(cancel ? { cancel } : {}) });
+    else go();
+  }, []);
 
   /** Where a history entry (or a pasted URL) points; anything unknown lands on the project's System Overview. */
   const resolve = useCallback(async (st: unknown, hash: string, list: ViewSummary[]) => {
@@ -242,26 +271,36 @@ export function App(props: AppProps) {
   // Browser back and forward: go where the entry says.
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
+      // Put back after a Cancel on the unsaved-changes prompt: we are where we were.
+      if (restoring.current) return void (restoring.current = false);
+      const from = navIdx.current;
       const to = isNavState(e.state) ? e.state.idx : navIdx.current + 1;
-      void (async () => {
-        const list = await refreshViews().catch(() => views);
-        const at = await resolve(e.state, location.hash, list);
-        navIdx.current = to;
-        if (!isNavState(e.state)) writeRoute(at, "replace");
-        if (at.length) await goTo(at, { mode: "none" });
-      })();
+      const go = () =>
+        void (async () => {
+          const list = await refreshViews().catch(() => views);
+          const at = await resolve(e.state, location.hash, list);
+          navIdx.current = to;
+          if (!isNavState(e.state)) writeRoute(at, "replace");
+          if (at.length) await goTo(at, { mode: "none" });
+        })();
+      // The browser has moved already: on Cancel, step back to where the View is.
+      leave(go, () => {
+        if (!isNavState(e.state) || to === from) return;
+        restoring.current = true;
+        history.go(from - to);
+      });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [goTo, resolve, refreshViews, writeRoute, views]);
+  }, [goTo, resolve, refreshViews, writeRoute, views, leave]);
 
   /** Back: a step back in this tab's history; at its start, up the breadcrumb. */
   const canBack = navIdx.current > 0 || trail.length > 1;
   const back = useCallback(() => {
     if (navIdx.current > 0) return history.back();
     const t = trailRef.current;
-    if (t.length > 1) void goTo(t.slice(0, -1));
-  }, [goTo]);
+    if (t.length > 1) leave(() => void goTo(t.slice(0, -1)));
+  }, [goTo, leave]);
   const backRef = useRef(back);
   backRef.current = back;
 
@@ -291,10 +330,11 @@ export function App(props: AppProps) {
         }, () => undefined);
         if (e.id !== open.id) return;
         if (e.removed) return show("This view was removed");
+        // Our own Save coming back: Save checks the store again when it is done.
+        if (saving.current) return;
         const fresh = await api.get(e.id).catch(() => null);
-        if (fresh && viewRef.current?.id === fresh.id && JSON.stringify(fresh) !== JSON.stringify(viewRef.current)) {
-          setView(fresh);
-        }
+        // With a draft open, an AI change is held (View changed by AI), never merged.
+        if (fresh && !saving.current) update((d) => d && d.view.id === fresh.id ? arrived(d, fresh) : d);
       })();
     });
     const side = () => void refreshSide().catch(() => undefined);
@@ -334,12 +374,23 @@ export function App(props: AppProps) {
         .open()
         .then(async (o) => {
           await refreshViews();
-          await goTo([o.view_id]);
+          leave(() => void goTo([o.view_id]));
         })
         .catch(() => undefined);
     });
     return () => es.close();
-  }, [refreshViews, refreshSide, refreshPending, goTo, show, refreshToolbox]);
+  }, [refreshViews, refreshSide, refreshPending, goTo, show, refreshToolbox, update, leave]);
+
+  // Closing the tab or reloading with unsaved changes: the browser asks.
+  useEffect(() => {
+    if (!dirty) return;
+    const onUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, [dirty]);
 
   const openPanel = useCallback((p: PanelState, replace = false) => {
     setPanel((stack) => {
@@ -354,6 +405,15 @@ export function App(props: AppProps) {
   const onBadge = useCallback((moduleId: string, _kind: BadgeKind) => openPanel({ kind: "module", moduleId }, true), [openPanel]);
 
   const changes = useMemo(() => docs?.openspec?.changes ?? [], [docs]);
+  /** The store's pins with the draft's adds and removes. */
+  const draftPins = draft?.pins;
+  const shownPins = useMemo(() => pinsWith(pins, draftPins ?? []), [pins, draftPins]);
+  /** The Views there are, with Sub Views made in the draft (saved with it). */
+  const draftChildren = draft?.children;
+  const allViews = useMemo(
+    () => [...views, ...(draftChildren ?? []).filter((c) => !views.some((v) => v.id === c.id)).map(summaryOf)],
+    [views, draftChildren],
+  );
   /** Gaps are shown only with the experimental flag. */
   const shownGaps = useMemo(() => (exp ? gaps : []), [exp, gaps]);
 
@@ -372,12 +432,13 @@ export function App(props: AppProps) {
   useEffect(() => {
     if (!view) return setNodes([]);
     setNodes((prev) => {
-      const selected = new Set(prev.filter((n) => n.selected).map((n) => n.id));
+      const selected = selectNext.current ?? new Set(prev.filter((n) => n.selected).map((n) => n.id));
+      selectNext.current = null;
       const extras: ExtraNode[] = seq ? seq.nodes : laneNodes(view);
       const typeOf = new Map((toolbox?.types ?? []).map((t) => [t.id, t]));
       const modules = view.modules.map((m): ModuleNodeType => {
         const t = m.type ? typeOf.get(m.type) : undefined;
-        const info = moduleInfo(view, m, pins, shownGaps, changes);
+        const info = moduleInfo(view, m, shownPins, shownGaps, changes);
         return {
           id: m.id,
           type: "module",
@@ -387,7 +448,7 @@ export function App(props: AppProps) {
           data: {
             name: m.name,
             ...(t ? { kind: { name: t.name, icon: t.icon, ...(t.icon_svg ? { icon_svg: t.icon_svg } : {}), color: t.color, w: t.size.w, h: t.size.h } } : {}),
-            link: linkState(m, views),
+            link: linkState(m, allViews),
             highlight: highlight.has(m.id),
             badges: { spec: info.specs.length, doc: info.docs.length, gap: info.gaps.length, history: info.history.length },
             onBadge,
@@ -396,7 +457,7 @@ export function App(props: AppProps) {
       });
       return [...extras, ...modules];
     });
-  }, [view, seq, views, pins, shownGaps, changes, highlight, onBadge, exp, toolbox]);
+  }, [view, seq, allViews, shownPins, shownGaps, changes, highlight, onBadge, exp, toolbox]);
 
   /** A bend or segment being dragged: its edge is routed live from these bends until it is saved. */
   /** Edges are built from the View, so their selection is kept here. */
@@ -425,24 +486,67 @@ export function App(props: AppProps) {
     setNodes((ns) => ns.map((n) => ({ ...n, selected: want.has(n.id) })));
   };
 
-  /** Save a change to the current View, keeping the old one for undo. */
+  /** A person's change to the open View: it goes in the draft (not the store), keeping the old one for undo. */
   const commit = useCallback(
-    async (next: View, text?: string, field?: string) => {
-      if (!view) return;
+    (next: View, text?: string, field?: string) => {
+      const d = draftRef.current;
+      if (!d || same(next, d.view)) return;
       // Typing in one field is one undo step: only its first edit keeps the View as it was.
-      if (!field || editing.current !== field) undo.current.push(view);
+      if (!field || editing.current !== field) undo.current.push(d.view);
       editing.current = field ?? null;
-      setView(await api.save(next));
-      await refreshViews();
+      update((cur) => cur && edit(cur, next));
       if (text) show(text, true);
     },
-    [view, refreshViews, show],
+    [update, show],
   );
+
+  /** Save: the draft goes to the store as one version. Over an AI change only when asked (`over`). */
+  const saveDraft = useCallback(
+    async (over = false): Promise<boolean> => {
+      const d = draftRef.current;
+      if (!d || !isDirty(d)) return true;
+      if (d.remote && !over) {
+        show("View changed by AI: reload it, or save over it");
+        return false;
+      }
+      saving.current = true;
+      try {
+        for (const c of d.children) await api.save(c);
+        for (const op of d.pins) await (op.add ? api.addPin(op.pin) : api.removePin(op.pin));
+        const stored = same(d.view, d.saved) && !d.remote ? d.saved : await api.save(d.view);
+        await Promise.all([refreshViews(), refreshSide()]).catch(() => undefined);
+        // An AI change that landed while we saved.
+        const fresh = await api.get(stored.id).catch(() => null);
+        update((cur) => {
+          if (!cur) return cur;
+          // Edits made while saving stay in the draft.
+          const next = cur.view !== d.view ? { ...openDraft(stored), view: cur.view } : openDraft(stored);
+          return fresh ? arrived(next, fresh) : next;
+        });
+        editing.current = null;
+        show("Saved");
+        return true;
+      } catch (e) {
+        show((e as Error).message);
+        return false;
+      } finally {
+        saving.current = false;
+      }
+    },
+    [update, refreshViews, refreshSide, show],
+  );
+
+  /** Discard / Don't save: the draft goes and nothing reaches the store. */
+  const discardDraft = useCallback(() => {
+    update((d) => d && discard(d));
+    undo.current = new UndoStack<View | PinStep>();
+    editing.current = null;
+  }, [update]);
 
   saveBends.current = (id, bends) => {
     if (!view) return;
     const clean = cleanBends(bends);
-    void commit({
+    commit({
       ...byHand(view),
       connections: view.connections.map((c) => {
         if (c.id !== id) return c;
@@ -458,7 +562,8 @@ export function App(props: AppProps) {
     const snap = (v: number) => Math.round(v / GRID) * GRID;
     const name = uniqueName(view, t.name);
     const { view: next, module } = addModule(view, { name, type: t.id, x: snap(c.x - t.size.w / 2), y: snap(c.y - t.size.h / 2) });
-    void commit(byHand(next), `Added ${name}`).then(() => select([module.id]));
+    selectNext.current = new Set([module.id]);
+    commit(byHand(next), `Added ${name}`);
   };
 
   /**
@@ -492,67 +597,68 @@ export function App(props: AppProps) {
       nodes.filter((n) => n.type === "module" && n.measured?.width && n.measured.height).map((n) => [n.id, { w: n.measured!.width!, h: n.measured!.height! }]),
     );
     try {
-      const laid = await api.layout(view.id, { sizes });
-      undo.current.push(view);
-      setView(laid);
-      await refreshViews();
-      show("Tidied", true);
+      // Laid out on the server (ELK), kept in the draft.
+      const laid = await api.layout(view.id, { sizes, view, save: false });
+      commit(laid, "Tidied");
       setTimeout(() => void flow.current?.fitView({ duration: 200 }), 60);
     } catch (e) {
       show((e as Error).message);
     }
   };
 
-  /** Add or remove a pin (the Properties panel), as an undo step. */
+  /** Add or remove a pin (the Properties panel), in the draft, as an undo step. */
   const setPin = useCallback(
-    async (pin: Pin, add: boolean, record = true) => {
-      await (add ? api.addPin(pin) : api.removePin(pin));
+    (pin: Pin, add: boolean, record = true) => {
+      update((d) => d && pinOp(d, { pin, add }));
       if (record) {
         undo.current.push({ pin, added: add });
         editing.current = null;
       }
-      await refreshSide();
     },
-    [refreshSide],
+    [update],
   );
 
-  const runRedo = useCallback(async () => {
+  // Undo and redo change the draft. After a Save they still work (this session); the next Save keeps the result.
+  const runRedo = useCallback(() => {
     editing.current = null;
     const step = undo.current.popRedo();
     if (!step) return;
     if (isPinStep(step)) {
-      await setPin(step.pin, step.added, false);
+      setPin(step.pin, step.added, false);
       undo.current.pushBack(step);
       return show("Redone");
     }
-    const cur = viewRef.current;
-    if (cur) undo.current.pushBack(cur);
-    const saved = await api.save(step);
-    if (saved.id === viewRef.current?.id) setView(saved);
-    await refreshViews();
+    const cur = draftRef.current;
+    if (cur) undo.current.pushBack(cur.view);
+    if (step.id === cur?.view.id) update((d) => d && edit(d, step));
     show("Redone");
-  }, [refreshViews, show, setPin]);
+  }, [show, setPin, update]);
 
-  const runUndo = useCallback(async () => {
+  const runUndo = useCallback(() => {
     editing.current = null;
     const step = undo.current.pop();
     if (!step) return;
     if (isPinStep(step)) {
-      await setPin(step.pin, !step.added, false);
+      setPin(step.pin, !step.added, false);
       undo.current.pushRedo(step);
       return show("Undone");
     }
-    const cur = viewRef.current;
-    if (cur) undo.current.pushRedo(cur);
-    const saved = await api.save(step);
-    if (saved.id === viewRef.current?.id) setView(saved);
-    await refreshViews();
+    const cur = draftRef.current;
+    if (cur) undo.current.pushRedo(cur.view);
+    if (step.id === cur?.view.id) update((d) => d && edit(d, step));
     show("Undone");
-  }, [refreshViews, show, setPin]);
+  }, [show, setPin, update]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
+      // Ctrl/Cmd+S saves, from anywhere (a field being typed in is applied first).
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) el.blur();
+        void saveDraft();
+        return;
+      }
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
       // Back and forward: Alt+Left / Alt+Right, and Backspace when nothing is selected (else it deletes).
       const nav = navKey(e);
@@ -565,64 +671,66 @@ export function App(props: AppProps) {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && !e.shiftKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        void runUndo();
+        runUndo();
       }
       if (mod && ((e.shiftKey && e.key.toLowerCase() === "z") || e.key.toLowerCase() === "y")) {
         e.preventDefault();
-        void runRedo();
+        runRedo();
       }
       if (e.key === "Escape") (setMenu(null), setLasso(false));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [runUndo, runRedo]);
+  }, [runUndo, runRedo, saveDraft]);
 
   const moduleOf = (id: string | null | undefined) => view?.modules.find((m) => m.id === id);
   const menuModule = moduleOf(menu?.moduleId);
-  const menuLink = menuModule ? linkState(menuModule, views) : null;
+  const menuLink = menuModule ? linkState(menuModule, allViews) : null;
   const pickerModule = moduleOf(pickerFor);
 
   const link = async (moduleId: string, targetId: string) => {
     if (!view) return;
     setPickerFor(null);
-    const target = views.find((v) => v.id === targetId);
+    const target = allViews.find((v) => v.id === targetId);
     const was = moduleOf(moduleId)?.linked_view_id;
-    await commit(linkModule(view, moduleId, targetId), `${was ? "Link changed" : "Linked"} to ${target?.name ?? targetId}`);
+    commit(linkModule(view, moduleId, targetId), `${was ? "Link changed" : "Linked"} to ${target?.name ?? targetId}`);
   };
 
   const newSub = async (moduleId: string) => {
     if (!view) return;
     setPickerFor(null);
-    const { parent, child } = newSubView(view, moduleId, views.map((v) => v.id));
-    await api.save(child);
-    await commit(parent, `New sub-view “${child.name}” linked`);
+    const { parent, child } = newSubView(view, moduleId, allViews.map((v) => v.id));
+    // The Sub View is saved with this View, on Save.
+    update((d) => d && addChild(d, child));
+    commit(parent, `New sub-view “${child.name}” linked`);
   };
 
   const remove = async (moduleId: string) => {
     if (!view) return;
     setMenu(null);
-    await commit(unlinkModule(view, moduleId), "Link removed");
+    commit(unlinkModule(view, moduleId), "Link removed");
   };
 
   const drill = (moduleId: string) => {
     const mod = moduleOf(moduleId);
     if (!mod?.linked_view_id) return;
-    const state = linkState(mod, views);
+    const state = linkState(mod, allViews);
     if (state.kind === "missing") return show("Linked view not found");
-    void goTo([mod.linked_view_id]);
+    const to = mod.linked_view_id;
+    leave(() => void goTo([to]));
   };
 
-  const focusGap = async (g: Gap) => {
-    if (g.view_id !== view?.id) await goTo([g.view_id], { keepHighlight: true });
-    setHighlight(new Set(g.module_ids));
-    setActiveGap(g.id);
+  const focusGap = (g: Gap) => {
+    const mark = () => (setHighlight(new Set(g.module_ids)), setActiveGap(g.id));
+    if (g.view_id === view?.id) return mark();
+    leave(() => void (async () => (await goTo([g.view_id], { keepHighlight: true }), mark()))());
   };
 
   const makeFeature = async (name: string) => {
     if (!view) return;
     setDialog(null);
     const { view: next, feature } = addFeature(view, name, selectedIds);
-    await commit(next, `Feature “${feature.name}” made`);
+    commit(next, `Feature “${feature.name}” made`);
     select([]);
   };
 
@@ -642,18 +750,21 @@ export function App(props: AppProps) {
     }
   };
 
-  const draft = useCallback(
-    async (path: string, index: number) => {
-      try {
-        const v = await api.draftView(path, index);
-        await refreshViews();
-        await goTo([v.id]);
-        show(`Draft View “${v.name}”`);
-      } catch (e) {
-        show((e as Error).message);
-      }
-    },
-    [refreshViews, goTo, show],
+  const draftFromDoc = useCallback(
+    (path: string, index: number) =>
+      leave(() =>
+        void (async () => {
+          try {
+            const v = await api.draftView(path, index);
+            await refreshViews();
+            await goTo([v.id]);
+            show(`Draft View “${v.name}”`);
+          } catch (e) {
+            show((e as Error).message);
+          }
+        })(),
+      ),
+    [refreshViews, goTo, show, leave],
   );
 
   const importFolder = async (path: string) => {
@@ -733,7 +844,12 @@ export function App(props: AppProps) {
   return (
     <div className="sv-app">
       <header className="sv-header">
-        <ProjectSelect projects={props.projects} project={props.project} onSwitch={props.onSwitch} onNew={props.onNew} />
+        <ProjectSelect
+          projects={props.projects}
+          project={props.project}
+          onSwitch={(slug) => leave(() => props.onSwitch(slug))}
+          onNew={() => leave(props.onNew)}
+        />
         <button
           type="button"
           className="sv-icon-btn sv-nav-back"
@@ -750,7 +866,7 @@ export function App(props: AppProps) {
             <span key={`${id}-${i}`} className="sv-crumb">
               {i > 0 && <span className="sv-crumb-sep"><Icon icon={ChevronRight} /></span>}
               {i < trail.length - 1 ? (
-                <button type="button" onClick={() => void goTo(trail.slice(0, i + 1))}>
+                <button type="button" onClick={() => leave(() => void goTo(trail.slice(0, i + 1)))}>
                   {nameOf(id)}
                 </button>
               ) : (
@@ -760,6 +876,23 @@ export function App(props: AppProps) {
           ))}
         </nav>
         {view?.draft && <span className="sv-chip sv-chip-draft">draft</span>}
+        {dirty && (
+          <div className="sv-save" role="group" aria-label="Unsaved changes" data-testid="sv-unsaved">
+            <span className="sv-save-note">Unsaved changes</span>
+            <button type="button" className="sv-btn" onClick={discardDraft} data-testid="sv-discard">
+              Discard
+            </button>
+            <button
+              type="button"
+              className="sv-btn sv-btn-primary"
+              onClick={() => void saveDraft()}
+              title="Save (Ctrl+S)"
+              data-testid="sv-save"
+            >
+              Save
+            </button>
+          </div>
+        )}
         <div className="sv-tools">
           {exp && (
             <>
@@ -828,7 +961,7 @@ export function App(props: AppProps) {
       </header>
       {review && (
         <ApprovalReview
-          views={views}
+          views={allViews}
           theme={theme}
           open={review.open}
           onClose={() => setReview(null)}
@@ -836,7 +969,7 @@ export function App(props: AppProps) {
             void refreshViews().catch(() => undefined);
             void refreshSide().catch(() => undefined);
             const id = viewRef.current?.id;
-            if (id) void api.get(id).then(setView, () => undefined);
+            if (id) void api.get(id).then((fresh) => update((d) => d && arrived(d, fresh)), () => undefined);
           }}
         />
       )}
@@ -874,6 +1007,19 @@ export function App(props: AppProps) {
           }}
         >
           {loaded && !view && !preview && <div className="sv-empty">No views yet.</div>}
+          {draft?.remote && (
+            <div className="sv-conflict" role="alert" data-testid="sv-conflict">
+              <span>
+                <strong>View changed by AI.</strong> Reload loses your changes; Save over it replaces the AI's.
+              </span>
+              <button type="button" className="sv-btn" onClick={discardDraft} data-testid="sv-conflict-reload">
+                Reload
+              </button>
+              <button type="button" className="sv-btn sv-btn-danger" onClick={() => void saveDraft(true)} data-testid="sv-conflict-save">
+                Save over it
+              </button>
+            </div>
+          )}
           {preview && (
             <div className="sv-follow" data-testid="sv-follow">
               <div className="sv-follow-bar">
@@ -892,7 +1038,7 @@ export function App(props: AppProps) {
                 key={`${preview.approval.id}-${preview.change.ref}`}
                 diff={viewDiffOf(preview.change)}
                 side="overlay"
-                views={views}
+                views={allViews}
                 theme={theme}
                 testId="sv-follow-canvas"
               />
@@ -919,7 +1065,7 @@ export function App(props: AppProps) {
             }
             onConnect={(c) => {
               if (!view || view.kind === "sequence" || !c.source || !c.target) return;
-              void commit(connect(view, c.source, c.target).view, "Connected");
+              commit(connect(view, c.source, c.target).view, "Connected");
             }}
             onConnectEnd={(e, state) => {
               // Dropped on a module's body rather than on a handle: connect to that module.
@@ -928,14 +1074,14 @@ export function App(props: AppProps) {
               const el = document.elementFromPoint(pt.clientX, pt.clientY)?.closest(".react-flow__node");
               const to = el?.getAttribute("data-id");
               if (!to || to === state.fromNode.id || !view.modules.some((m) => m.id === to)) return;
-              void commit(connect(view, state.fromNode.id, to).view, "Connected");
+              commit(connect(view, state.fromNode.id, to).view, "Connected");
             }}
             onDelete={({ nodes: gone, edges: cut }) => {
               if (!view) return;
               let next = view;
               for (const n of gone) if (n.type === "module" && next.modules.some((m) => m.id === n.id)) next = removeModule(next, n.id);
               for (const e of cut) if (next.connections.some((c) => c.id === e.id)) next = removeConnection(next, e.id);
-              if (next !== view) void commit(next, "Deleted");
+              if (next !== view) commit(next, "Deleted");
             }}
             onEdgeDoubleClick={(e, edge) => {
               if (locked || edge.type !== "ortho" || !flow.current) return;
@@ -961,7 +1107,7 @@ export function App(props: AppProps) {
                 landed.flatMap((c) => (c.type === "position" && c.position ? [[c.id, c.position] as const] : [])),
               );
               const lanes = (view.lanes ?? []).length > 0;
-              void commit({
+              commit({
                 ...byHand(view),
                 modules: view.modules.map((m) => {
                   const p = pos.get(m.id);
@@ -1061,16 +1207,16 @@ export function App(props: AppProps) {
               return { w: n?.measured?.width ?? 160, h: n?.measured?.height ?? 44 };
             }}
             types={toolbox?.types ?? []}
-            pins={pins}
+            pins={shownPins}
             docPaths={docPaths}
-            onChange={(next, field) => void commit(next, undefined, field)}
+            onChange={(next, field) => commit(next, undefined, field)}
             onFieldDone={() => (editing.current = null)}
             onPin={(path, add) => {
               const m = propsTarget.module;
-              if (m) void setPin({ path, kind: "module", view_id: view.id, module_id: m.id }, add).catch((e) => show((e as Error).message));
+              if (m) setPin({ path, kind: "module", view_id: view.id, module_id: m.id }, add);
             }}
             onOpenDoc={(path) => openPanel({ kind: "doc", path })}
-            onDeleteConnection={(id) => (setSelectedEdges(new Set()), void commit(removeConnection(view, id), "Deleted"))}
+            onDeleteConnection={(id) => (setSelectedEdges(new Set()), commit(removeConnection(view, id), "Deleted"))}
             onClose={() => (select([]), setSelectedEdges(new Set()))}
           />
         )}
@@ -1094,7 +1240,7 @@ export function App(props: AppProps) {
                   view={view}
                   nameOf={nameOf}
                   activeGap={activeGap}
-                  onGap={(g) => void focusGap(g)}
+                  onGap={(g) => focusGap(g)}
                   onFeature={(ids) => (setHighlight(new Set(ids)), setActiveGap(null))}
                 />
               )}
@@ -1111,27 +1257,32 @@ export function App(props: AppProps) {
                   {...(view && view.kind !== "sequence"
                     ? {
                         lanes: (view.lanes ?? []).map((l) => l.label),
-                        onLanes: (labels: string[]) =>
-                          void commit(
-                            setLanes(
-                              view,
-                              // Keep each surviving lane's id, so its modules stay in it.
-                              labels.map((label) => view.lanes?.find((l) => l.label === label) ?? label),
-                            ),
-                            "Lanes changed",
-                          ).catch((e: Error) => show(e.message)),
+                        onLanes: (labels: string[]) => {
+                          try {
+                            commit(
+                              setLanes(
+                                view,
+                                // Keep each surviving lane's id, so its modules stay in it.
+                                labels.map((label) => view.lanes?.find((l) => l.label === label) ?? label),
+                              ),
+                              "Lanes changed",
+                            );
+                          } catch (e) {
+                            show((e as Error).message);
+                          }
+                        },
                       }
                     : {})}
                 />}
               {top.kind === "docs" && <DocsPanel index={docs} onOpen={(p) => openPanel(p)} onImport={importFolder} />}
-              {top.kind === "doc" && <DocView path={top.path} onDraft={(p, i) => void draft(p, i)} />}
+              {top.kind === "doc" && <DocView path={top.path} onDraft={(p, i) => draftFromDoc(p, i)} />}
               {top.kind === "change" && <ChangeView id={top.id} />}
               {top.kind === "module" && view && moduleOf(top.moduleId) && (
                 <ModulePanel
-                  info={moduleInfo(view, moduleOf(top.moduleId)!, pins, shownGaps, changes)}
+                  info={moduleInfo(view, moduleOf(top.moduleId)!, shownPins, shownGaps, changes)}
                   showGaps={exp}
                   onOpen={(p) => openPanel(p)}
-                  onGap={(g) => void focusGap(g)}
+                  onGap={(g) => focusGap(g)}
                 />
               )}
             </div>
@@ -1165,7 +1316,7 @@ export function App(props: AppProps) {
       {pickerModule && view && (
         <LinkPicker
           moduleName={pickerModule.name}
-          views={views}
+          views={allViews}
           currentViewId={view.id}
           linkedViewId={pickerModule.linked_view_id}
           onPick={(id) => void link(pickerModule.id, id)}
@@ -1186,12 +1337,37 @@ export function App(props: AppProps) {
         />
       )}
 
+      {leaving && (
+        <LeaveDialog
+          name={view?.name ?? "this View"}
+          onSave={() =>
+            void saveDraft().then((ok) => {
+              if (!ok) return;
+              const go = leaving.go;
+              setLeaving(null);
+              go();
+            })
+          }
+          onDontSave={() => {
+            const go = leaving.go;
+            discardDraft();
+            setLeaving(null);
+            go();
+          }}
+          onCancel={() => {
+            const cancel = leaving.cancel;
+            setLeaving(null);
+            cancel?.();
+          }}
+        />
+      )}
+
 
       {toast && (
         <div className="sv-toast" role="status">
           <span>{toast.text}</span>
           {toast.canUndo && undo.current.size > 0 && (
-            <button type="button" onClick={() => (setToast(null), void runUndo())}>
+            <button type="button" onClick={() => (setToast(null), runUndo())}>
               Undo
             </button>
           )}

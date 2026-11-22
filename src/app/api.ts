@@ -79,8 +79,8 @@ export const api = {
   /** A doc from a doc type's template, pinned to a module or the View. */
   newDoc: (body: { type: string; view_id: string; module_id?: string; title?: string }) =>
     send("POST", "/api/docs/new", body).then((r) => json<{ path: string; title: string; pin?: Pin }>(r)),
-  /** Tidy layout: the server lays the View out (ELK) with the sizes the canvas measured. */
-  layout: (id: string, body: { direction?: "right" | "down"; sizes?: Record<string, { w: number; h: number }> }) =>
+  /** Tidy layout: the server lays the View out (ELK) with the sizes the canvas measured; `view` + `save: false` for a draft. */
+  layout: (id: string, body: { direction?: "right" | "down"; sizes?: Record<string, { w: number; h: number }>; view?: View; save?: boolean }) =>
     send("POST", `/api/views/${encodeURIComponent(id)}/layout`, body).then((r) => json<View>(r)),
 
   gaps: () => fetch("/api/gaps").then((r) => json<Gap[]>(r)),

@@ -1867,3 +1867,51 @@ body,
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
 }
+
+/* The save model: human edits are a draft until Save. */
+.sv-save {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 12px;
+}
+/* No layout shift: the header stays the same height with or without Save. */
+.sv-save .sv-btn {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+.sv-save-note {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sv-amended-border);
+}
+.sv-save-note::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sv-conflict {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 8px 12px;
+  border: 2px solid var(--sv-amended-border);
+  border-radius: 8px;
+  background: var(--sv-bg, #fff);
+  font-size: 14px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  width: max-content;
+}
+.sv-conflict .sv-btn {
+  white-space: nowrap;
+}

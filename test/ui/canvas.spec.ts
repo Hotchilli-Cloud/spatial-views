@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { writeFixture } from "./fixture.mjs";
-import { lassoTopThree, module, readViewFile, repoFile, repoHas, reset, writeViewFile } from "./helpers";
+import { lassoTopThree, module, readViewFile, repoFile, repoHas, reset, save, writeViewFile } from "./helpers";
 
 // PRD §4 (drill-down, lasso), §6 (Gaps panel by Milestone), badges.
 test.afterEach(() => writeFixture(process.env.SV_UI_ROOT!));
@@ -41,6 +41,7 @@ test.describe("lasso", () => {
     await dialog.getByLabel("Name").fill("Front door");
     await dialog.getByRole("button", { name: "Make Feature" }).click();
     await expect(page.getByRole("status")).toContainText("Feature “Front door” made");
+    await save(page);
     expect(readViewFile("high-level").features).toEqual([
       { id: "front-door", name: "Front door", module_ids: ["web", "api", "auth"] },
     ]);

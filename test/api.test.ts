@@ -74,6 +74,18 @@ describe("canvas API", () => {
     expect(v.modules.map((m: { name: string }) => m.name)).toEqual(["X", "Y"]);
   });
 
+  it("lays out a posted draft without saving it (save: false)", async () => {
+    const stored = await (await fetch(`${base}/api/views/api-internals`)).json();
+    const draft = { ...stored, name: "Draft name" };
+    const res = await post("/api/views/api-internals/layout", { view: draft, save: false });
+    expect(res.status).toBe(200);
+    const laid = await res.json();
+    expect(laid).toMatchObject({ name: "Draft name", auto_layout: true });
+    // The store still has what it had.
+    expect(await (await fetch(`${base}/api/views/api-internals`)).json()).toEqual(stored);
+    expect((await post("/api/views/api-internals/layout", { view: { ...draft, id: "other" } })).status).toBe(400);
+  });
+
   it("gives the breadcrumb trail to a View", async () => {
     expect(await (await fetch(`${base}/api/trail?view=api-internals`)).json()).toEqual(["high-level", "api-internals"]);
   });

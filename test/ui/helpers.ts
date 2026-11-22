@@ -36,8 +36,21 @@ export const HIGH_LEVEL = {
   ],
 };
 
+const acceptsUnload = new WeakSet<Page>();
+
+/** Human edits are a draft until Save: save them (Ctrl+S) and wait for the store to have them. */
+export async function save(page: Page) {
+  await page.keyboard.press("Control+s");
+  await expect(page.getByTestId("sv-unsaved")).toBeHidden();
+}
+
 /** Put the High Level View back to the fixture (optionally with changes), then open the app. */
 export async function reset(page: Page, patch: (v: typeof HIGH_LEVEL) => typeof HIGH_LEVEL = (v) => v) {
+  // A test that leaves a draft unsaved: the next page load does not wait on the browser's leave prompt.
+  if (!acceptsUnload.has(page)) {
+    acceptsUnload.add(page);
+    page.on("dialog", (d) => void (d.type() === "beforeunload" ? d.accept() : d.dismiss()));
+  }
   const body = patch(structuredClone(HIGH_LEVEL));
   const res = await page.request.put("/api/views/high-level", { data: body });
   expect(res.ok()).toBe(true);

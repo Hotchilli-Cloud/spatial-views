@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { module, readViewFile, removeViewFile, repo, repoFile, repoHas } from "./helpers";
+import { module, readViewFile, removeViewFile, repo, repoFile, repoHas, save } from "./helpers";
 
 // Direction, 22 Nov 2026: the Toolbox in YAML. Tony, later the same day: a slim icon bar on the right,
 // like the desktop app, with a flyout per icon; then: five built-in toolboxes (Software, Cloud, AWS,
@@ -121,6 +121,7 @@ test("the bar on the right has one icon per toolbox: Software, Cloud, AWS, Azure
   await fly.locator('[data-type="database"]').dragTo(page.locator(".react-flow__pane"), {
     targetPosition: { x: canvas.width / 2, y: canvas.height - 60 },
   });
+  await save(page);
   await expect.poll(() => readViewFile("typed").modules.length).toBe(8);
   expect(readViewFile("typed").modules.at(-1)).toMatchObject({ name: "Database", type: "database" });
   expect(readViewFile("typed").auto_layout).toBeUndefined(); // placed by a person
@@ -163,6 +164,7 @@ test("clicking module and doc types adds nothing; one drag and drop adds exactly
   const drop = { x: Math.round(box.width / 2) + 7, y: Math.round(box.height - 70) + 3 };
   await bar.getByRole("button", { name: "Toolbox: Software" }).click();
   await fly.locator('[data-type="queue"]').dragTo(pane, { targetPosition: drop });
+  await save(page);
   await expect.poll(() => readViewFile("typed").modules.length).toBe(before + 1);
   await page.waitForTimeout(500);
   expect(readViewFile("typed").modules.length).toBe(before + 1);
@@ -208,6 +210,7 @@ test("the AWS and Azure toolboxes: vendor types with lucide icons, added like an
 
   await bar.getByRole("button", { name: "Toolbox: AWS" }).click();
   await fly.locator('[data-type="aws-sns"]').dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 80, y: 80 } });
+  await save(page);
   await expect.poll(() => readViewFile("aws-shop").modules.at(-1)).toMatchObject({ name: "SNS", type: "aws-sns" });
 });
 
