@@ -191,24 +191,46 @@ export const ApprovalChangeSchema = z.object({
   decision: DecisionSchema.optional(),
 });
 
+/** One amendment the AI made to a pending draft. */
+export const RevisionSchema = z.object({
+  /** 1, 2, 3, ... in order. */
+  n: z.number().int().positive(),
+  at: z.string(),
+  /** Who made it (the MCP client's name). */
+  by: z.string().min(1),
+  /** What it changed, e.g. "1 module added; 1 connection added". */
+  summary: z.string(),
+  /** The MCP tool that made it. */
+  tool: z.string().optional(),
+});
+
 /**
- * `<data>/approvals/<id>.json`: one agent run's (MCP session's) changes,
- * pending for a person and never live until approved. No send step: each
- * write lands here at once.
+ * `<data>/approvals/<id>.json`: a draft of one View or Doc (or a Gap, or the
+ * pin map), pending for a person and never live until approved. No send
+ * step: each AI write lands here at once, and a write to a file that already
+ * has a pending Approval folds into it as a new revision. Its one change
+ * holds the base (`before`: the live content, at `base_version`) and the head
+ * (`after`: the latest draft). Older Approvals may hold several changes.
  */
 export const ApprovalSchema = z.object({
   id: Id,
-  /** Generated from the changes, e.g. "Cursor: 2 new Views, 1 amended Doc". */
+  /** People's number for it in the project: #12. */
+  n: z.number().int().positive().optional(),
+  /** Generated from the changes, e.g. "Cursor: amended View Checkout". */
   title: z.string().min(1),
   /** The IDE that made it (the MCP client's name: claude-code, cursor, ...). */
   author: z.string().min(1),
   created: z.string(),
   status: ApprovalStatusSchema.default("pending"),
-  /** The agent run (MCP server session) it belongs to. */
+  /** The agent run (MCP server session) that last amended it. */
   session: z.string().optional(),
   decided: z.string().optional(),
   /** A note from the reviewer, read back by get_approval. */
   note: z.string().optional(),
+  /** The version of the live content the draft starts from (Views and Docs; null: none yet). */
+  base_version: z.number().int().positive().nullable().optional(),
+  /** Each amendment, oldest first. Approve names the one it saw (rev = their count). */
+  revisions: z.array(RevisionSchema).default([]),
   changes: z.array(ApprovalChangeSchema).default([]),
 });
 
@@ -227,6 +249,7 @@ export type Decision = z.infer<typeof DecisionSchema>;
 export type ApprovalStatus = z.infer<typeof ApprovalStatusSchema>;
 export type ApprovalChange = z.infer<typeof ApprovalChangeSchema>;
 export type Approval = z.infer<typeof ApprovalSchema>;
+export type Revision = z.infer<typeof RevisionSchema>;
 export type Settings = z.infer<typeof SettingsSchema>;
 
 export type SourceKind = z.infer<typeof SourceKindSchema>;
@@ -283,7 +306,7 @@ export function jsonSchemas(): Record<string, object> {
     gap: one("gap", "Spatial Views: a Gap (.spatial/gaps/<id>.json)", GapSchema),
     pins: one("pins", "Spatial Views: the pin map (.spatial/pins.json)", PinsFileSchema),
     project: one("project", "Spatial Views: a project and its sources (~/.spatial-views/projects/<slug>/project.json)", ProjectSchema),
-    approval: one("approval", "Spatial Views: an Approval: one agent run's pending AI changes (<data>/approvals/<id>.json)", ApprovalSchema),
+    approval: one("approval", "Spatial Views: an Approval: a pending AI draft of one View or Doc, with its revisions (<data>/approvals/<id>.json)", ApprovalSchema),
     settings: one("settings", "Spatial Views: a project's settings (<data>/settings.json)", SettingsSchema),
   };
 }

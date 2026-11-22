@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Background, Controls, ReactFlow, useNodesState, type Edge } from "@xyflow/react";
 import { diffGap, diffPins, diffText, diffView, type DiffStatus, type FieldChange, type ViewDiff } from "../core/diff.js";
 import { linkState } from "../core/links.js";
 import type { Gap, PinsFile, Approval, ApprovalChange, Settings, View, ViewSummary } from "../core/schema.js";
-import { api, type ApprovalSummary, type StorageInfo, type StorageKind } from "./api.js";
+import { api, StaleApproval, type ApprovalSummary, type StorageInfo, type StorageKind } from "./api.js";
 import { extraNodeTypes, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type ExtraNode } from "./LaneNodes.js";
 import { orthoEdges } from "./edges.js";
 import { edgeTypes } from "./OrthoEdge.js";
@@ -433,9 +433,26 @@ export function ApprovalReview(props: {
 }) {
   const [list, setList] = useState<ApprovalSummary[]>([]);
   const [id, setId] = useState<string | null>(props.open ?? null);
-  const [p, setP] = useState<Approval | null>(null);
+  const [p, setShown] = useState<Approval | null>(null);
+  // A newer head than the one on screen: the person reloads the diff to see it.
+  const [fresh, setFresh] = useState<Approval | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const shown = useRef<Approval | null>(null);
+  const setP = useCallback((next: Approval | null) => {
+    shown.current = next;
+    setShown(next);
+    setFresh(null);
+  }, []);
+  /** A newer copy of the open Approval: shown at once, unless the AI amended the draft on screen. */
+  const update = useCallback(
+    (next: Approval) => {
+      const cur = shown.current;
+      if (cur && cur.id === next.id && cur.status === "pending" && next.status === "pending" && next.revisions.length !== cur.revisions.length) setFresh(next);
+      else setP(next);
+    },
+    [setP],
+  );
 
   const refresh = useCallback(async () => {
     const l = await api.approvals();
@@ -450,7 +467,7 @@ export function ApprovalReview(props: {
     setError(null);
     if (!id) return setP(null);
     void api.approval(id).then(setP, () => setP(null));
-  }, [id]);
+  }, [id, setP]);
   // Live: the AI may still be adding to it.
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
@@ -458,10 +475,10 @@ export function ApprovalReview(props: {
     es.addEventListener("approval", (msg) => {
       const e = JSON.parse((msg as MessageEvent<string>).data) as { id: string };
       void refresh().catch(() => undefined);
-      if (e.id === id) void api.approval(e.id).then(setP, () => undefined);
+      if (e.id === id) void api.approval(e.id).then(update, () => undefined);
     });
     return () => es.close();
-  }, [id, refresh]);
+  }, [id, refresh, update]);
 
   const act = async (fn: () => Promise<Approval>, applied = false) => {
     setBusy(true);
@@ -471,7 +488,9 @@ export function ApprovalReview(props: {
       await refresh();
       if (applied) props.onApplied();
     } catch (e) {
-      setError((e as Error).message);
+      // The AI amended it since: say so, with the newer head ready to load.
+      if (e instanceof StaleApproval && p) await api.approval(p.id).then((next) => setFresh(next), () => setError(e.message));
+      else setError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -481,6 +500,9 @@ export function ApprovalReview(props: {
   const decided = p?.status === "approved" || p?.status === "denied";
   const denied = p?.changes.filter((c) => c.decision === "denied").length ?? 0;
   const total = p?.changes.length ?? 0;
+  // A draft of one file: one diff, base to head, decided as a whole.
+  const draft = total === 1;
+  const revs = p?.revisions ?? [];
 
   return (
     <div className="sv-review" data-testid="sv-review">
@@ -501,7 +523,10 @@ export function ApprovalReview(props: {
                 data-testid="sv-approval-row"
                 onClick={() => setId(x.id)}
               >
-                <span className="sv-review-row-title">{x.title}</span>
+                <span className="sv-review-row-title">
+                  {x.n ? `#${x.n} ` : ""}
+                  {x.title}
+                </span>
                 <span className="sv-review-row-meta">
                   <span className={`sv-status sv-status-${x.status}`}>{x.status}</span>
                   {new Date(x.created).toLocaleString()}
@@ -516,9 +541,23 @@ export function ApprovalReview(props: {
           <>
             <header className="sv-review-head">
               <div>
-                <h1>{p.title}</h1>
+                <h1>
+                  {p.n ? <span className="sv-approval-n">#{p.n} </span> : null}
+                  {p.title}
+                </h1>
                 <div className="sv-muted">
-                  {new Date(p.created).toLocaleString()} · {total} {total === 1 ? "change" : "changes"} ·{" "}
+                  {new Date(p.created).toLocaleString()} ·{" "}
+                  {draft ? (
+                    <>
+                      {p.base_version ? `from v${p.base_version} · ` : ""}
+                      {revs.length} {revs.length === 1 ? "revision" : "revisions"}
+                    </>
+                  ) : (
+                    <>
+                      {total} {total === 1 ? "change" : "changes"}
+                    </>
+                  )}{" "}
+                  ·{" "}
                   <span className={`sv-status sv-status-${p.status}`} data-testid="sv-approval-status">
                     {p.status}
                   </span>
@@ -527,23 +566,46 @@ export function ApprovalReview(props: {
               {!decided && (
                 <div className="sv-review-actions">
                   <button type="button" className="sv-btn sv-btn-deny" disabled={busy} onClick={() => void act(() => api.deny(p.id))}>
-                    Deny all
+                    {draft ? "Deny" : "Deny all"}
                   </button>
                   <button
                     type="button"
                     className="sv-btn sv-btn-approve"
                     disabled={busy || denied === total}
-                    onClick={() => void act(() => api.approve(p.id), true)}
+                    onClick={() => void act(() => api.approve(p.id, revs.length), true)}
                   >
-                    {denied ? `Approve ${total - denied} of ${total}` : "Approve all"}
+                    {draft ? "Approve" : denied ? `Approve ${total - denied} of ${total}` : "Approve all"}
                   </button>
                 </div>
               )}
             </header>
+            {fresh && (
+              <div className="sv-stale" role="alert" data-testid="sv-approval-stale">
+                Updated since you opened it:{" "}
+                <button type="button" className="sv-stale-reload" data-testid="sv-approval-reload" onClick={() => setP(fresh)}>
+                  reload diff
+                </button>
+              </div>
+            )}
             {error && (
               <div className="sv-error" role="alert">
                 {error}
               </div>
+            )}
+            {revs.length > 0 && (
+              <details className="sv-revisions" data-testid="sv-revisions">
+                <summary>
+                  {revs.length} {revs.length === 1 ? "revision" : "revisions"}
+                </summary>
+                <ol>
+                  {revs.map((r) => (
+                    <li key={r.n} data-testid="sv-revision">
+                      <span className="sv-muted">{new Date(r.at).toLocaleString()}</span> <span className="sv-revision-by">{r.by}</span>{" "}
+                      <span>{r.summary}</span>
+                    </li>
+                  ))}
+                </ol>
+              </details>
             )}
             {p.changes.map((c) => (
               <article
@@ -558,7 +620,7 @@ export function ApprovalReview(props: {
                   <h3>{changeTitle(c, nameOf)}</h3>
                   {decided ? (
                     c.decision && <span className={`sv-status sv-status-${c.decision}`}>{c.decision}</span>
-                  ) : (
+                  ) : draft ? null : (
                     <div className="sv-seg" role="group" aria-label={`Decide ${changeTitle(c, nameOf)}`}>
                       <button
                         type="button"

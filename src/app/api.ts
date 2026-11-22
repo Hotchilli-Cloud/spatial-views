@@ -11,6 +11,9 @@ export interface ProjectListing {
 
 export type ProjectInfo = Project & { slug: string; kind: "home" | "repo"; dir: string };
 
+/** The draft changed since the person opened it: nothing was applied. */
+export class StaleApproval extends Error {}
+
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? res.statusText);
   return (await res.json()) as T;
@@ -49,12 +52,16 @@ export interface ChangeDoc extends Omit<ChangeEntry, "progress"> {
 
 export interface ApprovalSummary {
   id: string;
+  /** People's number for it: #12. */
+  n?: number;
   title: string;
   author: string;
   created: string;
   status: ApprovalStatus;
   decided?: string;
   changes: number;
+  /** How many times the AI amended the draft. */
+  revisions: number;
   views: string[];
   docs: string[];
 }
@@ -122,6 +129,15 @@ export const api = {
     send("POST", `/api/approvals/${encodeURIComponent(id)}/changes/${encodeURIComponent(change)}`, { decision }).then((r) =>
       json<Approval>(r),
     ),
-  approve: (id: string) => send("POST", `/api/approvals/${encodeURIComponent(id)}/approve`, {}).then((r) => json<Approval>(r)),
+  /** Approve the head the person saw (rev: its revision count); a newer head is refused with StaleApproval. */
+  approve: async (id: string, rev?: number) => {
+    const r = await send("POST", `/api/approvals/${encodeURIComponent(id)}/approve`, rev === undefined ? {} : { rev });
+    if (r.status === 409) {
+      const body = (await r.json().catch(() => ({}))) as { error?: string; stale?: boolean };
+      if (body.stale) throw new StaleApproval(body.error ?? "Updated since you opened it: reload diff");
+      throw new Error(body.error ?? r.statusText);
+    }
+    return json<Approval>(r);
+  },
   deny: (id: string) => send("POST", `/api/approvals/${encodeURIComponent(id)}/deny`, {}).then((r) => json<Approval>(r)),
 };

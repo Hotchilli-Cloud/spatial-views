@@ -1,12 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/approval.schema.json",
-  "title": "Spatial Views: an Approval: one agent run's pending AI changes (<data>/approvals/<id>.json)",
+  "title": "Spatial Views: an Approval: a pending AI draft of one View or Doc, with its revisions (<data>/approvals/<id>.json)",
   "type": "object",
   "properties": {
     "id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "n": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
     },
     "title": {
       "type": "string",
@@ -36,6 +41,51 @@
     },
     "note": {
       "type": "string"
+    },
+    "base_version": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "revisions": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "at": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "at",
+          "by",
+          "summary"
+        ]
+      }
     },
     "changes": {
       "default": [],

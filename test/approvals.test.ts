@@ -2,7 +2,11 @@ import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { diffText, diffView } from "../src/core/diff.js";
-import { agentName, approvalTitle, approveItem, decideChange, denyItem, ApprovalStore, writeSettings } from "../src/core/approvals.js";
+import { Readable } from "node:stream";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { agentName, approvalTitle, approveItem, decideChange, denyItem, ApprovalStore, StaleError, writeSettings } from "../src/core/approvals.js";
+import { createServer } from "../src/mcp/server.js";
 import type { Approval, View } from "../src/core/schema.js";
 import { TOOL_NAMES } from "../src/mcp/server.js";
 import { globalHarness, harness, type Harness } from "./mcp-helpers.js";
@@ -73,17 +77,22 @@ describe("approval recording", () => {
     // A pin on an approved View waits.
     expect((await h.spatial.pins.read()).pins).toEqual([]);
 
-    // One Approval item for the run, in .spatial/approvals/<id>.json, by the IDE, named from its changes.
-    const [p, ...more] = await approvals(h.root);
-    expect(more).toEqual([]);
-    expect(p).toMatchObject({ status: "pending", author: "cursor", title: "Cursor: 2 amended Views, 1 new pin map" });
-    expect(p!.id).toMatch(/^a_/);
-    expect(await stat(join(h.root, ".spatial", "approvals", `${p!.id}.json`))).toBeTruthy();
-    const refs = p!.changes.map((c) => `${c.target}:${c.ref}:${c.op}`);
-    expect(refs.sort()).toEqual(["pins:pins:create", "view:api-internals:update", "view:high-level:update"]);
-    // Writes to the same View fold into one change, keeping the tools that made it.
-    const hl = p!.changes.find((c) => c.ref === "high-level")!;
+    // One pending draft per file, in .spatial/approvals/<id>.json, by the IDE, named from what it changes.
+    const all = await approvals(h.root);
+    expect(all.map((x) => x.changes.map((c) => `${c.target}:${c.ref}:${c.op}`)).flat().sort()).toEqual([
+      "pins:pins:create",
+      "view:api-internals:update",
+      "view:high-level:update",
+    ]);
+    const p = all.find((x) => x.changes[0]!.ref === "high-level")!;
+    expect(p).toMatchObject({ status: "pending", author: "cursor", title: "Cursor: amended View High Level" });
+    expect(p.id).toMatch(/^a_/);
+    expect(new Set(all.map((x) => x.n))).toEqual(new Set([1, 2, 3]));
+    expect(await stat(join(h.root, ".spatial", "approvals", `${p.id}.json`))).toBeTruthy();
+    // Writes to the same View fold into its one draft: one revision each, keeping the tools that made it.
+    const hl = p.changes[0]!;
     expect(hl.tools).toEqual(["add_module", "connect", "update_module", "create_view"]);
+    expect(p.revisions.map((r) => r.tool)).toEqual(["add_module", "connect", "update_module", "create_view"]);
     expect((hl.before as View).modules.map((m) => m.id)).toEqual(["web", "api", "db"]);
     expect((hl.after as View).modules.find((m) => m.id === "queue")?.linked_view_id).toBe("queue-internals");
 
@@ -128,7 +137,7 @@ describe("approval recording", () => {
     expect((await h.spatial.views.get("queue-internals")).modules.map((m) => m.name)).not.toContain("Retry");
   });
 
-  it("no send step: one item per agent run, pending at once; once decided, the next write opens a new one", async () => {
+  it("no send step: one draft per View, pending at once; once decided, the next write opens a new one", async () => {
     h = await harness({ approvals: true });
     const tools: readonly string[] = TOOL_NAMES;
     expect(tools).toEqual(expect.arrayContaining(["list_approvals", "get_approval"]));
@@ -138,7 +147,7 @@ describe("approval recording", () => {
     await h.call("create_view", { name: "Queue internals" });
     const [first] = await h.data("list_approvals", { status: "pending" });
     // The new View went live; only the change to the approved one waits.
-    expect(first).toMatchObject({ status: "pending", title: "Test: 1 amended View", views: ["high-level"] });
+    expect(first).toMatchObject({ status: "pending", n: 1, title: "Test: amended View High Level", views: ["high-level"], revisions: 1 });
     expect(await h.data("get_approval")).toMatchObject({ id: first.id, outcome: "pending: waiting for a person to approve or deny it" });
 
     await denyItem(new ApprovalStore(h.spatial.dataDir), first.id);
@@ -174,36 +183,141 @@ describe("approval recording", () => {
   });
 });
 
+describe("drafts: a pending Approval the AI keeps amending", () => {
+  /** Another agent (a second MCP server and client) on the same repo. */
+  async function other(name = "cursor") {
+    const [c, sv] = InMemoryTransport.createLinkedPair();
+    await createServer({ root: h.root, home: h.home }).connect(sv);
+    const client = new Client({ name, version: "0.0.0" });
+    await client.connect(c);
+    return {
+      call: async (tool: string, args: Record<string, unknown>) => {
+        const r = (await client.callTool({ name: tool, arguments: args })) as { content: { text: string }[] };
+        return r.content.map((x) => x.text).join("\n");
+      },
+      close: () => client.close(),
+    };
+  }
+
+  it("three AI amends to one View make one Approval with 3 revisions, one diff from base to head", async () => {
+    h = await harness({ approvals: true });
+    const base = await h.spatial.views.get("high-level");
+    const v1 = (await h.spatial.views.versions.latest("high-level"))!.n;
+    const r1 = await h.call("add_module", { view: "high-level", name: "Queue" });
+    expect(r1.text).toMatch(/pending approval #1 \(1 revision, from v1\)/);
+    const r2 = await h.call("connect", { view: "high-level", from: "API Gateway", to: "Queue", label: "jobs" });
+    expect(r2.text).toMatch(/amended pending approval #1 \(2 revisions, from v1\)/);
+    // Another agent's write to the same View folds into THAT Approval too.
+    const b = await other();
+    try {
+      expect(await b.call("add_module", { view: "high-level", name: "Worker" })).toMatch(/amended pending approval #1 \(3 revisions/);
+    } finally {
+      await b.close();
+    }
+    const [p, ...more] = await approvals(h.root);
+    expect(more).toEqual([]);
+    expect(p).toMatchObject({ n: 1, status: "pending", base_version: v1 });
+    expect(p!.revisions.map((r) => [r.n, r.by, r.summary])).toEqual([
+      [1, "test", "1 module added"],
+      [2, "test", "1 connection added"],
+      [3, "cursor", "1 module added"],
+    ]);
+    // One change: base (the live View) to head (the latest draft).
+    expect(p!.changes).toHaveLength(1);
+    expect(p!.changes[0]!.before).toEqual(base);
+    expect((p!.changes[0]!.after as View).modules.map((m) => m.name)).toEqual(["Web App", "API Gateway", "Database", "Queue", "Worker"]);
+    expect((await h.spatial.views.get("high-level")).modules).toHaveLength(3);
+    // get_approval says where it stands, in words a Skill can repeat.
+    expect(await h.data("get_approval")).toMatchObject({ n: 1, rev: 3, state: "amended pending approval #1 (3 revisions, from v1)" });
+  });
+
+  it("a stale approve is refused: approve applies the head the person saw, as a new version", async () => {
+    h = await harness({ approvals: true });
+    await h.call("add_module", { view: "high-level", name: "Queue" });
+    const store = new ApprovalStore(h.spatial.dataDir);
+    const [opened] = await store.list();
+    const seen = opened!.revisions.length; // the person opens the review at revision 1
+    await h.call("add_module", { view: "high-level", name: "Worker" }); // the AI amends it meanwhile
+    await expect(approveItem(h.spatial, store, opened!.id, undefined, seen)).rejects.toThrow("Updated since you opened it: reload diff");
+    await expect(approveItem(h.spatial, store, opened!.id, undefined, seen)).rejects.toBeInstanceOf(StaleError);
+    expect((await h.spatial.views.get("high-level")).modules.map((m) => m.name)).not.toContain("Queue");
+    expect((await store.get(opened!.id)).status).toBe("pending");
+
+    // Reloaded: the head now, approved, is the new version.
+    const before = (await h.spatial.views.versions.latest("high-level"))!.n;
+    const p = await approveItem(h.spatial, store, opened!.id, "ok", 2);
+    expect(p.status).toBe("approved");
+    expect((await h.spatial.views.get("high-level")).modules.map((m) => m.name)).toEqual(["Web App", "API Gateway", "Database", "Queue", "Worker"]);
+    const latest = (await h.spatial.views.versions.latest("high-level"))!;
+    expect(latest.n).toBe(before + 1);
+    expect(latest.note).toBe(`approved ${p.id}`);
+    expect(await h.data("get_approval", { id: p.id })).toMatchObject({ status: "approved", outcome: "approved: every change is live", note: "ok" });
+    // The next AI write opens a new draft from the approved version.
+    await h.call("add_module", { view: "high-level", name: "Cache" });
+    expect(await h.data("get_approval")).toMatchObject({ n: 2, base_version: latest.n, rev: 1 });
+  });
+
+  it("deny discards the draft and keeps the base", async () => {
+    h = await harness({ approvals: true });
+    const base = await onDisk(h.root, ".spatial/views/high-level.json");
+    for (const name of ["Queue", "Worker", "Cache"]) await h.call("add_module", { view: "high-level", name });
+    const store = new ApprovalStore(h.spatial.dataDir);
+    const [p] = await store.list();
+    expect(p!.revisions).toHaveLength(3);
+    const denied = await denyItem(store, p!.id, "not now");
+    expect(denied.status).toBe("denied");
+    expect(await onDisk(h.root, ".spatial/views/high-level.json")).toBe(base);
+    // The AI reads the base again, not the denied draft.
+    expect((await h.data<View>("get_view", { view: "high-level", format: "json" })).modules.map((m) => m.name)).toEqual(["Web App", "API Gateway", "Database"]);
+    expect(await h.data("get_approval", { id: p!.id })).toMatchObject({ outcome: "denied: nothing was applied", note: "not now" });
+    await expect(approveItem(h.spatial, store, p!.id)).rejects.toThrow(/already denied/);
+    // A new write starts a new draft from the base.
+    await h.call("add_module", { view: "high-level", name: "Search" });
+    const next = (await store.list()).find((x) => x.status === "pending")!;
+    expect(next.n).toBe(2);
+    expect((next.changes[0]!.after as View).modules.map((m) => m.name)).toEqual(["Web App", "API Gateway", "Database", "Search"]);
+  });
+
+  it("the canvas's approve says 409 for a stale draft", async () => {
+    h = await harness({ approvals: true });
+    await h.call("add_module", { view: "high-level", name: "Queue" });
+    await h.call("add_module", { view: "high-level", name: "Worker" });
+    const [p] = await new ApprovalStore(h.spatial.dataDir).list();
+    const { createApiHandler } = await import("../src/core/api.js");
+    const handle = createApiHandler(h.spatial);
+    const post = async (body: unknown) => {
+      let status = 0;
+      let out = "";
+      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { url: `/api/approvals/${p!.id}/approve`, method: "POST", headers: { host: "127.0.0.1", "content-type": "application/json" } });
+      const res = { writeHead: (s: number) => ((status = s), res), end: (b: string) => (out = b) } as never;
+      await handle(req as never, res);
+      return { status, body: JSON.parse(out) };
+    };
+    expect(await post({ rev: 1 })).toMatchObject({ status: 409, body: { stale: true, rev: 2, error: "Updated since you opened it: reload diff" } });
+    expect(await post({ rev: 2 })).toMatchObject({ status: 200, body: { status: "approved" } });
+  });
+});
+
 describe("review: approve, deny and per-change decisions", () => {
-  /** A pending Approval: a module on high-level, a module gone from api-internals (both approved content). */
+  /** A pending draft: a module on high-level (approved content). */
   async function pending() {
     h = await harness({ approvals: true, openspec: true });
     await h.call("add_module", { view: "high-level", name: "Queue", id: "queue" });
-    await h.call("remove", { view: "api-internals", module: "cache" });
     const p = await h.data("get_approval");
     return { id: p.id as string, store: new ApprovalStore(h.spatial.dataDir) };
   }
 
-  it("approve applies everything, and get_approval tells the agent", async () => {
-    const { id, store } = await pending();
-    const p = await approveItem(h.spatial, store, id, "looks right");
-    expect(p.status).toBe("approved");
-    expect(p.changes.every((c) => c.decision === "approved")).toBe(true);
-    expect((await h.spatial.views.get("high-level")).modules.map((m) => m.id)).toContain("queue");
-    expect((await h.spatial.views.get("api-internals")).modules.map((m) => m.id)).not.toContain("cache");
-    const seen = await h.data("get_approval", { id });
-    expect(seen).toMatchObject({ status: "approved", outcome: "approved: every change is live", note: "looks right" });
-  });
-
   it("approve is all or nothing: a failure part-way puts back every file already written", async () => {
-    const { id, store } = await pending();
-    const hl = await onDisk(h.root, ".spatial/views/high-level.json");
-    // api-internals' new version is written after high-level's files: make its folder impossible to make.
+    h = await harness({ approvals: true });
+    await h.call("remove", { view: "api-internals", module: "cache" });
+    const { id } = await h.data("get_approval");
+    const store = new ApprovalStore(h.spatial.dataDir);
+    const was = await onDisk(h.root, ".spatial/views/api-internals.json");
+    // The View's new version is written with it: make its folder impossible to make.
     await rm(join(h.root, ".spatial", "views", "api-internals"), { recursive: true });
     await writeFile(join(h.root, ".spatial", "views", "api-internals"), "not a folder");
     await expect(approveItem(h.spatial, store, id)).rejects.toThrow(/nothing changed/);
-    expect(await onDisk(h.root, ".spatial/views/high-level.json")).toBe(hl);
-    expect((await h.spatial.views.get("api-internals")).modules.map((m) => m.id)).toContain("cache");
+    expect(await onDisk(h.root, ".spatial/views/api-internals.json")).toBe(was);
     expect((await store.get(id)).status).toBe("pending");
     // No temp files left behind.
     const left = await readdir(join(h.root, ".spatial", "views"));
@@ -215,35 +329,16 @@ describe("review: approve, deny and per-change decisions", () => {
     const v = await h.spatial.views.get("high-level");
     await h.spatial.views.save({ ...v, name: "High Level (edited)" });
     await expect(approveItem(h.spatial, store, id)).rejects.toThrow(/changed since the Approval was made.*view high-level/);
-    expect((await h.spatial.views.get("api-internals")).modules.map((m) => m.id)).toContain("cache");
+    expect((await h.spatial.views.get("high-level")).modules.map((m) => m.id)).not.toContain("queue");
   });
 
-  it("deny discards it: the Views are untouched", async () => {
+  it("per change: with its one change denied, approve says to deny instead", async () => {
     const { id, store } = await pending();
-    const files = async () =>
-      Promise.all(["high-level", "api-internals"].map((v) => onDisk(h.root, `.spatial/views/${v}.json`)));
-    const was = await files();
-    const p = await denyItem(store, id, "not now");
-    expect(p.status).toBe("denied");
-    expect(await files()).toEqual(was);
-    expect(await h.data("get_approval", { id })).toMatchObject({ outcome: "denied: nothing was applied", note: "not now" });
-    await expect(approveItem(h.spatial, store, id)).rejects.toThrow(/already denied/);
-  });
-
-  it("per change: a denied change is left out when the rest is approved", async () => {
-    const { id, store } = await pending();
-    const p0 = await store.get(id);
-    const internals = p0.changes.find((c) => c.ref === "api-internals")!;
-    await decideChange(store, id, internals.id, "denied");
-    const p = await approveItem(h.spatial, store, id);
-    expect(p.changes.find((c) => c.id === internals.id)!.decision).toBe("denied");
-    expect((await h.spatial.views.get("api-internals")).modules.map((m) => m.id)).toContain("cache");
-    expect((await h.spatial.views.get("high-level")).modules.map((m) => m.id)).toContain("queue");
-    expect((await h.data("get_approval", { id })).outcome).toMatch(/^approved in part: \d+ applied, 1 denied$/);
-    // Every change denied: approve says to deny instead.
-    const { id: id2, store: s2 } = await pending();
-    for (const c of (await s2.get(id2)).changes) await decideChange(s2, id2, c.id, "denied");
-    await expect(approveItem(h.spatial, s2, id2)).rejects.toThrow(/deny the Approval instead/);
+    const [c] = (await store.get(id)).changes;
+    await decideChange(store, id, c!.id, "denied");
+    await expect(approveItem(h.spatial, store, id)).rejects.toThrow(/deny the Approval instead/);
+    await decideChange(store, id, c!.id, null);
+    expect((await approveItem(h.spatial, store, id)).status).toBe("approved");
   });
 });
 

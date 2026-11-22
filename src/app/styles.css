@@ -1097,6 +1097,46 @@ body,
   color: var(--sv-diff-ink);
   border-radius: 6px;
 }
+.sv-stale {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--sv-amended-border, #c2410c);
+  background: var(--sv-amended-fill, #ffedd5);
+  color: var(--sv-diff-ink);
+  border-radius: 6px;
+}
+.sv-stale-reload {
+  font: inherit;
+  font-weight: 600;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.sv-approval-n {
+  color: var(--sv-muted, #64748b);
+  font-weight: 500;
+}
+.sv-revisions {
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+.sv-revisions summary {
+  cursor: pointer;
+  color: var(--sv-muted, #64748b);
+}
+.sv-revisions ol {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+.sv-revisions li {
+  margin: 2px 0;
+}
+.sv-revision-by {
+  font-weight: 600;
+}
 .sv-change {
   border: 1px solid var(--sv-line);
   border-radius: 8px;
