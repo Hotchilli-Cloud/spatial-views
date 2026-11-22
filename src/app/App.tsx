@@ -1203,7 +1203,8 @@ export function App(props: AppProps) {
               onChanged={async () => {
                 await Promise.all([refreshTree(), refreshViews()]);
               }}
-              onDeleted={(i: TreeItem) => {
+              onRenamed={(i: TreeItem, name) => setOpenDoc((d) => (d && d.path === i.ref ? { ...d, name } : d))}
+            onDeleted={(i: TreeItem) => {
                 if (i.kind === "doc" && openDoc?.path === i.ref) setOpenDoc(null);
                 if (i.kind === "view" && view?.id === i.ref)
                   void refreshViews().then((list) => {

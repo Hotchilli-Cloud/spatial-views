@@ -1,6 +1,7 @@
 import { readSettings, writeSettings } from "./approvals.js";
 import { fillTemplate, findDocType, loadDocTypes, slugOf, type DocType } from "./doctypes.js";
 import { UserError } from "./errors.js";
+import { withTitle } from "./heading.js";
 import { createChange, findChange } from "./openspec.js";
 import type { Settings, View } from "./schema.js";
 import { NotFoundError, type Spatial } from "./storage.js";
@@ -61,7 +62,7 @@ const isFixed = (id: string) => OPENSPEC_FOLDERS.some((f) => f.id === id);
 /** The OpenSpec format's one doc type: a change (proposal, tasks and a delta spec). */
 export const CHANGE_TYPE = { id: "change", name: "Change", description: "An OpenSpec change: proposal, tasks and a delta spec.", icon: "git-pull-request" };
 
-/** Where an openspec/ file goes in the OpenSpec format, and what it is called (null: not listed). */
+/** Where an openspec/ file goes in the OpenSpec format, and what it is called (null: not a spec or a change file). */
 export function openspecPlace(path: string): Pick<TreeItem, "folder" | "name" | "group"> | null {
   const spec = /^openspec\/specs\/([^/]+)\/spec\.md$/.exec(path);
   if (spec) return { folder: "openspec-specs", name: spec[1]! };
@@ -91,7 +92,7 @@ function defaultFolder(item: Omit<TreeItem, "folder">, view: View | undefined, f
   const has = (id: string) => folders.some((f) => f.id === id);
   const pick = (...ids: string[]) => ids.find(has) ?? folders[0]?.id ?? "docs";
   if (item.kind === "view") return view?.kind === "sequence" ? pick("logic", "diagrams") : pick("diagrams");
-  if (item.doc_type || item.ref.startsWith("specs/") || item.ref.startsWith("openspec/")) return pick("specs", "docs");
+  if (item.doc_type || item.ref.startsWith("specs/") || item.ref.startsWith("openspec/specs/") || item.ref.startsWith("openspec/changes/")) return pick("specs", "docs");
   return pick("docs");
 }
 
@@ -114,9 +115,16 @@ export async function projectTree(spatial: Spatial): Promise<ProjectTree> {
   const items: TreeItem[] = [];
   const docs = (await spatial.storage.listIds("doc", spatial.ref.project)).filter(listed);
   for (const path of docs) {
-    if (format === "openspec" && path.startsWith("openspec/")) {
-      const at = openspecPlace(path);
-      if (at) items.push({ kind: "doc", ref: path, ...at });
+    // OpenSpec files: specs by capability, a change's files under the change; archived changes are left out.
+    if (path.startsWith("openspec/changes/archive/")) continue;
+    const at = path.startsWith("openspec/") ? openspecPlace(path) : null;
+    if (at && format === "openspec") {
+      items.push({ kind: "doc", ref: path, ...at });
+      continue;
+    }
+    if (at) {
+      const base = { kind: "doc" as const, ref: path, name: at.name, ...(at.group ? { group: at.group } : {}) };
+      items.push({ ...base, folder: where(base) });
       continue;
     }
     // OpenSpec: PRDs, MDDs and Gap docs are plain docs there.
@@ -147,7 +155,8 @@ export async function projectTree(spatial: Spatial): Promise<ProjectTree> {
     deleted.push({ ...base, folder: where(base, last?.data) });
   }
 
-  const byName = (a: TreeItem, b: TreeItem) => a.name.localeCompare(b.name);
+  // A change's files stay together under it.
+  const byName = (a: TreeItem, b: TreeItem) => (a.group ?? "").localeCompare(b.group ?? "") || a.name.localeCompare(b.name);
   return {
     spec_format: format,
     folders,
@@ -248,8 +257,7 @@ export async function renameDoc(spatial: Spatial, path: string, title: string): 
   if (!name) throw new UserError("a doc needs a name");
   const text = await spatial.docs.liveRead(path);
   if (text === null) throw new NotFoundError(`no doc ${path}`);
-  const next = /^#\s+.*$/m.test(text) ? text.replace(/^#\s+.*$/m, `# ${name}`) : `# ${name}\n\n${text}`;
-  return spatial.docs.write(path, next);
+  return spatial.docs.write(path, withTitle(text, name));
 }
 
 /** Restore a deleted doc or View from its newest version. */
