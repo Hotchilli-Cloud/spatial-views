@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Background, ControlButton, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
 import { addFeature } from "../core/edit.js";
 import { UndoStack } from "../core/history.js";
-import { laneAt } from "../core/lanes.js";
+import { laneAt, setLanes } from "../core/lanes.js";
 import { linkModule, linkState, newSubView, unlinkModule } from "../core/links.js";
 import type { Gap, Pin, Approval, ApprovalChange, Settings, View, ViewSummary } from "../core/schema.js";
 import { api, type DocsIndex } from "./api.js";
@@ -44,6 +44,8 @@ export interface AppProps {
 export function App(props: AppProps) {
   /** Bumped on every live change, so panels that read the project read it again. */
   const [changeCount, setChangeCount] = useState(0);
+  /** SPATIAL_VIEWS_EXPERIMENTAL=1: Gaps, Features and the lasso. Off by default. */
+  const [exp, setExp] = useState(false);
   const onProjectChanged = useRef(props.onProjectChanged);
   onProjectChanged.current = props.onProjectChanged;
   const [views, setViews] = useState<ViewSummary[]>([]);
@@ -158,6 +160,7 @@ export function App(props: AppProps) {
 
   // Open where the URL says, else on the project's System Overview (root_view_id). Never the newest View.
   useEffect(() => {
+    void api.flags().then((f) => setExp(f.experimental), () => undefined);
     void refreshSide().catch(() => undefined);
     void api.settings().then(setSettings, () => undefined);
     void refreshPending().catch(() => undefined);
@@ -279,6 +282,8 @@ export function App(props: AppProps) {
   const onBadge = useCallback((moduleId: string, _kind: BadgeKind) => openPanel({ kind: "module", moduleId }, true), [openPanel]);
 
   const changes = useMemo(() => docs?.openspec?.changes ?? [], [docs]);
+  /** Gaps are shown only with the experimental flag. */
+  const shownGaps = useMemo(() => (exp ? gaps : []), [exp, gaps]);
 
   // The side panel takes width from the canvas: refit when it opens or closes.
   const panelOpen = panel.length > 0;
@@ -298,7 +303,7 @@ export function App(props: AppProps) {
       const selected = new Set(prev.filter((n) => n.selected).map((n) => n.id));
       const extras: ExtraNode[] = seq ? seq.nodes : laneNodes(view);
       const modules = view.modules.map((m): ModuleNodeType => {
-        const info = moduleInfo(view, m, pins, gaps, changes);
+        const info = moduleInfo(view, m, pins, shownGaps, changes);
         return {
           id: m.id,
           type: "module",
@@ -316,7 +321,7 @@ export function App(props: AppProps) {
       });
       return [...extras, ...modules];
     });
-  }, [view, seq, views, pins, gaps, changes, highlight, onBadge]);
+  }, [view, seq, views, pins, shownGaps, changes, highlight, onBadge, exp]);
 
   const edges: Edge[] = useMemo(() => (!view ? [] : seq ? seq.edges : flowEdges(view)), [view, seq]);
 
@@ -476,7 +481,6 @@ export function App(props: AppProps) {
   return (
     <div className="sv-app">
       <header className="sv-header">
-        <span className="sv-brand">Spatial Views</span>
         <ProjectSelect projects={props.projects} project={props.project} onSwitch={props.onSwitch} onNew={props.onNew} />
         <button
           type="button"
@@ -505,25 +509,29 @@ export function App(props: AppProps) {
         </nav>
         {view?.draft && <span className="sv-chip sv-chip-draft">draft</span>}
         <div className="sv-tools">
-          <button
-            type="button"
-            className={`sv-tool${lasso ? " is-on" : ""}`}
-            aria-pressed={lasso}
-            onClick={() => setLasso((l) => !l)}
-            disabled={!view}
-          >
-            <Icon icon={LassoSelect} />
-            Lasso
-          </button>
-          <button
-            type="button"
-            className={`sv-tool${top?.kind === "gaps" ? " is-on" : ""}`}
-            aria-pressed={top?.kind === "gaps"}
-            onClick={() => togglePanel("gaps")}
-          >
-            <Icon icon={Target} />
-            Gaps
-          </button>
+          {exp && (
+            <>
+              <button
+                type="button"
+                className={`sv-tool${lasso ? " is-on" : ""}`}
+                aria-pressed={lasso}
+                onClick={() => setLasso((l) => !l)}
+                disabled={!view}
+              >
+                <Icon icon={LassoSelect} />
+                Lasso
+              </button>
+              <button
+                type="button"
+                className={`sv-tool${top?.kind === "gaps" ? " is-on" : ""}`}
+                aria-pressed={top?.kind === "gaps"}
+                onClick={() => togglePanel("gaps")}
+              >
+                <Icon icon={Target} />
+                Gaps
+              </button>
+            </>
+          )}
           <button
             type="button"
             className={`sv-tool${top?.kind === "docs" ? " is-on" : ""}`}
@@ -675,7 +683,7 @@ export function App(props: AppProps) {
               onCancel={() => setLasso(false)}
             />
           )}
-          {selectedIds.length > 0 && !lasso && !dialog && (
+          {exp && selectedIds.length > 0 && !lasso && !dialog && (
             <div className="sv-selbar" role="toolbar" aria-label="Selection" data-testid="sv-selbar">
               <span>{selectedIds.length} selected</span>
               <button type="button" className="sv-btn" onClick={() => setDialog("feature")}>
@@ -704,7 +712,7 @@ export function App(props: AppProps) {
               </button>
             </div>
             <div className="sv-panel-body">
-              {top.kind === "gaps" && (
+              {exp && top.kind === "gaps" && (
                 <GapsPanel
                   gaps={gaps}
                   view={view}
@@ -720,13 +728,28 @@ export function App(props: AppProps) {
                   onPref={setPref}
                   settings={settings}
                   onChange={(patch) => void api.saveSettings(patch).then(setSettings, (e) => show((e as Error).message))}
+                  {...(view && view.kind !== "sequence"
+                    ? {
+                        lanes: (view.lanes ?? []).map((l) => l.label),
+                        onLanes: (labels: string[]) =>
+                          void commit(
+                            setLanes(
+                              view,
+                              // Keep each surviving lane's id, so its modules stay in it.
+                              labels.map((label) => view.lanes?.find((l) => l.label === label) ?? label),
+                            ),
+                            "Lanes changed",
+                          ).catch((e: Error) => show(e.message)),
+                      }
+                    : {})}
                 />}
               {top.kind === "docs" && <DocsPanel index={docs} onOpen={(p) => openPanel(p)} onImport={importFolder} />}
               {top.kind === "doc" && <DocView path={top.path} onDraft={(p, i) => void draft(p, i)} />}
               {top.kind === "change" && <ChangeView id={top.id} />}
               {top.kind === "module" && view && moduleOf(top.moduleId) && (
                 <ModulePanel
-                  info={moduleInfo(view, moduleOf(top.moduleId)!, pins, gaps, changes)}
+                  info={moduleInfo(view, moduleOf(top.moduleId)!, pins, shownGaps, changes)}
+                  showGaps={exp}
                   onOpen={(p) => openPanel(p)}
                   onGap={(g) => void focusGap(g)}
                 />

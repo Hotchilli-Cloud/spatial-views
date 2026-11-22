@@ -1,6 +1,7 @@
 ---
 name: post-audit
-description: Check the build against the spec - list every requirement in the pinned specs and docs, find evidence for each (a file, test or View) or mark it missing, write audit-report.md with a coverage figure pinned to the System Overview, and raise a Gap for each miss. Use for "post-audit <project>" or "did we build what the specs say?".
+description: Check the build against the spec - list every requirement in the pinned specs and docs, find evidence for each (a file, test or View) or mark it missing, and write audit-report.md with a coverage figure pinned to the System Overview. Use for "post-audit <project>" or "did we build what the specs say?".
+description_experimental: Check the build against the spec - list every requirement in the pinned specs and docs, find evidence for each (a file, test or View) or mark it missing, write audit-report.md with a coverage figure pinned to the System Overview, and raise a Gap for each miss. Use for "post-audit <project>" or "did we build what the specs say?".
 ---
 
 # post-audit
@@ -29,12 +30,24 @@ Use the `spatial-views` MCP tools. The sources are only read.
    - a table: id, requirement, where it is stated, status, evidence;
    - a list of the misses.
    It is pinned to the System Overview.
+<!-- experimental -->
 6. **Gaps.** For each missing or partial requirement, `create_gap` on the modules that should hold it. Use the requirement as the title and the evidence (or its absence) as the `intent`. Check `list_gaps` first so you don't raise a Gap twice.
+<!-- /experimental -->
 7. **Record.** `record_audit` with `kind: "post-audit"` and `report: "audit-report"`.
+<!-- experimental -->
 8. Report the coverage figure, the misses and the Gaps raised.
+<!-- /experimental -->
+<!-- default -->
+8. Report the coverage figure and the misses.
+<!-- /default -->
 
 ## Rules
 - Quote requirements as they are written. Don't reword them to fit the code.
 - Every "met" cites a file and line, a test, or a View.
+<!-- experimental -->
 - Never fix code in an audit. A miss becomes a Gap.
+<!-- /experimental -->
+<!-- default -->
+- Never fix code in an audit. Report the miss.
+<!-- /default -->
 - Never write to a source.

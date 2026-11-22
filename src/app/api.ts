@@ -60,6 +60,7 @@ export interface ApprovalSummary {
 export const api = {
   /** Server-Sent Events: `view`, `gap`, `pins`, `approval`, `settings` and `open_view` when the project's data changes; `project` on a switch. */
   eventsUrl: "/api/events",
+  flags: () => fetch("/api/flags").then((r) => json<{ experimental: boolean }>(r)),
   projects: () => fetch("/api/projects").then((r) => json<{ projects: ProjectListing[]; active: string | null }>(r)),
   createProject: (name: string) => send("POST", "/api/projects", { name }).then((r) => json<ProjectInfo>(r)),
   useProject: (project: string) => send("POST", "/api/projects/use", { project }).then((r) => json<ProjectInfo>(r)),

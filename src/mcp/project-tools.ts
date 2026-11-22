@@ -43,6 +43,8 @@ export function registerProjectTools(
   text: (t: string) => ReturnType<Out>,
   /** The active project as the tools see it (the server passes it with its writes staged). */
   current: () => Workspace = () => session.current,
+  /** True when this agent run already has changes waiting in Approvals. */
+  hasPending: () => Promise<boolean> = async () => false,
 ): void {
   const ws = current;
   const spatial = () => ws().spatial;
@@ -179,12 +181,14 @@ export function registerProjectTools(
         const all = await spatial().views.listViews();
         const target = view ? resolveView(all, view) : await ws().overview(false);
         if (view && !target) throw new UserError(`no View ${view}`);
-        const w = ws();
+        // A report goes with the run's changes: with approvals on, it waits in the same Approval.
+        // An audit that changed nothing has no Approval, so its report is written straight away
+        // (to the project's reports/, never to a source) and no empty Approval is made.
+        const w = (await hasPending()) ? ws() : session.current;
         await w.project.get();
-        // Through spatial.docs, so with approvals on the report waits for review like any doc.
         const path = await w.spatial.docs.write(w.project.reportRel(name), markdown.endsWith("\n") ? markdown : markdown + "\n");
         if (!target) return text(`wrote ${path}; not pinned (no System Overview yet; pass view, or pin it later)`);
-        await spatial().pins.add({ path, kind: "view", view_id: target.id });
+        await w.spatial.pins.add({ path, kind: "view", view_id: target.id });
         return text(`wrote ${path}, pinned to View ${target.name} (${target.id})`);
       }),
   );
