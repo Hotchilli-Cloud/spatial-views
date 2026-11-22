@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -160,8 +160,10 @@ describe("examples/platform, end to end", () => {
     }
     // No Gaps, lanes or reports.
     const dir = join(h.home, "projects", "platform");
-    expect(readdirSync(join(dir, "gaps")).filter((f) => f.endsWith(".json"))).toEqual([]);
-    expect(readdirSync(join(dir, "reports")).length).toBe(0);
+    // The folder store makes a kind's folder on its first write, so a missing folder is none.
+    const files = (d: string) => (existsSync(d) ? readdirSync(d) : []);
+    expect(files(join(dir, "gaps")).filter((f) => f.endsWith(".json"))).toEqual([]);
+    expect(files(join(dir, "reports")).length).toBe(0);
   });
 
   it("records the audit against the repos' commits", async () => {

@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
-import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -24,7 +23,7 @@ import { linkModule, slugId, unlinkModule } from "../core/links.js";
 import { resolveChangePath } from "../core/openspec.js";
 import { absPath, repoPath } from "../core/paths.js";
 import { outcome, Staging, summarizeApproval } from "../core/approvals.js";
-import { resolveDocPath } from "../core/project.js";
+import { docExists, resolveDocPath } from "../core/project.js";
 import { resolveModule, resolveView } from "../core/resolve.js";
 import {
   GapStateSchema,
@@ -171,7 +170,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     let hit = stagings.get(live.spatial.dataDir);
     if (!hit || hit.ws.slug !== live.slug) {
       const staging = new Staging(
-        live.spatial.dataDir,
+        live.spatial,
         () => server.server.getClientVersion()?.name || "AI",
         () => call.getStore()?.tool,
       );
@@ -722,8 +721,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       guard(async () => {
         const doc = await resolveDocPath(sp(), path);
         const rel = doc.rel;
-        const real = doc.source ? doc.abs : (await resolveDocPath(sp(), await resolveChangePath(sp().root, rel))).abs;
-        if (!unpin && !(await stat(real).catch(() => null))) throw new UserError(`${rel} does not exist`);
+        const real = doc.source || doc.report ? doc : await resolveDocPath(sp(), await resolveChangePath(sp().root, rel));
+        if (!unpin && !(await docExists(sp(), real))) throw new UserError(`${rel} does not exist`);
         const all = await sp().views.listViews();
         let pin: Pin;
         let label: string;
