@@ -183,10 +183,10 @@ for (const b of BACKENDS) {
       await approveItem(ws.spatial, approvals, pending!.id);
       expect(await ws.spatial.views.has("checkout")).toBe(true);
       expect(await ws.spatial.docs.read("docs/checkout.md")).toBe("# Checkout\n");
-      expect((await ws.spatial.docs.versions("docs/checkout.md")).map((v) => v.version)).toEqual([1]);
+      expect((await ws.spatial.docs.versions("docs/checkout.md")).map((v) => v.n)).toEqual([1]);
 
       await ws.spatial.docs.write("docs/checkout.md", "# Checkout v2\n");
-      expect((await ws.spatial.docs.versions("docs/checkout.md")).map((v) => v.markdown)).toEqual(["# Checkout\n", "# Checkout v2\n"]);
+      expect((await ws.spatial.docs.versions("docs/checkout.md")).map((v) => v.data)).toEqual(["# Checkout\n", "# Checkout v2\n"]);
 
       // Reports are project data too.
       const rel = await ProjectStore.of(ws.spatial).saveReport("post-audit-1", "# Audit");

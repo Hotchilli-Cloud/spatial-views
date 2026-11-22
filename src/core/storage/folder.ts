@@ -24,6 +24,7 @@ import {
  *   <home>/projects/<slug>/
  *     project.json  pins.json  settings.json
  *     views/<id>.json  gaps/<id>.json  approvals/<id>.json  toolboxes/<id>.json
+ *     views/<id>/versions/<n>.json       every saved version of a View
  *     reports/<name>.md
  *     doc-versions/<path, url-encoded>/<n>.json
  *     <path>.md                          docs, by their path in the project
@@ -137,6 +138,10 @@ export class FolderStore implements Storage {
       const at = id.lastIndexOf("@");
       return join(dataDir, "doc-versions", encodeURIComponent(id.slice(0, at)), `${id.slice(at + 1)}.json`);
     }
+    if (kind === "view_version") {
+      const at = id.lastIndexOf("@");
+      return join(dataDir, "views", id.slice(0, at), "versions", `${id.slice(at + 1)}.json`);
+    }
     return join(dataDir, DIRS[kind]!, `${id}.json`);
   }
 
@@ -209,6 +214,14 @@ export class FolderStore implements Storage {
       const out: string[] = [];
       for (const d of docs)
         for (const f of await ls(join(base, d))) if (/^\d+\.json$/.test(f)) out.push(`${decodeURIComponent(d)}@${f.slice(0, -5)}`);
+      return out;
+    }
+    if (kind === "view_version") {
+      const base = join(dataDir, "views");
+      const at = prefix?.lastIndexOf("@") ?? -1;
+      const views = prefix && at > 0 ? [prefix.slice(0, at)] : (await readdir(base, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory()).map((e) => e.name);
+      const out: string[] = [];
+      for (const v of views) for (const f of await ls(join(base, v, "versions"))) if (/^\d+\.json$/.test(f)) out.push(`${v}@${f.slice(0, -5)}`);
       return out;
     }
     if (kind === "doc") {

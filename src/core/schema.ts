@@ -223,6 +223,8 @@ export const SettingsSchema = z.object({
   follow: z.boolean().default(true),
   /** Toolbox ids turned off for this project (they leave the canvas's bar; modules of their types still draw). */
   disabled_toolboxes: z.array(z.string()).default([]),
+  /** How many unnamed versions each View and Doc keeps (the newest; named ones always stay). Unset: all of them. */
+  keep_versions: z.number().int().positive().optional(),
 });
 
 export type ChangeTarget = z.infer<typeof ChangeTargetSchema>;

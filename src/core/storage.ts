@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { repoPath } from "./paths.js";
 import { UserError } from "./errors.js";
@@ -16,6 +17,7 @@ import {
 import { FolderStore } from "./storage/folder.js";
 import { writeOpen } from "./storage/local.js";
 import { ConflictError, type Kind, type Op, type Storage } from "./storage/types.js";
+import { HUMAN, Versions, summarizeDoc, summarizeView, withVersion, type SaveMeta, type Version } from "./versions.js";
 
 export { jsonText, writeJson, writeText } from "./storage/folder.js";
 export { ConflictError } from "./storage/types.js";
@@ -62,10 +64,10 @@ class JsonDir<T extends { id: string }> {
     private readonly target: ChangeTarget,
     private readonly kind: Kind,
     readonly ref: ProjectRef,
-    private readonly stage?: Stage,
+    protected readonly stage?: Stage,
   ) {}
 
-  private async staging(): Promise<boolean> {
+  protected async staging(): Promise<boolean> {
     return !!this.stage && (await this.stage.active());
   }
 
@@ -166,10 +168,82 @@ class JsonDir<T extends { id: string }> {
   }
 }
 
-/** Views live one per file in `<data>/views/<id>.json` (`<repo>/.spatial/views/` for a repo). */
+/** How many unnamed versions each View keeps (settings `keep_versions`; undefined: all of them). */
+export async function keepVersions(ref: ProjectRef): Promise<number | undefined> {
+  const it = await ref.storage.get<{ keep_versions?: unknown }>("settings", ref.project, "settings").catch(() => null);
+  const n = it?.data?.keep_versions;
+  return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/** Who and why, for a View save (see versions.ts). */
+export interface ViewSaveOptions extends SaveMeta {
+  /** A version from liveItem, or null for new: refused with a ConflictError if someone saved first. */
+  expected?: string | null;
+}
+
+/**
+ * Views live one per file in `<data>/views/<id>.json` (`<repo>/.spatial/views/` for a repo).
+ * Every live save also writes a version (`views/<id>/versions/<n>.json`), in the same transaction.
+ */
 export class ViewStore extends JsonDir<View> {
-  constructor(repoRoot: string, dataDir = join(repoRoot, ".spatial"), stage?: Stage, ref = folderRef(dataDir, repoRoot)) {
+  readonly versions: Versions<View>;
+
+  constructor(
+    repoRoot: string,
+    dataDir = join(repoRoot, ".spatial"),
+    stage?: Stage,
+    ref = folderRef(dataDir, repoRoot),
+    /** Who saves: "human" for the canvas, the AI client's name for MCP. */
+    private readonly actor: () => string = () => HUMAN,
+  ) {
     super(join(dataDir, "views"), ViewSchema, "View", "view", "view", ref, stage);
+    this.versions = new Versions<View>(ref.storage, ref.project, "view_version", (x) => ViewSchema.parse(x), summarizeView);
+  }
+
+  /** Save, and write the new version with it (staged saves are versioned when approved). */
+  override async save(item: View, opts: ViewSaveOptions = {}): Promise<View> {
+    if (await this.staging()) return super.save(item);
+    const clean = ViewSchema.parse(item);
+    this.check(clean.id);
+    const meta: SaveMeta = { by: opts.by || this.actor(), ...(opts.note ? { note: opts.note } : {}), ...(opts.restored_from ? { restored_from: opts.restored_from } : {}) };
+    await withVersion(this.ref.storage, () => this.ops(clean.id, clean, opts.expected, meta), meta.by);
+    await this.versions.prune(clean.id, await keepVersions(this.ref));
+    return clean;
+  }
+
+  /** The writes that put a View live (null removes it; its versions stay) and record its version. */
+  async ops(id: string, value: unknown, expected: string | null | undefined, meta: SaveMeta = {}): Promise<Op[]> {
+    this.check(id);
+    if (value === null) return [{ op: "delete", kind: "view", project: this.ref.project, id, ...(expected !== undefined ? { expected } : {}) }];
+    const clean = ViewSchema.parse(value);
+    const ops: Op[] = [{ op: "put", kind: "view", project: this.ref.project, id, data: clean, ...(expected !== undefined ? { expected } : {}) }];
+    const v = await this.versions.op(id, clean, { by: meta.by || this.actor(), ...meta });
+    if (v) ops.push(v);
+    return ops;
+  }
+
+  /** Restore: write version `n` as a new version ("restored from vN"). Nothing is deleted. */
+  async restore(id: string, n: number, opts: SaveMeta = {}): Promise<View> {
+    const v = await this.versions.get(this.check(id), n);
+    return this.save({ ...v.data, id }, { ...opts, note: opts.note?.trim() || `restored from v${n}`, restored_from: n });
+  }
+
+  /**
+   * Name a version. Without `n`: the View as it is now (a snapshot, "before
+   * pre-audit"), written as a new version first if no version holds it yet.
+   */
+  async nameVersion(id: string, name: string | null, n?: number, by?: string): Promise<Version<View>> {
+    this.check(id);
+    if (n === undefined) {
+      const cur = await this.liveGet(id);
+      const who = by || this.actor();
+      await withVersion(this.ref.storage, async () => {
+        const op = await this.versions.op(id, cur, { by: who, note: "snapshot" });
+        return op ? [op] : [];
+      }, who);
+      n = (await this.versions.latest(id))!.n;
+    }
+    return this.versions.name(id, n, name);
   }
 
   listViews(): Promise<View[]> {
@@ -311,14 +385,8 @@ export class PinStore {
   }
 }
 
-/** One saved version of a doc (`doc-versions/<path>/<n>.json` in the folder store). */
-export interface DocVersion {
-  path: string;
-  version: number;
-  markdown: string;
-  at: string;
-  by?: string;
-}
+/** One saved version of a doc (`doc-versions/<path>/<n>.json` in the folder store): data is the markdown. */
+export type DocVersion = Version<string>;
 
 /**
  * Docs the tools write (OpenSpec change files, audit reports), by path under the
@@ -331,7 +399,13 @@ export class DocFiles {
     private readonly stage?: Stage,
     private readonly localRel = ".spatial-local",
     readonly ref: ProjectRef = folderRef(join(root, ".spatial"), root),
-  ) {}
+    private readonly actor: () => string = () => HUMAN,
+  ) {
+    this.history = new Versions<string>(ref.storage, ref.project, "doc_version", (x) => z.string().parse(x), summarizeDoc);
+  }
+
+  /** Every saved version of every doc, by path. */
+  readonly history: Versions<string>;
 
   /** The checked repo path of a doc. */
   rel(path: string): string {
@@ -365,21 +439,19 @@ export class DocFiles {
       await this.stage.write("doc", rel, await this.liveRead(rel), text);
       return rel;
     }
-    await this.commit([{ rel, text, expected: undefined }], by);
+    await this.commit([{ rel, text, expected: undefined }], by ? { by } : {});
     return rel;
   }
 
   /** Every saved version of a doc, oldest first. */
   async versions(path: string): Promise<DocVersion[]> {
-    const rel = this.rel(path);
-    const all = await this.ref.storage.list<DocVersion>("doc_version", this.ref.project, { prefix: `${rel}@` });
-    return all.map((x) => x.data).filter((v) => v.path === rel).sort((a, b) => a.version - b.version);
+    return this.history.list(this.rel(path));
   }
 
   /** The writes that put docs live and record their versions (null text removes a doc; its versions stay). */
-  async ops(docs: { rel: string; text: string | null; expected: string | null | undefined }[], by?: string): Promise<Op[]> {
+  async ops(docs: { rel: string; text: string | null; expected: string | null | undefined }[], meta: SaveMeta = {}): Promise<Op[]> {
     const ops: Op[] = [];
-    const at = new Date().toISOString();
+    const by = meta.by || this.actor();
     for (const d of docs) {
       const rel = this.rel(d.rel);
       if (d.text === null) {
@@ -387,23 +459,46 @@ export class DocFiles {
         continue;
       }
       ops.push({ op: "put", kind: "doc", project: this.ref.project, id: rel, data: d.text, ...(d.expected !== undefined ? { expected: d.expected } : {}) });
-      const n = (await this.versions(rel)).reduce((m, v) => Math.max(m, v.version), 0) + 1;
-      const v: DocVersion = { path: rel, version: n, markdown: d.text, at, ...(by ? { by } : {}) };
-      ops.push({ op: "put", kind: "doc_version", project: this.ref.project, id: `${rel}@${n}`, data: v, expected: null });
+      const v = await this.history.op(rel, d.text, { ...meta, by });
+      if (v) ops.push(v);
     }
     return ops;
   }
 
   /** Write docs and their versions in one transaction (a version number taken by another client is retried). */
-  private async commit(docs: { rel: string; text: string | null; expected: string | null | undefined }[], by?: string): Promise<void> {
-    for (let n = 1; ; n++) {
-      try {
-        return await this.ref.storage.transact(await this.ops(docs, by), by ? { by } : {});
-      } catch (err) {
-        const lostVersion = err instanceof ConflictError && err.kind === "doc_version";
-        if (!lostVersion || n >= 5) throw err;
-      }
+  private async commit(docs: { rel: string; text: string | null; expected: string | null | undefined }[], meta: SaveMeta = {}): Promise<void> {
+    const by = meta.by || this.actor();
+    await withVersion(this.ref.storage, () => this.ops(docs, { ...meta, by }), by);
+    for (const d of docs) if (d.text !== null) await this.history.prune(this.rel(d.rel), await keepVersions(this.ref));
+  }
+
+  /** Restore: write version `n` of a doc as a new version ("restored from vN"). */
+  async restore(path: string, n: number, opts: SaveMeta = {}): Promise<string> {
+    const rel = this.rel(path);
+    const v = await this.history.get(rel, n);
+    const meta = { ...opts, note: opts.note?.trim() || `restored from v${n}`, restored_from: n };
+    if (this.stage && (await this.stage.active())) {
+      await this.stage.write("doc", rel, await this.liveRead(rel), v.data);
+      return rel;
     }
+    await this.commit([{ rel, text: v.data, expected: undefined }], meta);
+    return rel;
+  }
+
+  /** Name a version of a doc; without `n`, the doc as it is now (written as a version first if none holds it). */
+  async nameVersion(path: string, name: string | null, n?: number, by?: string): Promise<DocVersion> {
+    const rel = this.rel(path);
+    if (n === undefined) {
+      const cur = await this.liveRead(rel);
+      if (cur === null) throw new NotFoundError(`no doc ${rel}`);
+      const who = by || this.actor();
+      await withVersion(this.ref.storage, async () => {
+        const op = await this.history.op(rel, cur, { by: who, note: "snapshot" });
+        return op ? [op] : [];
+      }, who);
+      n = (await this.history.latest(rel))!.n;
+    }
+    return this.history.name(rel, n, name);
   }
 }
 
@@ -421,6 +516,8 @@ export interface SpatialOptions {
   stage?: Stage;
   /** The backend and the project's id in it (default: the folder store over `dataDir`). */
   ref?: ProjectRef;
+  /** Who saves, for versions: "human" (default, the canvas) or the AI client's name. */
+  actor?: () => string;
 }
 
 /**
@@ -439,6 +536,7 @@ export class Spatial {
   readonly mode: "repo" | "home";
   readonly stage?: Stage;
   readonly ref: ProjectRef;
+  readonly actor: () => string;
 
   constructor(readonly root: string, opts: SpatialOptions = {}) {
     this.dataDir = opts.dataDir ?? join(root, ".spatial");
@@ -446,19 +544,20 @@ export class Spatial {
     this.mode = opts.mode ?? "repo";
     this.stage = opts.stage;
     this.ref = opts.ref ?? folderRef(this.dataDir, root);
-    this.views = new ViewStore(root, this.dataDir, this.stage, this.ref);
+    this.actor = opts.actor ?? (() => HUMAN);
+    this.views = new ViewStore(root, this.dataDir, this.stage, this.ref, this.actor);
     this.gaps = new GapStore(root, this.dataDir, this.stage, this.ref);
     this.pins = new PinStore(root, this.dataDir, this.stage, this.ref);
-    this.docs = new DocFiles(root, this.stage, relative(resolve(root), resolve(this.localDir)).split(sep).join("/"), this.ref);
+    this.docs = new DocFiles(root, this.stage, relative(resolve(root), resolve(this.localDir)).split(sep).join("/"), this.ref, this.actor);
   }
 
   get storage(): Storage {
     return this.ref.storage;
   }
 
-  /** The same project's data, with writes going through `stage`. */
-  withStage(stage: Stage): Spatial {
-    return new Spatial(this.root, { dataDir: this.dataDir, localDir: this.localDir, mode: this.mode, stage, ref: this.ref });
+  /** The same project's data, with writes going through `stage` (and saved as `actor`, when given). */
+  withStage(stage: Stage, actor: () => string = this.actor): Spatial {
+    return new Spatial(this.root, { dataDir: this.dataDir, localDir: this.localDir, mode: this.mode, stage, ref: this.ref, actor });
   }
 
   /** The local, never-committed UI hand-off file (open_view writes it, the canvas follows it). */
