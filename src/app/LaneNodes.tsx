@@ -1,5 +1,5 @@
 import { Handle, MarkerType, Position, type Edge, type Node, type NodeProps } from "@xyflow/react";
-import { isCrossLane, laneBands, sequenceLayout, SEQ } from "../core/lanes.js";
+import { laneBands, sequenceLayout, SEQ } from "../core/lanes.js";
 import type { View } from "../core/schema.js";
 
 /**
@@ -61,22 +61,6 @@ export function laneNodes(view: View): LaneNodeType[] {
     zIndex: -1,
     ...fixed,
   }));
-}
-
-/** Flow edges, with connections across lanes styled as dependencies (when lanes are shown). */
-export function flowEdges(view: View, lanes = true): Edge[] {
-  return view.connections.map((c) => {
-    const dep = lanes && isCrossLane(view, c);
-    return {
-      id: c.id,
-      source: c.from,
-      target: c.to,
-      label: c.label,
-      ...(dep
-        ? { className: "sv-edge-dep", markerEnd: { type: MarkerType.ArrowClosed, color: "#b45309" }, data: { dependency: true } }
-        : {}),
-    };
-  });
 }
 
 /** A sequence View: participant x positions, lifelines, and one anchor pair and edge per message. */

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Background, Controls, ReactFlow, type Edge } from "@xyflow/react";
+import { Background, Controls, ReactFlow, useNodesState, type Edge } from "@xyflow/react";
 import { diffGap, diffPins, diffText, diffView, type DiffStatus, type FieldChange, type ViewDiff } from "../core/diff.js";
 import { linkState } from "../core/links.js";
 import type { Gap, PinsFile, Approval, ApprovalChange, Settings, View, ViewSummary } from "../core/schema.js";
 import { api, type ApprovalSummary } from "./api.js";
-import { extraNodeTypes, flowEdges, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type ExtraNode } from "./LaneNodes.js";
+import { extraNodeTypes, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type ExtraNode } from "./LaneNodes.js";
+import { orthoEdges } from "./edges.js";
+import { edgeTypes } from "./OrthoEdge.js";
 import { ModuleNode, type ModuleNodeType } from "./ModuleNode.js";
 
 /**
@@ -122,7 +124,8 @@ export function diffGraph(diff: ViewDiff, side: Side, views: ViewSummary[]) {
       data: { name: x.name, link: linkState(x, views), diff: diff.modules[x.id]?.status },
     }),
   );
-  const raw: Edge[] = seq ? seq.edges : flowEdges(view);
+  // Flow edges are routed once the modules are measured (DiffCanvas); sequence messages are coloured here.
+  const raw: Edge[] = seq ? seq.edges : [];
   const edges = raw.map((e) => {
     const id = seq ? String((e.data as { message?: string } | undefined)?.message) : e.id;
     const st = (seq ? diff.messages : diff.connections)[id]?.status;
@@ -135,7 +138,7 @@ export function diffGraph(diff: ViewDiff, side: Side, views: ViewSummary[]) {
       data: { ...e.data, diff: st },
     };
   });
-  return { nodes: [...extras, ...modules], edges };
+  return { nodes: [...extras, ...modules], edges, view, flow: !seq };
 }
 
 export function DiffCanvas(props: {
@@ -147,7 +150,13 @@ export function DiffCanvas(props: {
   onModule?: (id: string) => void;
   testId?: string;
 }) {
-  const { nodes, edges } = useMemo(() => diffGraph(props.diff, props.side, props.views), [props.diff, props.side, props.views]);
+  const graph = useMemo(() => diffGraph(props.diff, props.side, props.views), [props.diff, props.side, props.views]);
+  const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes);
+  useEffect(() => setNodes(graph.nodes), [graph, setNodes]);
+  const edges: Edge[] = useMemo(
+    () => (graph.flow ? orthoEdges(graph.view, nodes, { diff: props.diff.connections }) : graph.edges),
+    [graph, nodes, props.diff],
+  );
   return (
     <div className="sv-diff-canvas" data-testid={props.testId ?? `sv-diff-${props.side}`} data-side={props.side}>
       {props.label && <div className="sv-diff-label">{props.label}</div>}
@@ -155,6 +164,8 @@ export function DiffCanvas(props: {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        onNodesChange={onNodesChange}
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}

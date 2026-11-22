@@ -32,6 +32,31 @@ function LinkIcon() {
   );
 }
 
+const SIDES = [
+  ["top", Position.Top],
+  ["right", Position.Right],
+  ["bottom", Position.Bottom],
+  ["left", Position.Left],
+] as const;
+
+/**
+ * A handle on each of the four sides. Drag from one to another module to connect
+ * them; a connection is drawn from whichever sides face each other (s-<side>
+ * and t-<side> are its ends).
+ */
+export function SideHandles() {
+  return (
+    <>
+      {SIDES.map(([side, pos]) => (
+        <Handle key={`s-${side}`} id={`s-${side}`} type="source" position={pos} className="sv-handle" />
+      ))}
+      {SIDES.map(([side, pos]) => (
+        <Handle key={`t-${side}`} id={`t-${side}`} type="target" position={pos} className="sv-handle sv-handle-target" isConnectableStart={false} />
+      ))}
+    </>
+  );
+}
+
 export function ModuleNode({ id, data, selected }: NodeProps<ModuleNodeType>) {
   const { link, badges } = data;
   const shown = (Object.keys(BADGE) as BadgeKind[]).filter((k) => (badges?.[k] ?? 0) > 0);
@@ -45,7 +70,7 @@ export function ModuleNode({ id, data, selected }: NodeProps<ModuleNodeType>) {
       data-linked={link.kind}
       data-highlight={data.highlight ? "true" : undefined}
     >
-      <Handle type="target" position={Position.Left} />
+      <SideHandles />
       <span className="sv-module-name">{data.name}</span>
       {link.kind === "linked" && (
         <span className="sv-link" data-testid="sv-link-icon" title={link.view.name} aria-label={`Linked to ${link.view.name}`}>
@@ -84,7 +109,6 @@ export function ModuleNode({ id, data, selected }: NodeProps<ModuleNodeType>) {
           })}
         </span>
       )}
-      <Handle type="source" position={Position.Right} />
     </div>
   );
 }

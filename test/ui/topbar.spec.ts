@@ -10,8 +10,8 @@ test("the top bar has the project, the breadcrumb, Docs, Sources, Approvals and 
   await expect(tools).toHaveText(["Docs", "Sources", /^Approvals/, "Settings"]);
   await expect(page.getByTestId("sv-crumbs")).toContainText("High Level");
   for (const name of ["Lasso", "Gaps", "Lanes"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
-  // SV_SHOTS=1 refreshes the picture in docs/shots (used in the PR).
-  if (process.env.SV_SHOTS) await page.screenshot({ path: "docs/shots/topbar-default.png" });
+  // SV_SHOTS=docs/shots refreshes the picture used in the PR.
+  if (process.env.SV_SHOTS) await page.screenshot({ path: `${process.env.SV_SHOTS}/topbar-default.png` });
 });
 
 test("no Gap badges, no lanes, and no Make Gap or Make Feature on a selection", async ({ page }) => {

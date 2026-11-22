@@ -23,11 +23,16 @@ export const ModuleSchema = z.object({
   lane: z.string().min(1).optional(),
 });
 
+/** A point on the canvas (a bend in a connection). */
+export const PointSchema = z.object({ x: z.number(), y: z.number() });
+
 export const ConnectionSchema = z.object({
   id: z.string().min(1),
   from: z.string().min(1),
   to: z.string().min(1),
   label: z.string().optional(),
+  /** Bend points a person placed, in order from `from` to `to`. Left out: routed automatically (orthogonal). */
+  bends: z.array(PointSchema).optional(),
 });
 
 /** A Feature: a named group of modules on one View (made with the lasso). */
@@ -229,6 +234,7 @@ export type MessageKind = z.infer<typeof MessageKindSchema>;
 export type Message = z.infer<typeof MessageSchema>;
 export type Module = z.infer<typeof ModuleSchema>;
 export type Connection = z.infer<typeof ConnectionSchema>;
+export type Point = z.infer<typeof PointSchema>;
 export type Feature = z.infer<typeof FeatureSchema>;
 export type View = z.infer<typeof ViewSchema>;
 export type GapState = z.infer<typeof GapStateSchema>;

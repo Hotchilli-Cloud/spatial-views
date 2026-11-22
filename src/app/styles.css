@@ -1235,3 +1235,105 @@ body,
   font-size: 14px;
   margin: 4px 0;
 }
+
+/* Orthogonal edges: one solid line, one label, bends and segment grips when selected */
+.react-flow__edge .react-flow__edge-path {
+  stroke: var(--sv-edge, #64748b);
+  stroke-width: 1.5;
+}
+.react-flow__edge.selected .react-flow__edge-path,
+.react-flow__edge:focus .react-flow__edge-path {
+  stroke: #2563eb;
+  stroke-width: 2;
+}
+.sv-edge-label {
+  position: absolute;
+  padding: 1px 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  background: #fff;
+  color: #334155;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.sv-edge-label.is-selected {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.sv-edge-label-added {
+  border-color: var(--sv-added-border);
+}
+.sv-edge-label-amended {
+  border-color: var(--sv-amended-border);
+}
+.sv-edge-label-deleted {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+/* Above the selected edge (React Flow lifts it to z-index 1000). */
+.sv-bend,
+.sv-seg-grip {
+  z-index: 1001;
+}
+.sv-bend {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid #2563eb;
+  border-radius: 2px;
+  background: #fff;
+  cursor: move;
+  pointer-events: all;
+}
+.sv-seg-grip {
+  position: absolute;
+  border-radius: 3px;
+  background: #2563eb;
+  opacity: 0.55;
+  pointer-events: all;
+}
+.sv-seg-grip.is-h {
+  width: 18px;
+  height: 6px;
+  cursor: ns-resize;
+}
+.sv-seg-grip.is-v {
+  width: 6px;
+  height: 18px;
+  cursor: ew-resize;
+}
+.sv-seg-grip:hover {
+  opacity: 1;
+}
+
+/* Handles on all four sides: shown on hover, for drawing a connection */
+.sv-module .react-flow__handle.sv-handle {
+  width: 8px;
+  height: 8px;
+  min-width: 0;
+  min-height: 0;
+  border: 1.5px solid #fff;
+  background: #94a3b8;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.sv-module .react-flow__handle.sv-handle-target {
+  pointer-events: none;
+  visibility: hidden;
+}
+.react-flow__node:hover .sv-module .react-flow__handle.sv-handle:not(.sv-handle-target),
+.react-flow__node.selected .sv-module .react-flow__handle.sv-handle:not(.sv-handle-target),
+.react-flow.sv-connecting .sv-module .react-flow__handle.sv-handle:not(.sv-handle-target) {
+  opacity: 1;
+}
+[data-theme="dark"] {
+  --sv-edge: #94a3b8;
+}
+[data-theme="dark"] .sv-edge-label,
+[data-theme="dark"] .sv-bend {
+  background: var(--sv-surface);
+  border-color: #475569;
+  color: var(--sv-text);
+}
