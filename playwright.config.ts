@@ -7,7 +7,7 @@ import { defineConfig, devices } from "@playwright/test";
 process.env.SV_UI_ROOT ??= mkdtempSync(join(tmpdir(), "sv-ui-"));
 
 /** Specs for the features behind SPATIAL_VIEWS_EXPERIMENTAL=1 (Gaps, Features, the lasso). Lanes are always on. */
-const EXPERIMENTAL = [/done-when\.spec/, /canvas\.spec/];
+const EXPERIMENTAL = [/done-when\.spec/, /canvas\.spec/, /icons\.spec/, /theme\.spec/];
 
 // Run `npm run build` first (npm run test:ui does both). Two servers on the same repo:
 // the default app (4399) and the app with the experimental flag on (4396).
