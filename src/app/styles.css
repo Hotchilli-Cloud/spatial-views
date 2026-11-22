@@ -80,12 +80,24 @@ body,
 .sv-module {
   position: relative;
   min-width: 120px;
-  padding: 10px 14px;
-  border: 1px solid #d1d5db;
+  padding: 10px 14px 10px 18px;
+  border: 1.5px solid var(--sv-module-border);
   border-radius: 8px;
   background: #fff;
   font-size: 14px;
   text-align: center;
+}
+/* The colour band down the left edge: the module type's colour token (slate with no type). */
+.sv-module::before {
+  content: "";
+  position: absolute;
+  top: -1.5px;
+  bottom: -1.5px;
+  left: -1.5px;
+  width: 5px;
+  border-radius: 8px 0 0 8px;
+  background: var(--tone, #64748b);
+  pointer-events: none;
 }
 .sv-link {
   position: absolute;
@@ -294,8 +306,8 @@ body,
 /* Modules: selection, Gap highlight, badges */
 .react-flow__node.selected .sv-module,
 .sv-module.is-selected {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgb(37 99 235 / 0.25);
+  border-color: var(--sv-select-ring);
+  box-shadow: 0 0 0 3px var(--sv-select-glow);
 }
 .sv-module.is-highlight {
   border-color: #d97706;
@@ -750,6 +762,11 @@ body,
   --sv-surface: #f9fafb;
   --sv-text: #1f2937;
   --sv-line: #e5e7eb;
+  /* A module's outline: darker than --sv-line, readable on the canvas in either theme. */
+  --sv-module-border: #94a3b8;
+  /* The selected module's ring: pastel blue. */
+  --sv-select-ring: #93c5fd;
+  --sv-select-glow: rgb(147 197 253 / 0.45);
 }
 [data-theme="dark"] {
   --sv-added-border: #4ade80;
@@ -759,6 +776,9 @@ body,
   --sv-surface: #1e293b;
   --sv-text: #e5e7eb;
   --sv-line: #334155;
+  --sv-module-border: #64748b;
+  --sv-select-ring: #93c5fd;
+  --sv-select-glow: rgb(147 197 253 / 0.3);
   color-scheme: dark;
 }
 /* A plain dark theme for the shell, so the diff colours can be checked on it. */
@@ -791,7 +811,6 @@ body,
 }
 [data-theme="dark"] .sv-module {
   background: #1e293b;
-  border-color: #64748b;
   color: var(--sv-text);
 }
 [data-theme="dark"] .react-flow {
@@ -1439,21 +1458,13 @@ body,
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 14px 8px 10px;
-  border-color: var(--tone-border);
+  padding: 8px 14px 8px 14px;
   text-align: left;
   box-sizing: border-box;
 }
 .sv-module.sv-typed .sv-module-name {
   flex: 1;
   font-weight: 500;
-}
-.react-flow__node.selected .sv-module.sv-typed,
-.sv-module.sv-typed.is-selected {
-  border-color: #2563eb;
-}
-[data-theme="dark"] .sv-module.sv-typed {
-  border-color: var(--tone-border);
 }
 
 /* The Toolbox, on the left */
