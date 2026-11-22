@@ -19,6 +19,8 @@ import { canonical, ConflictError, type Kind, type Op, type Storage } from "./st
 
 /** Who saves from the canvas. */
 export const HUMAN = "human";
+/** The app itself (a new project's empty System Overview): not a person, so not approved content. */
+export const APP = "spatial-views";
 
 export const VersionSchema = z.object({
   n: z.number().int().positive(),

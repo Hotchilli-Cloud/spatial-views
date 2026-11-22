@@ -74,3 +74,4 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
 <!-- default -->
 - Draw and pin, nothing else: no reports, no sequence Views, no changes for drift. If the docs and the code disagree, say so in your report; a person decides which is right.
 <!-- /default -->
+- **Approvals**: a new project, and a View or Doc you make that no person has approved yet, take your writes directly. Only a change to approved content waits: then the reply says "pending in Approvals" and nothing is live yet. There is nothing to send. Tell the person what is waiting in Approvals, and check `get_approval` later for the outcome. If nothing changed, nothing waits.

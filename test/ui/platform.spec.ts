@@ -56,11 +56,13 @@ test.beforeAll(async () => {
 
   // pre-audit platform <paths>: the project, its sources, then the drawing.
   await call("create_project", { name: "platform" });
-  // Apply directly (the Approvals flow is covered by approvals.spec.ts).
-  writeFileSync(join(home, "projects", "platform", "settings.json"), JSON.stringify({ ai_changes: "direct", follow: false }));
+  // AI changes need approval (the default), but a new project has nothing approved yet: it is drawn directly.
+  writeFileSync(join(home, "projects", "platform", "settings.json"), JSON.stringify({ ai_changes: "approval", follow: false }));
   for (const s of SOURCES) await call("add_source", { path: join(disk, s) });
   await drawPlatform(call);
   await call("record_audit", { kind: "pre-audit" });
+  const approvals = await call("list_approvals");
+  if (approvals.isError || JSON.parse(approvals.text.split("\n")[0]!).length) throw new Error(`pre-audit on a new project made an Approval: ${approvals.text}`);
 });
 
 test.afterAll(async () => {

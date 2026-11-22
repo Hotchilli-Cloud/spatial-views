@@ -85,6 +85,11 @@ export class ApprovalStore {
     return clean;
   }
 
+  /** Drop an Approval that holds nothing any more (no-op when it was never saved). */
+  async remove(id: string): Promise<void> {
+    if (await this.ref.storage.get("approval", this.ref.project, this.check(id))) await this.ref.storage.delete("approval", this.ref.project, id);
+  }
+
   /** Newest first. */
   async list(): Promise<Approval[]> {
     const out: Approval[] = [];
@@ -222,6 +227,13 @@ export class Staging implements Stage {
     return c ? { value: c.after } : undefined;
   }
 
+  async pending(target: ChangeTarget, ref: string): Promise<boolean> {
+    const holds = (p: Approval) => p.status === "pending" && p.changes.some((x) => x.target === target && x.ref === ref);
+    const mine = await this.current();
+    if (mine && holds(mine)) return true;
+    return (await this.store.list()).some(holds);
+  }
+
   async all(target: ChangeTarget) {
     const p = await this.current();
     return (p?.changes ?? []).filter((x) => x.target === target).map((x) => ({ ref: x.ref, value: x.after }));
@@ -262,6 +274,12 @@ export class Staging implements Stage {
     // Made then removed, or put back as it was: nothing left to review.
     if ((c.before === null && c.after === null) || same(c.before, c.after)) p.changes = p.changes.filter((x) => x !== c);
     p.title = approvalTitle(p.author, p.changes);
+    // Nothing left to review: no Approval (an audit that changes nothing makes nothing).
+    if (!p.changes.length) {
+      await this.store.remove(p.id);
+      this.pendingId = null;
+      return;
+    }
     const saved = await this.store.save(p);
     this.lastId = saved.id;
     this.onWrite?.(saved, c);
