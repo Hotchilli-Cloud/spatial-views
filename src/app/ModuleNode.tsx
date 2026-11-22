@@ -17,7 +17,7 @@ export type ModuleNodeData = {
   /** In an approval's picture: new, amended or deleted. */
   diff?: DiffStatus;
   /** Its module type: the icon, colour token and size it is drawn with. */
-  kind?: { name: string; icon: string; color: string; w: number; h: number };
+  kind?: { name: string; icon: string; icon_svg?: string; color: string; w: number; h: number };
 };
 export type ModuleNodeType = Node<ModuleNodeData, "module">;
 
@@ -71,7 +71,7 @@ export function ModuleNode({ id, data, selected }: NodeProps<ModuleNodeType>) {
       <SideHandles />
       {data.kind && (
         <span className="sv-type-icon" title={data.kind.name}>
-          <TypeIcon name={data.kind.icon} size={15} />
+          <TypeIcon name={data.kind.icon} {...(data.kind.icon_svg ? { src: data.kind.icon_svg } : {})} size={15} />
         </span>
       )}
       <span className="sv-module-name">{data.name}</span>

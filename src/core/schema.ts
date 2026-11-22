@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TypeEntrySchema, ToolboxFileSchema } from "./types.js";
 
 /**
  * The data in `.spatial/`, one JSON file per View and per Gap, plus pins.json.
@@ -220,6 +221,8 @@ export const SettingsSchema = z.object({
   ai_changes: z.enum(["approval", "direct"]).default("approval"),
   /** The canvas opens the View the AI is changing and shows the change as it happens. */
   follow: z.boolean().default(true),
+  /** Toolbox ids turned off for this project (they leave the canvas's bar; modules of their types still draw). */
+  disabled_toolboxes: z.array(z.string()).default([]),
 });
 
 export type ChangeTarget = z.infer<typeof ChangeTargetSchema>;
@@ -285,5 +288,7 @@ export function jsonSchemas(): Record<string, object> {
     project: one("project", "Spatial Views: a project and its sources (~/.spatial-views/projects/<slug>/project.json)", ProjectSchema),
     approval: one("approval", "Spatial Views: an Approval: one agent run's pending AI changes (<data>/approvals/<id>.json)", ApprovalSchema),
     settings: one("settings", "Spatial Views: a project's settings (<data>/settings.json)", SettingsSchema),
+    toolbox: one("toolbox", "Spatial Views: a toolbox (toolboxes/<id>.yaml): its module types and doc types", ToolboxFileSchema),
+    type: one("type", "Spatial Views: a module type, as written in a toolbox's types list", TypeEntrySchema),
   };
 }

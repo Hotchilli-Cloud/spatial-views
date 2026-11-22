@@ -42,7 +42,20 @@ import { PROJECT_TOOL_NAMES, registerProjectTools } from "./project-tools.js";
 import { parseSkill, skillNames, skillText } from "../core/skills.js";
 import { experimental } from "../core/flags.js";
 import { afterAiChange, layoutView, typeSizes } from "../core/layout.js";
-import { checkProperties, ColorTokenSchema, createDocType, createType, findType, loadToolbox, loadTypes, PropertyDefSchema } from "../core/types.js";
+import {
+  checkProperties,
+  ColorTokenSchema,
+  createToolbox,
+  createType,
+  DocEntrySchema,
+  findType,
+  IconSchema,
+  leanType,
+  loadToolbox,
+  PropertyDefSchema,
+  TypeEntrySchema,
+  userToolboxDir,
+} from "../core/types.js";
 import { createDoc } from "../core/newdoc.js";
 
 /**
@@ -99,8 +112,10 @@ export const TOOL_NAMES = [
   "link_module",
   "unlink_module",
   "layout_view",
+  "list_toolboxes",
   "list_types",
   "create_type",
+  "create_toolbox",
   "create_doc",
   "create_gap",
   "list_gaps",
@@ -189,6 +204,9 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   /** The active project's data (staged); refuses with "pick a project" until one is in use. */
   const sp = () => ws().spatial;
   const staging = () => stagings.get(ws().spatial.dataDir)!.staging;
+  /** The toolboxes: built-in, the user's (in this session's home folder), the project's. */
+  const toolboxes = () => loadToolbox(sp().dataDir, { user: userToolboxDir(session.home.dir) });
+  const loadTypes = async () => (await toolboxes()).types;
 
   // Every tool runs with its name in `call`; a reply to a staged write says so.
   const register = server.registerTool.bind(server);
@@ -208,12 +226,12 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   const editView = async (ref: string, change: (v: View) => View, layout?: "auto" | "keep", fresh?: Set<string>) => {
     const v = resolveView(await sp().views.listViews(), ref);
     const next = change(v);
-    const sizes = typeSizes(next, await loadTypes(sp().dataDir));
+    const sizes = typeSizes(next, await loadTypes());
     return sp().views.save(await afterAiChange(next, layout, fresh, { sizes }));
   };
   /** A module type by id or name, and its property values checked against it. */
   const typed = async (type: string | undefined, properties: Record<string, string | number | boolean> | undefined) => {
-    const t = type ? findType(await loadTypes(sp().dataDir), type) : undefined;
+    const t = type ? findType(await loadTypes(), type) : undefined;
     return { type: t?.id, properties: properties ? checkProperties(t, properties) : undefined, def: t };
   };
 
@@ -510,46 +528,104 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   );
 
   server.registerTool(
+    "list_toolboxes",
+    {
+      description:
+        "List the toolboxes (one icon each on the canvas's right-hand bar): Software, Cloud, AWS, Azure, Docs and " +
+        "any of the user's (~/.spatial-views/toolboxes) or the project's (<project>/toolboxes). Each has its id, name, " +
+        "icon, where it came from (built-in, user, project), its files, whether Settings has it on, and its type ids. " +
+        "errors lists problems in toolbox files, by file and line.",
+    },
+    async () =>
+      guard(async () => {
+        const tb = await toolboxes();
+        return json({
+          toolboxes: tb.toolboxes.map(({ types, docs, icon_svg: _svg, ...t }) => ({ ...t, types: types.map((x) => x.id), docs: docs.map((x) => x.id) })),
+          errors: tb.errors,
+        });
+      }),
+  );
+
+  server.registerTool(
     "list_types",
     {
       description:
-        "List the Toolbox: module types (id, name, lucide icon, colour, default size, properties with name, type, " +
-        "default, options) and doc types (id, name, icon, folder, markdown template: PRD, SDD, MDD, Feature doc, " +
-        "ADR, Runbook, Plain doc), in their Toolbox groups. Use a module type's id in add_module, a doc type's in create_doc.",
+        "List the module types (id, name, icon, colour, default size, properties with name, type, default, options) " +
+        "and doc types (id, name, icon, folder, markdown template), each with its toolbox. Use a module type's id in " +
+        "add_module, a doc type's in create_doc. toolbox narrows it to one toolbox (e.g. aws).",
+      inputSchema: { toolbox: z.string().optional().describe("a toolbox id from list_toolboxes") },
     },
-    async () => guard(async () => json(await loadToolbox(sp().dataDir))),
+    async ({ toolbox }) =>
+      guard(async () => {
+        const tb = await toolboxes();
+        if (toolbox && !tb.toolboxes.some((t) => t.id === toolbox))
+          throw new UserError(`no toolbox ${toolbox} (have: ${tb.toolboxes.map((t) => t.id).join(", ")})`);
+        const pick = <T extends { toolbox: string; icon_svg?: string }>(xs: T[]) => xs.filter((x) => !toolbox || x.toolbox === toolbox).map(leanType);
+        return json({ types: pick(tb.types), docs: pick(tb.docs) });
+      }),
   );
 
   server.registerTool(
     "create_type",
     {
       description:
-        "Add a type to the project, or replace one by id. kind module (default): types/<id>.yaml, used by add_module. " +
-        "kind doc: types/docs/<id>.yaml with a markdown template ({{title}}, {{module}}, {{view}}, {{date}}), used by " +
-        "create_doc. It shows in the Toolbox (under group; else Custom for modules, Docs for docs) and in list_types.",
+        "Make a type for the user, or change one by id, in a toolbox. It is written to the project's " +
+        "toolboxes/<toolbox>.yaml (a built-in toolbox id such as aws or software extends that toolbox; a new id makes a " +
+        "new toolbox). kind module (default): used by add_module. kind doc: a markdown template ({{title}}, {{module}}, " +
+        "{{view}}, {{date}}), used by create_doc. Start a new type's id with its toolbox's id (gcp-run). It shows on " +
+        "the canvas's bar and in list_types at once.",
       inputSchema: {
+        toolbox: z.string().optional().describe("the toolbox id (default: custom for a module type, docs for a doc type)"),
         kind: z.enum(["module", "doc"]).optional(),
         name: z.string().min(1),
         id: z.string().optional().describe("lower-case id; made from the name if left out"),
         description: z.string().optional(),
-        icon: z.string().optional().describe("a lucide icon name, e.g. server, database, cloud, cpu (lucide.dev/icons)"),
+        icon: IconSchema.optional(),
         color: ColorTokenSchema.optional(),
         size: z.object({ w: z.number(), h: z.number() }).optional().describe("module types only"),
         properties: z.array(PropertyDefSchema).optional().describe("module types only"),
         template: z.string().optional().describe("doc types only: the new doc's markdown"),
         folder: z.string().optional().describe("doc types only: where new docs go (default docs)"),
         title: z.string().optional().describe("doc types only: the default title, e.g. '{{module}} {{type}}'"),
-        group: z.string().optional().describe("the Toolbox group to put it in"),
+        scope: z.enum(["project", "user"]).optional().describe("project (default): this project's toolboxes. user: every project's"),
       },
     },
-    async ({ kind, template, folder, title, size, properties, ...input }) =>
+    async ({ kind, scope, template, folder, title, size, properties, ...input }) =>
       guard(async () => {
-        if (kind === "doc") {
-          if (size || properties) throw new UserError("size and properties are for module types; a doc type has a template");
-          return json(await createDocType(sp().dataDir, { ...input, ...(template ? { template } : {}), ...(folder ? { folder } : {}), ...(title ? { title } : {}) }));
-        }
-        if (template || folder || title) throw new UserError("template, folder and title are for doc types (kind: doc)");
-        return json(await createType(sp().dataDir, { ...input, ...(size ? { size } : {}), ...(properties ? { properties } : {}) }));
+        if (kind === "doc" && (size || properties)) throw new UserError("size and properties are for module types; a doc type has a template");
+        if (kind !== "doc" && (template || folder || title)) throw new UserError("template, folder and title are for doc types (kind: doc)");
+        const extra = kind === "doc" ? { template, folder, title } : { size, properties };
+        const made = await createType(sp().dataDir, { ...input, ...extra } as never, {
+          kind: kind ?? "module",
+          ...(scope === "user" ? { dir: userToolboxDir(session.home.dir) } : {}),
+        });
+        return json(made);
+      }),
+  );
+
+  server.registerTool(
+    "create_toolbox",
+    {
+      description:
+        "Make a new toolbox for the user (a new icon on the canvas's bar), with its module types and doc types, in " +
+        "the project's toolboxes/<id>.yaml (scope user: ~/.spatial-views/toolboxes). Types are as in create_type, each " +
+        "with an id (start it with the toolbox id). To add types to a toolbox that already exists, use create_type.",
+      inputSchema: {
+        name: z.string().min(1),
+        id: z.string().optional().describe("lower-case id; made from the name if left out"),
+        icon: IconSchema.optional(),
+        description: z.string().optional(),
+        order: z.number().optional().describe("place on the bar, lower first (Software 10, Cloud 20, AWS 30, Azure 40, Docs 90; default 100)"),
+        types: z.array(TypeEntrySchema).optional(),
+        docs: z.array(DocEntrySchema).optional(),
+        scope: z.enum(["project", "user"]).optional(),
+      },
+    },
+    async ({ scope, ...input }) =>
+      guard(async () => {
+        const made = await createToolbox(sp().dataDir, input, scope === "user" ? { dir: userToolboxDir(session.home.dir) } : {});
+        const tb = (await toolboxes()).toolboxes.find((t) => t.id === made.id);
+        return json({ ...made, types: tb?.types.map((t) => t.id) ?? [], docs: tb?.docs.map((t) => t.id) ?? [] });
       }),
   );
 
@@ -575,6 +651,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         const hit = module ? resolveModule(all, module, view) : null;
         const v = hit?.view ?? (view ? resolveView(all, view) : undefined);
         const made = await createDoc(sp(), {
+          dirs: { user: userToolboxDir(session.home.dir) },
           type,
           ...(title ? { title } : {}),
           ...(path ? { path } : {}),
@@ -598,7 +675,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       guard(async () => {
         const v = resolveView(await sp().views.listViews(), view);
         if (v.kind === "sequence") throw new UserError(`${v.id} is a sequence View: its participants are laid out left to right already`);
-        const sizes = typeSizes(v, await loadTypes(sp().dataDir));
+        const sizes = typeSizes(v, await loadTypes());
         const laid = await sp().views.save({ ...(await layoutView(v, { sizes, ...(direction ? { direction } : {}) })), auto_layout: true });
         return text(`laid out ${laid.modules.length} modules on ${laid.id}`);
       }),

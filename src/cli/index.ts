@@ -11,6 +11,8 @@ import { findWindowsHome, IDES, setup, type Ide } from "../core/setup.js";
 import { ViewWatcher } from "../core/watch.js";
 import { VERSION } from "../core/version.js";
 import { jsonSchemas } from "../core/schema.js";
+import { checkToolboxFiles, formatError, loadToolbox, newToolboxFile, projectToolboxDir, userToolboxDir } from "../core/types.js";
+import { UserError } from "../core/errors.js";
 import { detectWsl, init, writeGenerated } from "../core/skills.js";
 
 const HELP = `spatial-views ${VERSION}
@@ -26,7 +28,16 @@ Usage:
                                (what setup writes). Without it: the repo in --dir, or here
   npx spatial-views init       one repo as its own project: the Skills and MCP config in this repo
                                (--cursor / --claude / --windsurf for one; --force)
-  npx spatial-views schema     write the JSON Schemas for the data files to ./schema
+  npx spatial-views schema     write the JSON Schemas (data files, toolbox and type YAML) to ./schema
+                               (--out <dir>)
+  npx spatial-views toolbox new <name>
+                               scaffold toolboxes/<name>.yaml: in this repo's .spatial/ (else your
+                               home folder); --user for ~/.spatial-views/toolboxes, --out <dir> for any
+  npx spatial-views toolbox check [file...]
+                               check toolbox YAML (default: this project's and your own); errors
+                               name the file and line
+  npx spatial-views toolbox list
+                               the toolboxes in load order: built-in, user, project
 
 Options:
   --port <n>                   canvas port (default 4317)
@@ -62,6 +73,52 @@ function exitNow(code = 0): void {
   process.stdout.write("", () => process.exit(code));
 }
 
+/** The flag's value (`--out x`), or undefined. */
+const flag = (a: string[], name: string) => {
+  const i = a.indexOf(name);
+  return i >= 0 && a[i + 1] && !a[i + 1]!.startsWith("--") ? a[i + 1] : undefined;
+};
+
+/** spatial-views toolbox new | check | list. The repo here (or --dir) is the project when it has .spatial/. */
+async function runToolbox(a: string[]): Promise<number> {
+  const repoData = join(root, ".spatial");
+  const hasRepo = !!(await stat(repoData).catch(() => null))?.isDirectory();
+  const project = hasRepo ? repoData : null;
+  try {
+    if (a[0] === "new") {
+      const name = a.slice(1).find((x, i, all) => !x.startsWith("--") && !["--out", "--dir"].includes(all[i - 1] ?? ""));
+      if (!name) throw new UserError("usage: spatial-views toolbox new <name> [--user | --out <dir>]");
+      const out = flag(a, "--out");
+      const dir = out ? resolve(out) : a.includes("--user") || !project ? userToolboxDir() : projectToolboxDir(project);
+      const file = await newToolboxFile(dir, name);
+      console.log(`wrote ${file}\ncheck it: spatial-views toolbox check ${file}`);
+      return 0;
+    }
+    if (a[0] === "check") {
+      const files = a.slice(1).filter((x, i, all) => !x.startsWith("--") && all[i - 1] !== "--dir");
+      const { toolbox, errors } = files.length
+        ? await checkToolboxFiles(files)
+        : await loadToolbox(project).then((t) => ({ toolbox: t, errors: t.errors }));
+      for (const e of errors) console.error(formatError(e));
+      const ok = toolbox.toolboxes.filter((t) => files.length === 0 || t.files.some((f) => files.map((x) => resolve(x)).includes(f)));
+      for (const t of ok) console.log(`${t.id}: ${t.types.length} types, ${t.docs.length} doc types (${t.files.join(", ")})`);
+      console.log(errors.length ? `${errors.length} problem${errors.length === 1 ? "" : "s"}` : "ok");
+      return errors.length ? 1 : 0;
+    }
+    if (a[0] === "list") {
+      const t = await loadToolbox(project);
+      for (const x of t.toolboxes) console.log(`${x.enabled ? " " : "-"} ${x.id.padEnd(12)} ${x.name.padEnd(14)} ${String(x.types.length + x.docs.length).padStart(3)} types  ${x.source}`);
+      for (const e of t.errors) console.error(formatError(e));
+      return 0;
+    }
+    throw new UserError("usage: spatial-views toolbox new <name> | check [file...] | list");
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    console.error(e.message);
+    return 1;
+  }
+}
+
 async function runMcp(root: string, global: boolean): Promise<void> {
   const server = createServer(global ? { global: true } : { root });
   // The client closing stdin is the end of the session: close and exit 0.
@@ -78,7 +135,7 @@ async function runMcp(root: string, global: boolean): Promise<void> {
 
 function runApp(port: number, session: Session, label: string): void {
   const appDir = fileURLToPath(new URL("../app/", import.meta.url));
-  const api = createApiHandler(session, (sp) => ViewWatcher.forData(sp.dataDir, sp.localDir));
+  const api = createApiHandler(session, (sp) => ViewWatcher.forData(sp.dataDir, sp.localDir, undefined, userToolboxDir(session.home.dir)));
   const server = createHttpServer(async (req, res) => {
     if (await api(req, res)) return;
     const urlPath = decodeURIComponent((req.url ?? "/").split("?")[0] ?? "/");
@@ -152,6 +209,8 @@ async function main(): Promise<"stay" | void> {
   } else if (args[0] === "schema") {
     const o = args.indexOf("--out");
     await writeSchemas(resolve(o >= 0 && args[o + 1] ? args[o + 1]! : "schema"));
+  } else if (args[0] === "toolbox") {
+    process.exitCode = await runToolbox(args.slice(1));
   } else if (args[0] === "mcp") {
     await runMcp(root, args.includes("--global"));
     return "stay";

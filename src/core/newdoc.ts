@@ -5,7 +5,7 @@ import { UserError } from "./errors.js";
 import { resolveDocPath, ProjectStore } from "./project.js";
 import type { Module, Pin, View } from "./schema.js";
 import type { Spatial } from "./storage.js";
-import { fillTemplate, findDocType, loadDocTypes, slug, type DocType } from "./types.js";
+import { fillTemplate, findDocType, loadDocTypes, slug, type DocType, type ToolboxDirs } from "./types.js";
 
 export interface NewDoc {
   /** The doc's path, as pins and the Docs panel use it. */
@@ -19,16 +19,16 @@ export interface NewDoc {
 const exists = async (abs: string) => !!(await stat(abs).catch(() => null));
 
 /**
- * Make a doc from a doc type's template (types/docs/*.yaml) and pin it to a
+ * Make a doc from a doc type's template (a toolbox's docs) and pin it to a
  * module or a View. In a repo it goes in the type's folder (docs/ by default),
  * named from the title; in a project (home mode) it goes in the project's
  * reports. An existing file is never overwritten: the name gets -2, -3...
  */
 export async function createDoc(
   spatial: Spatial,
-  input: { type: string; title?: string; path?: string; view?: View; module?: Module },
+  input: { type: string; title?: string; path?: string; view?: View; module?: Module; dirs?: ToolboxDirs },
 ): Promise<NewDoc> {
-  const type = findDocType(await loadDocTypes(spatial.dataDir), input.type);
+  const type = findDocType(await loadDocTypes(spatial.dataDir, input.dirs), input.type);
   const owner = input.module?.name ?? input.view?.name ?? "";
   const title =
     input.title?.trim() ||

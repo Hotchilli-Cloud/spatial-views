@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/toolbox.schema.json",
+  "title": "Spatial Views: a toolbox (toolboxes/<id>.yaml): its module types and doc types",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "default: the file name. The same id in a later file (user, project) overrides or extends this toolbox",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "name": {
+      "description": "the toolbox's name on the bar (default: from the id)",
+      "type": "string",
+      "minLength": 1
+    },
+    "icon": {
+      "type": "string",
+      "pattern": "^(lucide:[a-z0-9]+(-[a-z0-9]+)*|\\.\\/([A-Za-z0-9_ -]+\\/)*[A-Za-z0-9_ .-]+\\.svg|[a-z0-9]+(-[a-z0-9]+)*)$",
+      "description": "lucide:<name> (https://lucide.dev/icons), or ./icons/<file>.svg relative to this YAML file"
+    },
+    "description": {
+      "type": "string"
+    },
+    "order": {
+      "type": "number"
+    },
+    "types": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$",
+            "description": "unique across toolboxes; prefix it with the toolbox id (aws-ec2, gcp-run)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string",
+            "pattern": "^(lucide:[a-z0-9]+(-[a-z0-9]+)*|\\.\\/([A-Za-z0-9_ -]+\\/)*[A-Za-z0-9_ .-]+\\.svg|[a-z0-9]+(-[a-z0-9]+)*)$",
+            "description": "lucide:<name> (https://lucide.dev/icons), or ./icons/<file>.svg relative to this YAML file"
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "slate",
+              "gray",
+              "blue",
+              "indigo",
+              "violet",
+              "pink",
+              "red",
+              "orange",
+              "amber",
+              "green",
+              "teal",
+              "cyan"
+            ]
+          },
+          "size": {
+            "type": "object",
+            "properties": {
+              "w": {
+                "type": "number",
+                "minimum": 60,
+                "maximum": 600
+              },
+              "h": {
+                "type": "number",
+                "minimum": 28,
+                "maximum": 400
+              }
+            },
+            "required": [
+              "w",
+              "h"
+            ],
+            "additionalProperties": false
+          },
+          "properties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "type": {
+                  "default": "string",
+                  "type": "string",
+                  "enum": [
+                    "string",
+                    "text",
+                    "number",
+                    "boolean",
+                    "enum",
+                    "url"
+                  ]
+                },
+                "default": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "docs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string",
+            "pattern": "^(lucide:[a-z0-9]+(-[a-z0-9]+)*|\\.\\/([A-Za-z0-9_ -]+\\/)*[A-Za-z0-9_ .-]+\\.svg|[a-z0-9]+(-[a-z0-9]+)*)$",
+            "description": "lucide:<name> (https://lucide.dev/icons), or ./icons/<file>.svg relative to this YAML file"
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "slate",
+              "gray",
+              "blue",
+              "indigo",
+              "violet",
+              "pink",
+              "red",
+              "orange",
+              "amber",
+              "green",
+              "teal",
+              "cyan"
+            ]
+          },
+          "folder": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+(\\/[A-Za-z0-9_-]+)*$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "template": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

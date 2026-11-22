@@ -1,0 +1,111 @@
+# yaml-language-server: $schema=../schema/toolbox.schema.json
+# The Docs toolbox: doc types. Each template may use {{title}}, {{module}}, {{view}} and {{date}}.
+name: Docs
+order: 90
+icon: lucide:file-text
+description: "Doc types: drop one on a module to make the doc from its template and pin it there."
+docs:
+  - id: prd
+    name: PRD
+    description: Product requirements - what we build and why.
+    icon: lucide:clipboard-list
+    template: |
+      # {{title}}
+
+      ## Problem
+
+      ## Who it is for
+
+      ## What we build
+
+      ## Out of scope
+
+      ## Done when
+  - id: sdd
+    name: SDD
+    description: Software design - how the system is put together.
+    icon: lucide:file-code
+    template: |
+      # {{title}}
+
+      ## Context
+
+      ## Design
+
+      ## Interfaces
+
+      ## Data
+
+      ## Risks and open questions
+  - id: mdd
+    name: MDD
+    description: Module design - one module's components, stores, APIs and rules.
+    icon: lucide:layers
+    template: |
+      # {{title}}
+
+      Module: {{module}}
+
+      ## Responsibilities
+
+      ## Components
+
+      ## Stores
+
+      ## APIs
+
+      ## Rules
+
+      ## Required state
+  - id: feature
+    name: Feature doc
+    description: One feature - the user story, the flow and the done-when.
+    icon: lucide:puzzle
+    template: |
+      # {{title}}
+
+      ## Story
+      As a ..., I want ..., so that ...
+
+      ## Flow
+
+      ## Done when
+  - id: adr
+    name: ADR
+    description: An architecture decision record.
+    icon: lucide:scale
+    folder: docs/adr
+    template: |
+      # {{title}}
+
+      Date: {{date}}
+      Status: proposed
+
+      ## Context
+
+      ## Decision
+
+      ## Consequences
+  - id: runbook
+    name: Runbook
+    description: How to run, check and recover it.
+    icon: lucide:book-open
+    template: |
+      # {{title}}
+
+      ## What it is
+
+      ## How to check it is healthy
+
+      ## Alerts and what to do
+
+      ## Recover
+
+      ## Contacts
+  - id: plain
+    name: Plain doc
+    description: A blank doc.
+    title: "{{module}} notes"
+    icon: lucide:file-text
+    template: |
+      # {{title}}

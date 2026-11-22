@@ -1,9 +1,0 @@
-name: Service
-description: A backend service or worker you run.
-icon: server
-color: blue
-size: { w: 170, h: 48 }
-properties:
-  - { name: language, type: enum, options: [TypeScript, Python, Go, Java, C#, Rust, Other] }
-  - { name: runtime, type: string, label: Runtime or host }
-  - { name: repo, type: url, label: Repository }

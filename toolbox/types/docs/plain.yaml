@@ -1,6 +1,0 @@
-name: Plain doc
-description: A blank doc.
-title: "{{module}} notes"
-icon: file-text
-template: |
-  # {{title}}

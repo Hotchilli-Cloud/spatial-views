@@ -1,6 +1,7 @@
 import { watch, type FSWatcher } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { projectToolboxDir, userToolboxDir } from "./types.js";
 
 /**
  * What changed in `.spatial/`: a View, Gap or approval file (by id), the pin
@@ -20,6 +21,7 @@ interface Channel {
 }
 
 const jsonId = (f: string) => (f.endsWith(".json") ? f.slice(0, -5) : null);
+const yamlId = (f: string) => (/\.ya?ml$/.test(f) ? f.replace(/\.ya?ml$/, "") : null);
 const only = (name: string, id: string) => (f: string) => (f === name ? id : null);
 
 /**
@@ -54,7 +56,7 @@ export class ViewWatcher {
   }
 
   /** Watch one project's data folder (views/, gaps/, pins.json) and its local hand-off folder. */
-  static forData(dataDir: string, localDir: string, pollMs?: number): ViewWatcher {
+  static forData(dataDir: string, localDir: string, pollMs?: number, userDir?: string): ViewWatcher {
     return new ViewWatcher(
       [
         { type: "view", dir: join(dataDir, "views"), match: jsonId },
@@ -63,9 +65,9 @@ export class ViewWatcher {
         { type: "open", dir: localDir, match: only("open.json", "open") },
         { type: "approval", dir: join(dataDir, "approvals"), match: jsonId },
         { type: "settings", dir: dataDir, match: only("settings.json", "settings") },
-        { type: "types", dir: join(dataDir, "types"), match: (f) => (f.endsWith(".yaml") ? f.slice(0, -5) : null) },
-        { type: "types", dir: join(dataDir, "types", "docs"), match: (f) => (f.endsWith(".yaml") ? `docs/${f.slice(0, -5)}` : null) },
-        { type: "types", dir: dataDir, match: only("toolbox.yaml", "toolbox") },
+        // The project's toolboxes and the user's (~/.spatial-views/toolboxes).
+        { type: "types", dir: projectToolboxDir(dataDir), match: yamlId },
+        { type: "types", dir: userDir ?? userToolboxDir(), match: yamlId },
       ],
       pollMs,
     );

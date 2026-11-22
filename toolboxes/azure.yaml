@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=../schema/toolbox.schema.json
+# The Azure toolbox. Icons are lucide; the official Azure icons are not bundled (their terms limit
+# redistribution). To use them, download them yourself and point each type at the SVG:
+# see "Use the official AWS or Azure icons" in the README.
+name: Azure
+order: 40
+icon: lucide:cloudy
+description: Microsoft Azure.
+types:
+  - { id: azure-vm, name: Virtual Machine, description: "Virtual servers.", icon: "lucide:cpu", color: blue, size: { w: 180, h: 48 },
+      properties: [{ name: size, type: string, default: Standard_D2s_v5 }, { name: os, type: enum, label: OS, options: [Linux, Windows], default: Linux }] }
+  - { id: azure-functions, name: Functions, description: "Functions run on events.", icon: "lucide:square-function", color: blue,
+      properties: [{ name: runtime, type: enum, options: [Node.js, Python, .NET, Java, PowerShell, Other], default: Node.js }, { name: plan, type: enum, options: [Consumption, Flex Consumption, Premium, Dedicated], default: Flex Consumption }] }
+  - { id: azure-app-service, name: App Service, description: "Managed web apps and APIs.", icon: "lucide:app-window", color: blue,
+      properties: [{ name: plan, type: string, label: App Service plan }, { name: runtime, type: string }] }
+  - { id: azure-aks, name: AKS, description: "Managed Kubernetes.", icon: "lucide:ship", color: blue,
+      properties: [{ name: version, type: string, label: Kubernetes version }, { name: node_pools, type: text, label: Node pools }] }
+  - { id: azure-container-apps, name: Container Apps, description: "Serverless containers.", icon: "lucide:container", color: blue, size: { w: 180, h: 48 },
+      properties: [{ name: image, type: string }, { name: min_replicas, type: number, label: Min replicas, default: 0 }] }
+  - { id: azure-blob, name: Blob Storage, description: "Object storage in containers.", icon: "lucide:archive", color: green,
+      properties: [{ name: account, type: string, label: Storage account }, { name: tier, type: enum, options: [Hot, Cool, Cold, Archive], default: Hot }] }
+  - { id: azure-sql, name: Azure SQL, description: "Managed SQL Server databases.", icon: "lucide:database", color: teal,
+      properties: [{ name: tier, type: string, default: General Purpose }] }
+  - { id: azure-cosmos-db, name: Cosmos DB, description: "Globally distributed NoSQL.", icon: "lucide:earth", color: teal,
+      properties: [{ name: api, type: enum, label: API, options: [NoSQL, MongoDB, PostgreSQL, Cassandra, Gremlin, Table], default: NoSQL }] }
+  - { id: azure-service-bus, name: Service Bus, description: "Queues and topics.", icon: "lucide:list-ordered", color: pink,
+      properties: [{ name: entity, type: enum, options: [Queue, Topic], default: Queue }] }
+  - { id: azure-event-grid, name: Event Grid, description: "Event routing.", icon: "lucide:workflow", color: pink,
+      properties: [{ name: topic, type: string }] }
+  - { id: azure-api-management, name: API Management, description: "The API gateway and developer portal.", icon: "lucide:door-open", color: violet, size: { w: 180, h: 48 },
+      properties: [{ name: tier, type: enum, options: [Consumption, Developer, Basic, Standard, Premium], default: Standard }] }
+  - { id: azure-front-door, name: Front Door, description: "Global entry point, CDN and WAF.", icon: "lucide:globe", color: violet,
+      properties: [{ name: waf, type: boolean, label: WAF, default: true }] }
+  - { id: azure-entra-id, name: Entra ID, description: "Identity, sign-in and app registrations.", icon: "lucide:shield-check", color: red,
+      properties: [{ name: tenant, type: string }] }
+  - { id: azure-key-vault, name: Key Vault, description: "Secrets, keys and certificates.", icon: "lucide:key-round", color: red,
+      properties: [{ name: vault, type: string }] }
+  - { id: azure-monitor, name: Monitor, description: "Logs, metrics, Application Insights and alerts.", icon: "lucide:activity", color: pink,
+      properties: [{ name: workspace, type: string, label: Log Analytics workspace }] }
+  - { id: azure-vnet, name: VNet, description: "A virtual network and its subnets.", icon: "lucide:network", color: violet,
+      properties: [{ name: cidr, type: string, label: CIDR, default: 10.0.0.0/16 }, { name: region, type: string, default: uksouth }] }

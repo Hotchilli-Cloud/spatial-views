@@ -49,7 +49,7 @@ Use the `spatial-views` MCP tools. The sources are only read: never write, move 
 <!-- /default -->
 
 ## Rules
-- **Types**: `list_types` once, then give each module the `type` that fits (Frontend, API, Service, Auth, Database, Queue, External, or a project type) and fill in the properties you know. A doc for a module (PRD, SDD, MDD, Feature doc, ADR, Runbook, Plain doc) is `create_doc` with its doc type, which pins it there. If none fits, say so; only `create_type` when a person asks.
+- **Types**: `list_toolboxes` once (Software, Cloud, AWS, Azure, Docs, and any of the user's or the project's), then `list_types` for the toolboxes that fit the system (`toolbox: aws` for an AWS system) and give each module the `type` that fits (Service, API, Database, Queue, Worker, Gateway..., or aws-lambda, azure-functions...) and fill in the properties you know. A doc for a module (PRD, SDD, MDD, Feature doc, ADR, Runbook, Plain doc) is `create_doc` with its doc type, which pins it there. If none fits, say so; only `create_type` or `create_toolbox` when a person asks.
 - Leave out `x` and `y` on `add_module`: the layout places each module as you draw. Never call `layout_view` unless a person asks.
 - Draw only what the code, docs or diagrams show. If you infer something, say so in the module's `description`.
 - Use names a person would use, not file names. Keep each View to 3 to 12 modules.

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { DocType, ModuleType, Toolbox as ToolboxData, ToolboxGroup } from "../core/types.js";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { DocType, ModuleType, Toolbox as ToolboxData, ToolboxInfo } from "../core/types.js";
 import { TypeIcon } from "./TypeIcon.js";
 
 /** The drag payload for a module type: its id. */
@@ -8,9 +8,9 @@ export const TYPE_MIME = "application/x-spatial-views-type";
 export const DOC_MIME = "application/x-spatial-views-doc";
 
 /**
- * The Toolbox: a slim icon bar on the right of the canvas, one icon per group
- * (toolbox.yaml). Click an icon and a flyout beside the bar lists the group's
- * module types and doc types. Drag one onto the canvas (a doc type onto a
+ * The Toolbox: a slim icon bar on the right of the canvas, one icon per toolbox
+ * (toolboxes/*.yaml, the ones Settings has on). Click an icon and a flyout
+ * beside the bar lists its module types and doc types. Drag one onto the canvas (a doc type onto a
  * module), or click it to add it in the middle (a doc goes on the selected
  * module, else on the View).
  */
@@ -38,27 +38,28 @@ export function Toolbox(props: {
     };
   }, [open]);
 
-  const groups = props.toolbox?.groups ?? [];
-  const group = groups.find((g) => g.name === open);
+  const groups = (props.toolbox?.toolboxes ?? []).filter((t) => t.enabled && (t.types.length || t.docs.length));
+  const group = groups.find((g) => g.id === open);
 
   return (
     <nav className="sv-toolbar" aria-label="Toolbox" data-testid="sv-toolbox" ref={root}>
       {groups.map((g) => (
         <button
-          key={g.name}
+          key={g.id}
           type="button"
-          className={`sv-toolbar-btn${open === g.name ? " is-open" : ""}`}
+          className={`sv-toolbar-btn${open === g.id ? " is-open" : ""}`}
           data-testid="sv-tool-group"
           data-group={g.name}
+          data-toolbox={g.id}
           aria-label={`Toolbox: ${g.name}`}
-          aria-expanded={open === g.name}
+          aria-expanded={open === g.id}
           data-tip={g.name}
           onClick={(e) => {
             setTop((e.currentTarget as HTMLElement).offsetTop);
-            setOpen((cur) => (cur === g.name ? null : g.name));
+            setOpen((cur) => (cur === g.id ? null : g.id));
           }}
         >
-          <TypeIcon name={g.icon} size={18} />
+          <TypeIcon name={g.icon} {...(g.icon_svg ? { src: g.icon_svg } : {})} size={18} />
         </button>
       ))}
       {group && (
@@ -80,7 +81,7 @@ export function Toolbox(props: {
 }
 
 function Flyout(props: {
-  group: ToolboxGroup;
+  group: ToolboxInfo;
   top: number;
   dragging: boolean;
   disabled?: boolean;
@@ -109,19 +110,28 @@ function Flyout(props: {
         onClick={add}
       >
         <span className="sv-type-icon">
-          <TypeIcon name={t.icon} size={15} />
+          <TypeIcon name={t.icon} {...(t.icon_svg ? { src: t.icon_svg } : {})} size={15} />
         </span>
         <span>{t.name}</span>
       </button>
     </li>
   );
+  // Beside its icon, moved up as far as it needs to fit on the canvas (it scrolls when taller).
+  const ref = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(props.top);
+  useLayoutEffect(() => {
+    const bar = ref.current?.parentElement?.clientHeight ?? 0;
+    const h = ref.current?.offsetHeight ?? 0;
+    setTop(Math.max(8, Math.min(props.top, bar - h - 8)));
+  }, [props.top, props.group]);
   return (
     <div
+      ref={ref}
       className={`sv-flyout${props.dragging ? " is-dragging" : ""}`}
       role="dialog"
       aria-label={props.group.name}
       data-testid="sv-flyout"
-      style={{ top: props.top }}
+      style={{ top }}
     >
       <h3>{props.group.name}</h3>
       <ul>

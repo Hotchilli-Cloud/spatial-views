@@ -57,7 +57,7 @@ export function App(props: AppProps) {
   const [changeCount, setChangeCount] = useState(0);
   /** SPATIAL_VIEWS_EXPERIMENTAL=1: Gaps, Features and the lasso. Off by default. */
   const [exp, setExp] = useState(false);
-  /** The Toolbox: module types from toolbox.yaml and types/*.yaml. */
+  /** The toolboxes (toolboxes/*.yaml: built-in, user, project), one icon each on the bar. */
   const [toolbox, setToolbox] = useState<ToolboxData | null>(null);
   const refreshToolbox = useCallback(() => void api.toolbox().then(setToolbox, () => undefined), []);
   const onProjectChanged = useRef(props.onProjectChanged);
@@ -249,7 +249,10 @@ export function App(props: AppProps) {
     es.addEventListener("types", () => refreshToolbox());
     es.addEventListener("gap", side);
     es.addEventListener("pins", side);
-    es.addEventListener("settings", () => void api.settings().then(setSettings, () => undefined));
+    es.addEventListener("settings", () => {
+      void api.settings().then(setSettings, () => undefined);
+      refreshToolbox();
+    });
     // Follow mode: an AI write landed in Approvals. Show the View it changed, as it changes.
     es.addEventListener("approval", (msg) => {
       const e = JSON.parse((msg as MessageEvent<string>).data) as { id: string; removed: boolean };
@@ -330,7 +333,7 @@ export function App(props: AppProps) {
           selected: selected.has(m.id),
           data: {
             name: m.name,
-            ...(t ? { kind: { name: t.name, icon: t.icon, color: t.color, w: t.size.w, h: t.size.h } } : {}),
+            ...(t ? { kind: { name: t.name, icon: t.icon, ...(t.icon_svg ? { icon_svg: t.icon_svg } : {}), color: t.color, w: t.size.w, h: t.size.h } } : {}),
             link: linkState(m, views),
             highlight: highlight.has(m.id),
             badges: { spec: info.specs.length, doc: info.docs.length, gap: info.gaps.length, history: info.history.length },
@@ -922,7 +925,10 @@ export function App(props: AppProps) {
                   pref={pref}
                   onPref={setPref}
                   settings={settings}
-                  onChange={(patch) => void api.saveSettings(patch).then(setSettings, (e) => show((e as Error).message))}
+                  toolbox={toolbox}
+                  onChange={(patch) =>
+                    void api.saveSettings(patch).then((s) => (setSettings(s), patch.disabled_toolboxes && refreshToolbox()), (e) => show((e as Error).message))
+                  }
                   {...(view && view.kind !== "sequence"
                     ? {
                         lanes: (view.lanes ?? []).map((l) => l.label),

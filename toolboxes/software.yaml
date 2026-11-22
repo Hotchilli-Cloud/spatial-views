@@ -1,0 +1,103 @@
+# yaml-language-server: $schema=../schema/toolbox.schema.json
+# The Software toolbox: the parts of an application, whatever it runs on.
+name: Software
+order: 10
+icon: lucide:boxes
+description: The parts of an application - services, data, messaging and the people and systems around it.
+types:
+  - id: service
+    name: Service
+    description: A backend service you run.
+    icon: lucide:server
+    color: blue
+    properties:
+      - { name: language, type: enum, options: [TypeScript, Python, Go, Java, C#, Rust, Other] }
+      - { name: runtime, type: string, label: Runtime or host }
+      - { name: repo, type: url, label: Repository }
+  - id: frontend
+    name: Frontend
+    description: What people use - a web app, a mobile app or a desktop app.
+    icon: lucide:monitor-smartphone
+    color: violet
+    properties:
+      - { name: framework, type: string, default: React }
+      - { name: platform, type: enum, options: [Web, iOS, Android, Desktop], default: Web }
+      - { name: url, type: url, label: URL }
+  - id: api
+    name: API
+    description: An API - the contract other parts call.
+    icon: lucide:plug
+    color: indigo
+    properties:
+      - { name: style, type: enum, options: [REST, GraphQL, gRPC, WebSocket], default: REST }
+      - { name: base_path, type: string, label: Base path, default: /api }
+      - { name: spec, type: url, label: OpenAPI or schema }
+  - id: database
+    name: Database
+    description: Where data is kept.
+    icon: lucide:database
+    color: amber
+    properties:
+      - { name: engine, type: enum, options: [PostgreSQL, MySQL, SQL Server, SQLite, MongoDB, DynamoDB, Redis, Other], default: PostgreSQL }
+      - { name: managed, type: boolean, default: true }
+      - { name: schema, type: text, label: Main tables }
+  - id: cache
+    name: Cache
+    description: Fast, short-lived copies of data.
+    icon: lucide:zap
+    color: red
+    properties:
+      - { name: engine, type: enum, options: [Redis, Valkey, Memcached, In-process, Other], default: Redis }
+      - { name: ttl, type: number, label: TTL (s), default: 300 }
+  - id: queue
+    name: Queue
+    description: A queue, topic or event bus between parts.
+    icon: lucide:list-ordered
+    color: orange
+    properties:
+      - { name: kind, type: enum, options: [Queue, Topic, Stream], default: Queue }
+      - { name: broker, type: string, label: Broker }
+      - { name: messages, type: text, label: Messages }
+  - id: worker
+    name: Worker
+    description: Background jobs - consumers, schedulers and batch runs.
+    icon: lucide:cog
+    color: blue
+    properties:
+      - { name: trigger, type: enum, options: [Queue, Schedule, Event, Manual], default: Queue }
+      - { name: schedule, type: string, label: Schedule (cron) }
+      - { name: concurrency, type: number, default: 1 }
+  - id: auth
+    name: Auth
+    description: Sign-in, tokens and permissions.
+    icon: lucide:shield-check
+    color: green
+    properties:
+      - { name: provider, type: enum, options: [Own, Auth0, Cognito, Entra ID, Firebase, Keycloak, Other], default: Own }
+      - { name: protocol, type: enum, options: [OAuth 2.0, OIDC, SAML, Session], default: OIDC }
+      - { name: mfa, type: boolean, label: MFA, default: false }
+  - id: gateway
+    name: Gateway
+    description: The front door - routing, rate limits and TLS in front of the services.
+    icon: lucide:door-open
+    color: indigo
+    properties:
+      - { name: product, type: string, label: Product, default: nginx }
+      - { name: rate_limit, type: string, label: Rate limit }
+  - id: external
+    name: External system
+    description: A system run by someone else - payments, email, maps.
+    icon: lucide:globe
+    color: slate
+    properties:
+      - { name: provider, type: string }
+      - { name: docs, type: url, label: Docs }
+      - { name: sla, type: string, label: SLA }
+  - id: actor
+    name: User/Actor
+    description: A person or role who uses the system.
+    icon: lucide:user
+    color: gray
+    size: { w: 150, h: 48 }
+    properties:
+      - { name: role, type: string }

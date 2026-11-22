@@ -16,7 +16,7 @@
     "dist",
     "schema",
     "skills",
-    "toolbox"
+    "toolboxes"
   ],
   "engines": {
     "node": ">=20"

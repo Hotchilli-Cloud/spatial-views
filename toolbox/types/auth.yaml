@@ -1,9 +1,0 @@
-name: Auth
-description: Sign-in, tokens and permissions.
-icon: shield-check
-color: green
-size: { w: 170, h: 48 }
-properties:
-  - { name: provider, type: enum, options: [Own, Auth0, Cognito, Entra ID, Firebase, Keycloak, Other], default: Own }
-  - { name: protocol, type: enum, options: [OAuth 2.0, OIDC, SAML, Session], default: OIDC }
-  - { name: mfa, type: boolean, label: MFA, default: false }

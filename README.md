@@ -31,22 +31,66 @@ The AI draws the system as Views (System Overview, then Repo and Sub-views), and
 
 Connections are drawn orthogonally: straight segments with right-angle bends, leaving each module on the side that faces the other, with one label on the longest clear segment. Drag from a module's handle (any side) to another module to connect them. Select a connection to see its bends: double-click the line to add one, drag a bend or a segment to move it, and double-click a bend to remove it. Bends are saved on the connection (`bends` in the View JSON). Modules snap to a 10px grid; Ctrl+Z undoes and Ctrl+Shift+Z (or Ctrl+Y) redoes.
 
-**Toolbox and module types.** The Toolbox is a slim icon bar on the right of the canvas, one icon per group (Services, Data, Messaging, External, Docs, and any of your own). Click an icon and a flyout lists that group's types; drag one onto the canvas, or click it to add it in the middle. Types are YAML: [`toolbox/types/*.yaml`](toolbox/types) ships Service, Frontend, API, Database, Queue, External and Auth, each with a name, a [lucide](https://lucide.dev/icons) icon, a colour token, a default size and a properties schema (name, type, default):
+**Toolboxes.** The Toolbox is a slim icon bar on the right of the canvas, one icon per toolbox. Click an icon and a flyout lists its types; drag one onto the canvas, or click it to add it in the middle. Five toolboxes are built in, each one YAML file in [`toolboxes/`](toolboxes):
+
+| Toolbox | Types |
+|---|---|
+| Software | Service, Frontend, API, Database, Cache, Queue, Worker, Auth, Gateway, External system, User/Actor |
+| Cloud (vendor-neutral) | Compute, Container, Function, Object storage, Block storage, Load balancer, CDN, DNS, VPC/Network, Secrets, Monitoring |
+| AWS | EC2, Lambda, ECS, EKS, S3, RDS, DynamoDB, SQS, SNS, EventBridge, API Gateway, CloudFront, Route 53, Cognito, IAM, CloudWatch, VPC |
+| Azure | Virtual Machine, Functions, App Service, AKS, Container Apps, Blob Storage, Azure SQL, Cosmos DB, Service Bus, Event Grid, API Management, Front Door, Entra ID, Key Vault, Monitor, VNet |
+| Docs | PRD, SDD, MDD, Feature doc, ADR, Runbook, Plain doc |
+
+Turn any toolbox on or off for a project in **Settings** (`disabled_toolboxes` in the project's `settings.json`). Modules of a type in a toolbox that is off still draw.
+
+A toolbox file holds its module types (a name, an icon, a colour token, a default size and a properties schema) and its doc types (a markdown template using `{{title}}`, `{{module}}`, `{{view}}`, `{{date}}`; drop one on a module and the doc is made from it in `docs/`, pinned to that module and opened beside the canvas):
 
 ```yaml
-# <project folder>/types/cache.yaml
-name: Cache
-icon: zap
-color: red            # slate gray blue indigo violet pink red orange amber green teal cyan
-size: { w: 170, h: 48 }
-properties:
-  - { name: engine, type: enum, options: [Redis, Memcached], default: Redis }
-  - { name: ttl, type: number, label: TTL (s), default: 60 }
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/toolbox.schema.json
+name: Telecoms
+icon: lucide:radio-tower       # lucide:<name>, or ./icons/<file>.svg next to this file
+order: 50                      # place on the bar (Software 10, Cloud 20, AWS 30, Azure 40, Docs 90; default 100)
+types:
+  - id: telecoms-sbc           # unique across toolboxes: start it with the toolbox id
+    name: SBC
+    icon: lucide:shield
+    color: teal                # slate gray blue indigo violet pink red orange amber green teal cyan
+    size: { w: 170, h: 48 }
+    properties:                # type: string text number boolean enum url
+      - { name: vendor, type: enum, options: [Ribbon, Oracle, AudioCodes, Other] }
+      - { name: sessions, type: number, default: 1000 }
+docs:
+  - { id: telecoms-call-flow, name: Call flow, icon: "lucide:phone", template: "# {{title}}\n\n## Flow\n" }
 ```
 
-**Doc types** are in the Toolbox too, in the Docs group: PRD, SDD, MDD, Feature doc, ADR, Runbook and Plain doc, from [`toolbox/types/docs/*.yaml`](toolbox/types/docs) (a name, an icon, a folder and a markdown template using `{{title}}`, `{{module}}`, `{{view}}`, `{{date}}`). Drop one on a module and the doc is made from its template in `docs/` (never overwriting a file), pinned to that module and opened beside the canvas. Clicked, it goes on the selected module, else on the View.
+**Your own toolboxes.** They load in this order, and a later file overrides or extends an earlier one by id (the toolbox's `id`, default the file name, and each type's `id`), changing only the fields it gives:
 
-A project adds its own types (or replaces a default by id) in its folder's `types/` and `types/docs/`, and can set its own groups (`name`, `icon`, `types`, `docs`) in `toolbox.yaml`. Module types in no group show under Custom, doc types under Docs. The AI uses the same types: `list_types` (module and doc types), `create_type` (`kind: doc` for a doc type), `create_doc` (a doc from a type, pinned to a module or a View), and `type` / `properties` on `add_module` and `update_module`.
+1. built-in: the package's `toolboxes/*.yaml`
+2. user: `~/.spatial-views/toolboxes/*.yaml` (every project)
+3. project: `<project>/toolboxes/*.yaml` (`.spatial/toolboxes/` in a repo; commit it to share it with your team)
+
+`npx spatial-views toolbox new <name>` scaffolds one (`--user` for your home folder, `--out <dir>` for anywhere). `npx spatial-views toolbox check [file...]` checks them, and every problem names the file and line, e.g. `aws-extra.yaml:7:12: types[1].color: Invalid option: expected one of "slate"|"gray"|...`. A bad entry is left out and the rest still loads; the canvas lists problems in Settings. `npx spatial-views toolbox list` shows what loaded and from where. `npx spatial-views schema` writes the JSON Schemas ([`schema/toolbox.schema.json`](schema/toolbox.schema.json), [`schema/type.schema.json`](schema/type.schema.json)); the `yaml-language-server` line above gives you completion and checks in VS Code and Cursor.
+
+The AI uses the same toolboxes: `list_toolboxes`, `list_types` (`toolbox: aws` for one), `create_type` and `create_toolbox` (it makes new types for you, in the project's toolboxes, or yours with `scope: user`), `create_doc`, and `type` / `properties` on `add_module` and `update_module`.
+
+**Use the official AWS or Azure icons.** The built-in toolboxes use [lucide](https://lucide.dev/icons) icons and the type name. The official AWS and Azure icon sets are not bundled, because their terms limit redistribution. You can download them yourself and point the types at them:
+
+1. Download the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/) or the [Azure architecture icons](https://learn.microsoft.com/azure/architecture/icons/), and accept their terms.
+2. Copy the SVGs you want into `~/.spatial-views/toolboxes/icons/` (or a project's `toolboxes/icons/`).
+3. Add a file next to them that extends the built-in toolbox by id and changes only the icons:
+
+```yaml
+# ~/.spatial-views/toolboxes/aws-icons.yaml
+id: aws
+types:
+  - { id: aws-lambda, icon: ./icons/Arch_AWS-Lambda_48.svg }
+  - { id: aws-s3, icon: ./icons/Arch_Amazon-Simple-Storage-Service_48.svg }
+  - { id: aws-dynamodb, icon: ./icons/Arch_Amazon-DynamoDB_48.svg }
+```
+
+An icon path is relative to the YAML file and stays inside its folder. The SVG is drawn as an image, so nothing in it runs. `list_types` shows every type id (`aws-ec2`, `azure-functions`, ...).
+
+**Send a toolbox upstream.** GCP, Kubernetes, Telecoms and more are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md#add-a-toolbox).
 
 **Layout.** When the AI draws a View, it is laid out as it grows: layered, left to right, evenly spaced, with orthogonal lines (MCP `layout: auto`, the default; `layout: keep` moves nothing). Once you move anything, the positions are yours: the AI then only places the modules it adds. **Tidy layout** (in the canvas controls, or `layout_view` when you ask the AI) lays out the whole View; Ctrl+Z puts it back.
 

@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { Settings } from "../core/schema.js";
+import type { Toolbox } from "../core/types.js";
+import { TypeIcon } from "./TypeIcon.js";
 import type { ThemePref } from "./theme.js";
 
 const CHOICES: { value: ThemePref; label: string }[] = [
@@ -13,6 +15,8 @@ export function SettingsPanel(props: {
   onPref: (p: ThemePref) => void;
   settings: Settings | null;
   onChange: (patch: Partial<Settings>) => void;
+  /** The toolboxes (built-in, user, project), each one switched on or off here. */
+  toolbox?: Toolbox | null;
   /** The open flow View's lanes, top to bottom; absent on a sequence View or with no View. */
   lanes?: readonly string[];
   onLanes?: (labels: string[]) => void;
@@ -67,6 +71,36 @@ export function SettingsPanel(props: {
           Follow the AI on the canvas
         </label>
       </section>
+      {!!props.toolbox?.toolboxes.length && (
+        <section className="sv-section sv-settings" aria-label="Toolboxes" data-testid="sv-settings-toolboxes">
+          <h3>Toolboxes</h3>
+          {props.toolbox.toolboxes.map((t) => {
+            const off = new Set(s?.disabled_toolboxes ?? []);
+            return (
+              <label key={t.id} title={t.files.join("\n")}>
+                <input
+                  type="checkbox"
+                  data-toolbox={t.id}
+                  checked={!off.has(t.id)}
+                  onChange={(e) => {
+                    if (e.target.checked) off.delete(t.id);
+                    else off.add(t.id);
+                    props.onChange({ disabled_toolboxes: [...off] });
+                  }}
+                />
+                <TypeIcon name={t.icon} {...(t.icon_svg ? { src: t.icon_svg } : {})} size={15} />
+                {t.name}
+                {t.source !== "built-in" && <span className="sv-settings-src">{t.source}</span>}
+              </label>
+            );
+          })}
+          {props.toolbox.errors.map((e, i) => (
+            <div key={i} className="sv-settings-error" role="alert">
+              {`${e.file}${e.line ? `:${e.line}` : ""}: ${e.message}`}
+            </div>
+          ))}
+        </section>
+      )}
       {lanes && props.onLanes && (
         <section className="sv-section" aria-label="Lanes" data-testid="sv-lanes-settings">
           <h3>Lanes on this View</h3>

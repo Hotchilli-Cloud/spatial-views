@@ -1,4 +1,4 @@
-import { loadToolbox } from "./types.js";
+import { loadToolbox, userToolboxDir } from "./types.js";
 import { createDoc } from "./newdoc.js";
 import { layoutView } from "./layout.js";
 import { flags } from "./flags.js";
@@ -40,7 +40,7 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *   GET  /api/views/:id          one View (JSON)
  *   PUT  /api/views/:id          save a View
  *   GET  /api/home               {view_id}: the View the project always opens on (root_view_id, else System Overview)
- *   GET  /api/toolbox            the Toolbox: {groups: [{name, icon, types, docs}], types, docs} (from YAML)
+ *   GET  /api/toolbox            the toolboxes: {toolboxes: [{id, name, icon, enabled, types, docs}], types, docs, errors}
  *   POST /api/docs/new           a doc from a doc type's template, pinned ({type, view_id, module_id?, title?})
  *   POST /api/views/:id/layout   Tidy layout: lay the View out ({direction?: right | down, sizes?: {id: {w, h}}})
  *   GET  /api/open               the View open_view asked for, with its breadcrumb trail
@@ -55,7 +55,7 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *   GET  /api/openspec/changes/:id   a change: proposal, tasks, design and delta specs
  *   POST /api/import             import a docs folder ({path})
  *   POST /api/draft-view         a draft View from a Mermaid flowchart ({path, index})
- *   GET  /api/settings           {ai_changes: approval | direct, follow}; PUT changes them
+ *   GET  /api/settings           {ai_changes: approval | direct, follow, disabled_toolboxes}; PUT changes them
  *   GET  /api/approvals          approval summaries, newest first
  *   GET  /api/approvals/:id      one approval, every change with its before and after
  *   POST /api/approvals/:id/changes/:cid   {decision: approved | denied | null}
@@ -274,8 +274,8 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
         return send(200, await draftViewFromDoc(spatial, b.path, b.index)), true;
       }
 
-      // ---- The Toolbox: groups of module types (toolbox.yaml, types/*.yaml)
-      if (route === "GET /api/toolbox") return send(200, await loadToolbox(spatial.dataDir)), true;
+      // ---- The toolboxes (toolboxes/*.yaml: built-in, user, project)
+      if (route === "GET /api/toolbox") return send(200, await loadToolbox(spatial.dataDir, { user: userToolboxDir(session.home.dir) })), true;
       if (route === "POST /api/docs/new") {
         const b = z
           .object({ type: z.string().min(1), view_id: z.string().optional(), module_id: z.string().optional(), title: z.string().optional() })
@@ -283,7 +283,7 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
         const view = b.view_id ? await spatial.views.get(b.view_id) : undefined;
         const module = b.module_id ? view?.modules.find((m) => m.id === b.module_id) : undefined;
         if (b.module_id && !module) throw new NotFoundError(`no module ${b.module_id} on ${b.view_id}`);
-        return send(201, await createDoc(spatial, { type: b.type, ...(b.title ? { title: b.title } : {}), ...(view ? { view } : {}), ...(module ? { module } : {}) })), true;
+        return send(201, await createDoc(spatial, { dirs: { user: userToolboxDir(session.home.dir) }, type: b.type, ...(b.title ? { title: b.title } : {}), ...(view ? { view } : {}), ...(module ? { module } : {}) })), true;
       }
 
       // ---- Views
