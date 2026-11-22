@@ -8,6 +8,7 @@ export type PanelState =
   | { kind: "docs" }
   | { kind: "sources" }
   | { kind: "settings" }
+  | { kind: "versions" }
   | { kind: "doc"; path: string }
   | { kind: "change"; id: string }
   | { kind: "module"; moduleId: string };

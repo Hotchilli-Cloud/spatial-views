@@ -61,6 +61,11 @@ export interface StorageApi {
  *   GET  /api/toolbox            the toolboxes: {toolboxes: [{id, name, icon, enabled, types, docs}], types, docs, errors}
  *   POST /api/toolbox/open-folder open the user's toolboxes folder (~/SpatialViews/toolboxes) in the file manager: {dir}
  *   POST /api/docs/new           a doc from a doc type's template, pinned ({type, view_id, module_id?, title?})
+ *   GET  /api/views/:id/versions        the history, newest first ({n, at, by, name?, note?, summary})
+ *   GET  /api/views/:id/versions/:n     one version, with its data (read only)
+ *   POST /api/views/:id/versions/:n/restore   write it as a new version ({note?})
+ *   PUT  /api/views/:id/versions[/:n]   name it ({name}; null clears); no n: snapshot the View as it is now
+ *   /api/doc-versions[/:n][/restore]?path=   the same for a doc
  *   POST /api/views/:id/layout   Tidy layout: lay the View out ({direction?: right | down, sizes?: {id: {w, h}}, view?, save?});
  *                                `view` lays out that draft instead of the stored View; `save: false` returns it unsaved
  *   GET  /api/open               the View open_view asked for, with its breadcrumb trail
@@ -323,6 +328,31 @@ export function createApiHandler(target: Spatial | Session, watch?: Watcher | Wa
         const module = b.module_id ? view?.modules.find((m) => m.id === b.module_id) : undefined;
         if (b.module_id && !module) throw new NotFoundError(`no module ${b.module_id} on ${b.view_id}`);
         return send(201, await createDoc(spatial, { dirs: { user: userToolboxDir(session.home.dir) }, type: b.type, ...(b.title ? { title: b.title } : {}), ...(view ? { view } : {}), ...(module ? { module } : {}) })), true;
+      }
+
+      // ---- Versions (Views and Docs): read, name, restore (restore writes a new version)
+      const vm = /^\/api\/(?:views\/([^/]+)\/versions|doc-versions)(?:\/(\d+))?(?:\/(restore))?$/.exec(path);
+      if (vm) {
+        const n = vm[2] ? Number(vm[2]) : undefined;
+        const isView = vm[1] !== undefined;
+        const of = isView ? decodeURIComponent(vm[1]!) : spatial.docs.rel(url.searchParams.get("path") ?? "");
+        if (isView && !(await store.has(of)) && !(await store.versions.latest(of))) throw new NotFoundError(`no View ${of}`);
+        const versions = isView ? store.versions : spatial.docs.history;
+        if (req.method === "GET" && n === undefined && !vm[3]) return send(200, await versions.history(of)), true;
+        if (req.method === "GET" && n !== undefined && !vm[3]) return send(200, await versions.get(of, n)), true;
+        if (req.method === "POST" && n !== undefined && vm[3]) {
+          const { note } = z.object({ note: z.string().optional() }).parse(await readJson(req));
+          if (isView) return send(200, await store.restore(of, n, note ? { note } : {})), true;
+          await spatial.docs.restore(of, n, note ? { note } : {});
+          return send(200, { path: of, restored_from: n }), true;
+        }
+        if (req.method === "PUT" && !vm[3]) {
+          const { name } = z.object({ name: z.string().max(120).nullable() }).parse(await readJson(req));
+          const v = isView ? await store.nameVersion(of, name, n) : await spatial.docs.nameVersion(of, name, n);
+          const { data: _d, ...head } = v;
+          return send(200, head), true;
+        }
+        return send(405, { error: "method not allowed" }), true;
       }
 
       // ---- Views

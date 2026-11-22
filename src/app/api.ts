@@ -1,4 +1,5 @@
 import type { Toolbox } from "../core/types.js";
+import type { Version, VersionInfo } from "../core/versions.js";
 import type { Approval, ApprovalStatus, Decision, Gap, GapState, Pin, PinsFile, Project, Settings, View, ViewSummary } from "../core/schema.js";
 
 export interface ProjectListing {
@@ -92,6 +93,13 @@ export const api = {
   /** Tidy layout: the server lays the View out (ELK) with the sizes the canvas measured; `view` + `save: false` for a draft. */
   layout: (id: string, body: { direction?: "right" | "down"; sizes?: Record<string, { w: number; h: number }>; view?: View; save?: boolean }) =>
     send("POST", `/api/views/${encodeURIComponent(id)}/layout`, body).then((r) => json<View>(r)),
+
+  /** Versions of a View: the history (newest first), one version, name it, restore it (a new version). */
+  versions: (id: string) => fetch(`/api/views/${encodeURIComponent(id)}/versions`).then((r) => json<VersionInfo[]>(r)),
+  version: (id: string, n: number) => fetch(`/api/views/${encodeURIComponent(id)}/versions/${n}`).then((r) => json<Version<View>>(r)),
+  nameVersion: (id: string, n: number | undefined, name: string | null) =>
+    send("PUT", `/api/views/${encodeURIComponent(id)}/versions${n ? `/${n}` : ""}`, { name }).then((r) => json<VersionInfo>(r)),
+  restoreVersion: (id: string, n: number) => send("POST", `/api/views/${encodeURIComponent(id)}/versions/${n}/restore`, {}).then((r) => json<View>(r)),
 
   gaps: () => fetch("/api/gaps").then((r) => json<Gap[]>(r)),
   createGap: (body: { title: string; intent?: string; milestone?: string; view: string; modules: string[] }) =>

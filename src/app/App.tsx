@@ -40,6 +40,9 @@ import { addChild, arrived, discard, edit, isDirty, openDraft, pinOp, pinsWith, 
 import { ArrowLeft, ChevronLeft, ChevronRight, ClipboardCheck, FileText, FolderGit2, LassoSelect, LayoutGrid, Lock, LockOpen, Maximize, Settings as SettingsIcon, Target, X, ZoomIn, ZoomOut } from "lucide-react";
 import { Icon } from "./Icon.js";
 import { fetchHome, homeOf, isNavState, navKey, parseHash, routeHash, type NavState } from "./nav.js";
+import { ago, VersionsPanel } from "./Versions.js";
+import { diffView } from "../core/diff.js";
+import type { Version } from "../core/versions.js";
 
 const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
 /** The Properties panel's width (styles.css .sv-props). */
@@ -151,6 +154,12 @@ export function App(props: AppProps) {
   const [pending, setPending] = useState(0);
   /** Follow mode: the View the AI is changing, drawn as its picture diff. */
   const [preview, setPreview] = useState<{ approval: Approval; change: ApprovalChange } | null>(null);
+  /** A past version of the open View, shown read-only over the canvas with its diff against now. */
+  const [past, setPast] = useState<Version<View> | null>(null);
+  /** The View menu, under the View's name in the breadcrumb. */
+  const [viewMenu, setViewMenu] = useState<{ x: number; y: number } | null>(null);
+  /** Bumped by our own restores, so the History list reloads. */
+  const [restores, setRestores] = useState(0);
   const settingsRef = useRef<Settings | null>(null);
   settingsRef.current = settings;
   const seenChange = useRef(new Map<string, string>());
@@ -399,7 +408,7 @@ export function App(props: AppProps) {
       return [...stack, p];
     });
   }, []);
-  const togglePanel = (kind: "gaps" | "docs" | "sources" | "settings") =>
+  const togglePanel = (kind: "gaps" | "docs" | "sources" | "settings" | "versions") =>
     setPanel((stack) => (stack.length === 1 && stack[0]!.kind === kind ? [] : [{ kind }]));
 
   const onBadge = useCallback((moduleId: string, _kind: BadgeKind) => openPanel({ kind: "module", moduleId }, true), [openPanel]);
@@ -543,6 +552,50 @@ export function App(props: AppProps) {
     editing.current = null;
   }, [update]);
 
+  /** History: preview a version read-only (click it again to go back to the live View). */
+  const pickVersion = useCallback(
+    async (n: number) => {
+      const id = viewRef.current?.id;
+      if (!id) return;
+      if (past?.n === n && past.data.id === id) return setPast(null);
+      try {
+        setPast(await api.version(id, n));
+      } catch (e) {
+        show((e as Error).message);
+      }
+    },
+    [past, show],
+  );
+
+  /** Restore: the version is written as a new one; nothing is deleted. Unsaved edits are asked about first. */
+  const restoreVersion = (n: number) =>
+    leave(() => {
+      const id = viewRef.current?.id;
+      if (!id) return;
+      void api.restoreVersion(id, n).then(
+        (fresh) => {
+          update((d) => d && arrived(d, fresh));
+          setPast(null);
+          setRestores((r) => r + 1);
+          show(`Restored v${n}`);
+        },
+        (e: Error) => show(e.message),
+      );
+    });
+
+  // A preview belongs to one View.
+  useEffect(() => setPast(null), [view?.id]);
+  // The View menu closes on a click anywhere else.
+  useEffect(() => {
+    if (!viewMenu) return;
+    const close = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      if (!t?.closest?.('[data-testid="sv-view-menu"], [data-testid="sv-view-menu-btn"]')) setViewMenu(null);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [viewMenu]);
+
   saveBends.current = (id, bends) => {
     if (!view) return;
     const clean = cleanBends(bends);
@@ -677,7 +730,7 @@ export function App(props: AppProps) {
         e.preventDefault();
         runRedo();
       }
-      if (e.key === "Escape") (setMenu(null), setLasso(false));
+      if (e.key === "Escape") (setMenu(null), setViewMenu(null), setLasso(false));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -829,7 +882,7 @@ export function App(props: AppProps) {
   const nameOf = (id: string) => views.find((v) => v.id === id)?.name ?? id;
   const milestones = [...new Set(gaps.map((g) => g.milestone).filter((m): m is string => !!m))].sort();
   const top = panel[panel.length - 1];
-  const TITLES: Partial<Record<PanelState["kind"], string>> = { gaps: "Gaps", sources: "Sources", docs: "Docs", settings: "Settings" };
+  const TITLES: Partial<Record<PanelState["kind"], string>> = { gaps: "Gaps", sources: "Sources", docs: "Docs", settings: "Settings", versions: "History" };
   const panelTitle = !top
     ? ""
     : (TITLES[top.kind] ??
@@ -869,8 +922,23 @@ export function App(props: AppProps) {
                 <button type="button" onClick={() => leave(() => void goTo(trail.slice(0, i + 1)))}>
                   {nameOf(id)}
                 </button>
+              ) : view ? (
+                <button
+                  type="button"
+                  className="sv-crumb-current"
+                  aria-current="page"
+                  aria-haspopup="menu"
+                  aria-expanded={!!viewMenu}
+                  data-testid="sv-view-menu-btn"
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setViewMenu((m) => (m ? null : { x: r.left, y: r.bottom + 4 }));
+                  }}
+                >
+                  {view.name}
+                </button>
               ) : (
-                <span aria-current="page">{view?.name ?? nameOf(id)}</span>
+                <span aria-current="page">{nameOf(id)}</span>
               )}
             </span>
           ))}
@@ -1044,6 +1112,30 @@ export function App(props: AppProps) {
               />
             </div>
           )}
+          {past && view && past.data.id === view.id && (
+            <div className="sv-follow" data-testid="sv-version-preview">
+              <div className="sv-follow-bar">
+                <span>
+                  <strong>v{past.n}</strong>
+                  {past.name ? ` · ${past.name}` : ""} · {past.by} · {ago(past.at)}
+                </span>
+                <button type="button" className="sv-btn sv-btn-primary" onClick={() => restoreVersion(past.n)} data-testid="sv-version-restore">
+                  Restore
+                </button>
+                <button type="button" className="sv-btn" aria-label="Back to the live View" onClick={() => setPast(null)}>
+                  Live
+                </button>
+              </div>
+              <DiffCanvas
+                key={`${past.data.id}-v${past.n}`}
+                diff={diffView(view, past.data)}
+                side="overlay"
+                views={allViews}
+                theme={theme}
+                testId="sv-version-canvas"
+              />
+            </div>
+          )}
           <ReactFlow
             key={view?.id ?? "none"}
             nodes={nodes}
@@ -1129,7 +1221,7 @@ export function App(props: AppProps) {
             }}
             onNodeDoubleClick={(_e, node) => node.type === "module" && drill(node.id)}
             onInit={(i) => (flow.current = i)}
-            onPaneClick={() => (setMenu(null), setHighlight(new Set()), setActiveGap(null))}
+            onPaneClick={() => (setMenu(null), setViewMenu(null), setHighlight(new Set()), setActiveGap(null))}
             fitView
           >
             <Background gap={GRID * 2} />
@@ -1216,6 +1308,7 @@ export function App(props: AppProps) {
               if (m) setPin({ path, kind: "module", view_id: view.id, module_id: m.id }, add);
             }}
             onOpenDoc={(path) => openPanel({ kind: "doc", path })}
+            onHistory={() => openPanel({ kind: "versions" }, true)}
             onDeleteConnection={(id) => (setSelectedEdges(new Set()), commit(removeConnection(view, id), "Deleted"))}
             onClose={() => (select([]), setSelectedEdges(new Set()))}
           />
@@ -1274,6 +1367,9 @@ export function App(props: AppProps) {
                       }
                     : {})}
                 />}
+              {top.kind === "versions" && view && (
+                <VersionsPanel viewId={view.id} refresh={changeCount + restores} active={past?.n ?? null} onPick={(n) => void pickVersion(n)} />
+              )}
               {top.kind === "docs" && <DocsPanel index={docs} onOpen={(p) => openPanel(p)} onImport={importFolder} />}
               {top.kind === "doc" && <DocView path={top.path} onDraft={(p, i) => draftFromDoc(p, i)} />}
               {top.kind === "change" && <ChangeView id={top.id} />}
@@ -1291,6 +1387,11 @@ export function App(props: AppProps) {
         {view && <Toolbox toolbox={toolbox} />}
       </div>
 
+      {viewMenu && view && (
+        <ul className="sv-menu" role="menu" style={{ left: viewMenu.x, top: viewMenu.y }} data-testid="sv-view-menu">
+          <MenuItem label="Version history" onClick={() => (setViewMenu(null), openPanel({ kind: "versions" }, true))} />
+        </ul>
+      )}
       {menu && menuModule && menuLink && (
         <ul className="sv-menu" role="menu" style={{ left: menu.x, top: menu.y }} data-testid="sv-menu">
           {menuLink.kind === "none" && (

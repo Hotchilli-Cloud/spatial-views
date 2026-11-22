@@ -31,6 +31,8 @@ export interface PropertiesProps {
   onFieldDone: () => void;
   onPin: (path: string, pinned: boolean) => void;
   onOpenDoc: (path: string) => void;
+  /** Open the View's version history. */
+  onHistory?: () => void;
   onDeleteConnection: (id: string) => void;
   /** Close the panel (it clears the selection). */
   onClose: () => void;

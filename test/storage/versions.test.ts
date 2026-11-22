@@ -179,3 +179,20 @@ describe("version summaries", () => {
     expect(summarizeDoc("a\nb\nc\n", "a\n")).toBe("2 lines removed");
   });
 });
+
+describe("keep_versions null", () => {
+  it("means keep all (a person chose Keep all after a cap)", async () => {
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const dir = await mkdtemp(join(tmpdir(), "sv-keep-"));
+    try {
+      const sp = new Spatial(dir);
+      await writeSettings(sp, { keep_versions: 1 });
+      await writeSettings(sp, { keep_versions: null });
+      for (const m of ["a", "b", "c"]) await sp.views.save(view("k", [m]));
+      expect((await sp.views.versions.list("k")).length).toBe(3);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
