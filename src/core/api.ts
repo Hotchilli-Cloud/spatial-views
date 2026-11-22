@@ -1,6 +1,7 @@
 import { loadToolbox, loadTypes } from "./types.js";
 import { layoutView, typeLayout } from "./layout.js";
 import { flags } from "./flags.js";
+import { folderId, newDoc, newView, placeItem, projectTree, renameDoc, restoreItem, saveFolders } from "./tree.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { z, ZodError } from "zod";
@@ -72,6 +73,17 @@ export interface StorageApi {
  *   POST /api/pins               add a pin; POST /api/pins/remove removes one
  *   GET  /api/docs               doc sources, their .md files, and OpenSpec specs and changes
  *   GET  /api/doc?path=          one .md file, with its Mermaid blocks
+ *   GET  /api/project-doc?path=  one of the project's own docs (the Project panel's editor): {path, text}
+ *   PUT  /api/doc?path=          save a doc ({text}); a new version
+ *   POST /api/doc/delete         delete a doc ({path}); kept in its versions, so it can be restored
+ *   POST /api/doc/rename         rename a doc ({path, title}): its first heading
+ *   GET  /api/tree               the Project panel: folders, docs and Views in them, deleted items, doc types
+ *   PUT  /api/tree/folders       the folders, in order ({folders: [{id?, name}]}; no id: a new folder)
+ *   POST /api/tree/place         put a doc or View in a folder ({kind, ref, folder})
+ *   POST /api/tree/new-doc       a doc from a doc type's template ({type, title?, folder?})
+ *   POST /api/tree/new-view      an empty View ({name?, folder?})
+ *   POST /api/tree/restore       restore a deleted doc or View from its newest version ({kind, ref})
+ *   POST /api/views/:id/delete   delete a View; kept in its versions, so it can be restored
  *   GET  /api/openspec/changes/:id   a change: proposal, tasks, design and delta specs
  *   POST /api/import             import a docs folder ({path})
  *   POST /api/draft-view         a draft View from a Mermaid flowchart ({path, index})
@@ -291,6 +303,61 @@ export function createApiHandler(target: Spatial | Session, watch?: Watcher | Wa
         if (text === null) throw new NotFoundError(`no doc ${rel}`);
         const mermaid = mermaidBlocks(text).map(({ index, title, flowchart }) => ({ index, title, flowchart }));
         return send(200, { path: rel, text, mermaid }), true;
+      }
+      if (route === "GET /api/project-doc") {
+        const path = spatial.docs.rel(url.searchParams.get("path") ?? "");
+        const text = await spatial.docs.liveRead(path);
+        if (text === null) throw new NotFoundError(`no doc ${path}`);
+        return send(200, { path, text }), true;
+      }
+      if (route === "PUT /api/doc") {
+        const { text } = z.object({ text: z.string().max(2_000_000) }).parse(await readJson(req));
+        const path = spatial.docs.rel(url.searchParams.get("path") ?? "");
+        if ((await spatial.docs.liveRead(path)) === null) throw new NotFoundError(`no doc ${path}`);
+        return send(200, { path: await spatial.docs.write(path, text) }), true;
+      }
+      if (route === "POST /api/doc/delete") {
+        const { path: p } = z.object({ path: z.string().min(1) }).parse(await readJson(req));
+        return send(200, { path: await spatial.docs.remove(p) }), true;
+      }
+      if (route === "POST /api/doc/rename") {
+        const b = z.object({ path: z.string().min(1), title: z.string().min(1).max(200) }).parse(await readJson(req));
+        return send(200, { path: await renameDoc(spatial, b.path, b.title) }), true;
+      }
+      // ---- The Project panel
+      if (route === "GET /api/tree") return send(200, await projectTree(spatial)), true;
+      if (route === "PUT /api/tree/folders") {
+        const b = z.object({ folders: z.array(z.object({ id: z.string().min(1).optional(), name: z.string().min(1).max(60) })) }).parse(await readJson(req));
+        const taken = b.folders.flatMap((f) => (f.id ? [{ id: f.id, name: f.name }] : []));
+        const out: { id: string; name: string }[] = [];
+        for (const f of b.folders) {
+          const id = f.id ?? folderId(f.name, [...taken, ...out]);
+          out.push({ id, name: f.name });
+        }
+        return send(200, await saveFolders(spatial, out)), true;
+      }
+      if (route === "POST /api/tree/place") {
+        const b = z.object({ kind: z.enum(["doc", "view"]), ref: z.string().min(1), folder: z.string().min(1) }).parse(await readJson(req));
+        await placeItem(spatial, b.kind, b.kind === "doc" ? spatial.docs.rel(b.ref) : b.ref, b.folder);
+        return send(200, { ok: true }), true;
+      }
+      if (route === "POST /api/tree/new-doc") {
+        const b = z.object({ type: z.string().min(1), title: z.string().max(200).optional(), folder: z.string().optional() }).parse(await readJson(req));
+        return send(201, await newDoc(spatial, b)), true;
+      }
+      if (route === "POST /api/tree/new-view") {
+        const b = z.object({ name: z.string().max(200).optional(), folder: z.string().optional() }).parse(await readJson(req));
+        return send(201, await newView(spatial, b)), true;
+      }
+      if (route === "POST /api/tree/restore") {
+        const b = z.object({ kind: z.enum(["doc", "view"]), ref: z.string().min(1) }).parse(await readJson(req));
+        await restoreItem(spatial, b.kind, b.ref);
+        return send(200, { ok: true }), true;
+      }
+      const delM = /^POST \/api\/views\/([^/]+)\/delete$/.exec(route);
+      if (delM) {
+        await store.delete(decodeURIComponent(delM[1]!));
+        return send(200, { ok: true }), true;
       }
       const chM = /^GET \/api\/openspec\/changes\/([^/]+)$/.exec(route);
       if (chM) {

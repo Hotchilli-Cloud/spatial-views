@@ -242,6 +242,17 @@ export const SettingsSchema = z.object({
   follow: z.boolean().default(true),
   /** How many unnamed versions each View and Doc keeps (the newest; named ones always stay). Unset or null: all of them. */
   keep_versions: z.number().int().positive().nullable().optional(),
+  /**
+   * The Project panel's folders (Specs, Docs, Diagrams, Logic, Software, Cloud
+   * by default; people add and rename them) and where each doc ("doc:<path>")
+   * or View ("view:<id>") was put. Anything not placed goes in its default folder.
+   */
+  tree: z
+    .object({
+      folders: z.array(z.object({ id: z.string().min(1), name: z.string().min(1).max(60) })).optional(),
+      place: z.record(z.string(), z.string()).optional(),
+    })
+    .optional(),
 });
 
 export type ChangeTarget = z.infer<typeof ChangeTargetSchema>;

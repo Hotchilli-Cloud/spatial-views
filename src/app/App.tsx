@@ -36,6 +36,10 @@ import { ProjectSelect, SourcesPanel } from "./Projects.js";
 import type { ProjectListing } from "./api.js";
 import { DiffCanvas, ApprovalReview, SettingsDialog, useTheme, viewDiffOf } from "./Approvals.js";
 import { ago, VersionsPanel } from "./Versions.js";
+import { RightBar, type BarPanel } from "./RightBar.js";
+import { ProjectPanel } from "./ProjectPanel.js";
+import { DocEditor } from "./DocEditor.js";
+import type { ProjectTree, TreeItem } from "./api.js";
 import { diffView } from "../core/diff.js";
 import type { Version } from "../core/versions.js";
 import { addChild, arrived, discard, edit, isDirty, openDraft, pinOp, pinsWith, same, type Draft } from "./draft.js";
@@ -82,8 +86,14 @@ export function App(props: AppProps) {
   const [changeCount, setChangeCount] = useState(0);
   /** SPATIAL_VIEWS_EXPERIMENTAL=1: swim lanes, Gaps, Features and the lasso. Off by default. */
   const [exp, setExp] = useState(false);
-  /** The Properties panel on the right (always there for a flow View; it can be collapsed). */
-  const [propsOpen, setPropsOpen] = useState(true);
+  /** The panel the right-hand icon bar has open (Properties by default), and whether the bar is collapsed. */
+  const [bar, setBar] = useState<BarPanel | null>("properties");
+  const [barCollapsed, setBarCollapsed] = useState(false);
+  const propsOpen = bar === "properties";
+  const setPropsOpen = (open: boolean) => setBar(open ? "properties" : null);
+  /** The Project panel's tree, and the project doc open beside the canvas. */
+  const [tree, setTree] = useState<ProjectTree | null>(null);
+  const [openDoc, setOpenDoc] = useState<{ path: string; name: string } | null>(null);
   /** The Toolbox: module types from toolbox.yaml and types/*.yaml. */
   const [toolbox, setToolbox] = useState<ToolboxData | null>(null);
   const refreshToolbox = useCallback(() => void api.toolbox().then(setToolbox, () => undefined), []);
@@ -179,6 +189,9 @@ export function App(props: AppProps) {
   }, []);
 
   const show = useCallback((text: string, canUndo = false) => setToast({ text, canUndo }), []);
+  const refreshTree = useCallback(async () => {
+    setTree(await api.tree());
+  }, []);
 
   const refreshPending = useCallback(async () => {
     const l = await api.approvals();
@@ -296,6 +309,21 @@ export function App(props: AppProps) {
     });
     return () => es.close();
   }, [refreshViews, refreshSide, refreshPending, goTo, show, refreshToolbox, update, leave]);
+
+  // The bar's panels and an open doc take width from the canvas too: fit the View to it again.
+  const sideLayout = `${bar}|${barCollapsed}|${openDoc ? 1 : 0}`;
+  const firstLayout = useRef(true);
+  useEffect(() => {
+    if (firstLayout.current) return void (firstLayout.current = false);
+    const t = setTimeout(() => void flow.current?.fitView({ duration: 150 }), 200);
+    return () => clearTimeout(t);
+  }, [sideLayout]);
+
+  // The Project panel reads the tree when it opens and again on every live change.
+  useEffect(() => {
+    if (bar !== "project") return;
+    void refreshTree().catch(() => undefined);
+  }, [bar, changeCount, refreshTree]);
 
   // Closing the tab or reloading with unsaved changes: the browser asks.
   useEffect(() => {
@@ -841,317 +869,350 @@ export function App(props: AppProps) {
           >
             Approvals{pending > 0 && <span className="sv-count" data-testid="sv-pending" aria-label={`${pending} pending`}>{pending}</span>}
           </button>
-          <button type="button" className="sv-tool" onClick={() => setShowSettings(true)}>
-            Settings
-          </button>
         </div>
       </header>
-      {review && (
-        <ApprovalReview
-          views={views}
-          theme={theme}
-          open={review.open}
-          onClose={() => setReview(null)}
-          onApplied={() => {
-            void refreshViews().catch(() => undefined);
-            void refreshSide().catch(() => undefined);
-            const id = viewRef.current?.id;
-            if (id) void api.get(id).then((fresh) => update((d) => d && arrived(d, fresh)), () => undefined);
-          }}
-        />
-      )}
-      <div className="sv-body" hidden={!!review}>
-        {view && <Toolbox toolbox={toolbox} onAdd={(t) => addTyped(t)} />}
-        <main
-          className="sv-canvas"
-          ref={canvasRef}
-          onContextMenu={(e) => e.preventDefault()}
-          onDragOver={(e) => {
-            if (!e.dataTransfer.types.includes(TYPE_MIME)) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "copy";
-          }}
-          onDrop={(e) => {
-            const id = e.dataTransfer.getData(TYPE_MIME);
-            const t = toolbox?.types.find((x) => x.id === id);
-            if (!t || !flow.current) return;
-            e.preventDefault();
-            addTyped(t, flow.current.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
-          }}
-        >
-          {loaded && !view && !preview && <div className="sv-empty">No views yet.</div>}
-          {draft?.remote && (
-            <div className="sv-conflict" role="alert" data-testid="sv-conflict">
-              <span>
-                <strong>View changed by AI.</strong> Reload loses your changes; Save over it replaces the AI's.
-              </span>
-              <button type="button" className="sv-btn" onClick={discardDraft} data-testid="sv-conflict-reload">
-                Reload
-              </button>
-              <button type="button" className="sv-btn sv-btn-danger" onClick={() => void saveDraft(true)} data-testid="sv-conflict-save">
-                Save over it
-              </button>
-            </div>
-          )}
-          {preview && (
-            <div className="sv-follow" data-testid="sv-follow">
-              <div className="sv-follow-bar">
-                <span>
-                  <strong>{preview.approval.title}</strong> ·{" "}
-                  {(preview.change.after as View | null)?.name ?? (preview.change.before as View | null)?.name}
-                </span>
-                <button type="button" className="sv-btn" onClick={() => setReview({ open: preview.approval.id })}>
-                  Review
-                </button>
-                <button type="button" className="sv-btn" aria-label="Back to the live View" onClick={() => setPreview(null)}>
-                  Live
-                </button>
-              </div>
-              <DiffCanvas
-                key={`${preview.approval.id}-${preview.change.ref}`}
-                diff={viewDiffOf(preview.change)}
-                side="overlay"
-                views={allViews}
-                theme={theme}
-                testId="sv-follow-canvas"
-              />
-            </div>
-          )}
-          {past && view && past.data.id === view.id && (
-            <div className="sv-follow" data-testid="sv-version-preview">
-              <div className="sv-follow-bar">
-                <span>
-                  <strong>v{past.n}</strong>
-                  {past.name ? ` · ${past.name}` : ""} · {past.by} · {ago(past.at)}
-                </span>
-                <button type="button" className="sv-btn sv-btn-primary" onClick={() => restoreVersion(past.n)} data-testid="sv-version-restore">
-                  Restore
-                </button>
-                <button type="button" className="sv-btn" aria-label="Back to the live View" onClick={() => setPast(null)}>
-                  Live
-                </button>
-              </div>
-              <DiffCanvas
-                key={`${past.data.id}-v${past.n}`}
-                diff={diffView(view, past.data)}
-                side="overlay"
-                views={allViews}
-                theme={theme}
-                testId="sv-version-canvas"
-              />
-            </div>
-          )}
-          <ReactFlow
-            key={view?.id ?? "none"}
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            zoomOnDoubleClick={false}
-            connectionMode={ConnectionMode.Loose}
-            deleteKeyCode={["Backspace", "Delete"]}
-            onEdgesChange={(changes) =>
-              setSelectedEdges((cur) => {
-                const next = new Set(cur);
-                for (const c of changes) if (c.type === "select") c.selected ? next.add(c.id) : next.delete(c.id);
-                return next.size === cur.size && [...next].every((id) => cur.has(id)) ? cur : next;
-              })
-            }
-            onConnect={(c) => {
-              if (!view || view.kind === "sequence" || !c.source || !c.target) return;
-              commit(connect(view, c.source, c.target).view, "Connected");
+      <div className="sv-main">
+        {review && (
+          <ApprovalReview
+            views={views}
+            theme={theme}
+            open={review.open}
+            onClose={() => setReview(null)}
+            onApplied={() => {
+              void refreshViews().catch(() => undefined);
+              void refreshSide().catch(() => undefined);
+              const id = viewRef.current?.id;
+              if (id) void api.get(id).then((fresh) => update((d) => d && arrived(d, fresh)), () => undefined);
             }}
-            onConnectEnd={(e, state) => {
-              // Dropped on a module's body rather than on a handle: connect to that module.
-              if (state.isValid || !state.fromNode || !view || view.kind === "sequence") return;
-              const pt = "changedTouches" in e ? e.changedTouches[0]! : e;
-              const el = document.elementFromPoint(pt.clientX, pt.clientY)?.closest(".react-flow__node");
-              const to = el?.getAttribute("data-id");
-              if (!to || to === state.fromNode.id || !view.modules.some((m) => m.id === to)) return;
-              commit(connect(view, state.fromNode.id, to).view, "Connected");
-            }}
-            onDelete={({ nodes: gone, edges: cut }) => {
-              if (!view) return;
-              let next = view;
-              for (const n of gone) if (n.type === "module" && next.modules.some((m) => m.id === n.id)) next = removeModule(next, n.id);
-              for (const e of cut) if (next.connections.some((c) => c.id === e.id)) next = removeConnection(next, e.id);
-              if (next !== view) commit(next, "Deleted");
-            }}
-            onEdgeDoubleClick={(e, edge) => {
-              if (edge.type !== "ortho" || !flow.current) return;
-              const d = (edge as OrthoEdgeType).data!;
-              const p = flow.current.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-              saveBends.current(edge.id, addBend(d.route, p));
-            }}
-            onNodesChange={onNodesChangeAligned}
-            multiSelectionKeyCode={["Shift", "Meta", "Control"]}
-            onNodeDragStop={(_e, _n, dragged) => {
-              setGuides([]);
-              if (!view) return;
-              if (view.kind === "sequence") return;
-              // Where they land: lined up with another module, or on the grid (as shown while dragging).
-              const moved = dragged.filter((n) => n.type === "module");
-              const landed = alignDrag(
-                moved.map((n) => ({ type: "position", id: n.id, position: n.position, dragging: true }) as NodeChange),
-                nodesRef.current,
-                GRID,
-                8 / (flow.current?.getZoom() ?? 1),
-              ).changes;
-              const pos = new Map(
-                landed.flatMap((c) => (c.type === "position" && c.position ? [[c.id, c.position] as const] : [])),
-              );
-              const lanes = exp && (view.lanes ?? []).length > 0;
-              commit({
-                ...byHand(view),
-                modules: view.modules.map((m) => {
-                  const p = pos.get(m.id);
-                  if (!p) return m;
-                  const moved = { ...m, x: Math.round(p.x), y: Math.round(p.y) };
-                  if (!lanes) return moved;
-                  // Dropping a module in a lane's band puts it in that lane.
-                  const lane = laneAt(view, p.y + 20);
-                  if (lane) return { ...moved, lane: lane.id };
-                  const { lane: _out, ...rest } = moved;
-                  return rest;
-                }),
-              });
-            }}
-            onNodeContextMenu={(e, node) => {
-              e.preventDefault();
-              if (node.type !== "module") return;
-              setMenu({ moduleId: node.id, x: e.clientX, y: e.clientY });
-            }}
-            onNodeDoubleClick={(_e, node) => node.type === "module" && drill(node.id)}
-            onInit={(i) => (flow.current = i)}
-            onPaneClick={() => (setMenu(null), setViewMenu(null), setHighlight(new Set()), setActiveGap(null))}
-            fitView
-          >
-            <Background gap={GRID * 2} />
-            {guides.length > 0 && (
-              <ViewportPortal>
-                {guides.map((g, i) => (
-                  <div
-                    key={i}
-                    className="sv-guide"
-                    data-testid="sv-guide"
-                    style={
-                      g.x !== undefined
-                        ? { left: g.x, top: g.from, width: 0, height: g.to - g.from, borderLeftWidth: 1 }
-                        : { left: g.from, top: g.y, height: 0, width: g.to - g.from, borderTopWidth: 1 }
-                    }
-                  />
-                ))}
-              </ViewportPortal>
-            )}
-            <Controls showInteractive={false}>
-              {view && view.kind !== "sequence" && (
-                <ControlButton onClick={() => void tidy()} title="Tidy layout" aria-label="Tidy layout" data-testid="sv-tidy">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <rect x="3" y="3" width="7" height="5" rx="1" />
-                    <rect x="14" y="9" width="7" height="5" rx="1" />
-                    <rect x="3" y="16" width="7" height="5" rx="1" />
-                    <path d="M10 5.5h2v12h-2M12 11.5h2" />
-                  </svg>
-                </ControlButton>
-              )}
-            </Controls>
-          </ReactFlow>
-          {lasso && (
-            <Lasso
-              container={canvasRef.current}
-              onSelect={(ids) => (select(ids), setLasso(false))}
-              onCancel={() => setLasso(false)}
-            />
-          )}
-          {exp && selectedIds.length > 0 && !lasso && !dialog && (
-            <div className="sv-selbar" role="toolbar" aria-label="Selection" data-testid="sv-selbar">
-              <span>{selectedIds.length} selected</span>
-              <button type="button" className="sv-btn" onClick={() => setDialog("feature")}>
-                Make Feature
-              </button>
-              <button type="button" className="sv-btn sv-btn-primary" onClick={() => setDialog("gap")}>
-                Make Gap
-              </button>
-              <button type="button" className="sv-btn" aria-label="Clear selection" onClick={() => select([])}>
-                ×
-              </button>
-            </div>
-          )}
-        </main>
-        {view && !seq && !propsOpen && !top && (
-          <aside className="sv-props is-closed" aria-label="Properties">
-            <button type="button" className="sv-icon-btn" aria-label="Show properties" title="Properties" onClick={() => setPropsOpen(true)}>
-              ‹
-            </button>
-          </aside>
-        )}
-        {/* Properties steps aside while Docs, Sources or another side panel is open. */}
-        {view && !seq && propsOpen && !top && (
-          <Properties
-            key={`${view.id}:${propsTarget.module?.id ?? propsTarget.connection?.id ?? (propsTarget.many ? "many" : "view")}`}
-            view={view}
-            {...propsTarget}
-            size={(id) => {
-              const n = nodes.find((x) => x.id === id);
-              return { w: n?.measured?.width ?? 160, h: n?.measured?.height ?? 44 };
-            }}
-            types={toolbox?.types ?? []}
-            pins={shownPins}
-            docPaths={docPaths}
-            onChange={(next, field) => commit(next, undefined, field)}
-            onFieldDone={() => (editing.current = null)}
-            onPin={(path, add) => {
-              const m = propsTarget.module;
-              if (m) setPin({ path, kind: "module", view_id: view.id, module_id: m.id }, add);
-            }}
-            onOpenDoc={(path) => openPanel({ kind: "doc", path })}
-            onHistory={() => openPanel({ kind: "versions" }, true)}
-            onDeleteConnection={(id) => (setSelectedEdges(new Set()), commit(removeConnection(view, id), "Deleted"))}
-            onClose={() => setPropsOpen(false)}
           />
         )}
-        {top && (
-          <aside className="sv-panel" aria-label={panelTitle} data-testid="sv-panel">
-            <div className="sv-panel-head">
-              {panel.length > 1 && (
-                <button type="button" className="sv-icon-btn" aria-label="Back" onClick={() => setPanel((s) => s.slice(0, -1))}>
-                  ‹
+        <div className="sv-body" hidden={!!review}>
+          {view && <Toolbox toolbox={toolbox} onAdd={(t) => addTyped(t)} />}
+          <main
+            className="sv-canvas"
+            ref={canvasRef}
+            onContextMenu={(e) => e.preventDefault()}
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes(TYPE_MIME)) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+            }}
+            onDrop={(e) => {
+              const id = e.dataTransfer.getData(TYPE_MIME);
+              const t = toolbox?.types.find((x) => x.id === id);
+              if (!t || !flow.current) return;
+              e.preventDefault();
+              addTyped(t, flow.current.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+            }}
+          >
+            {loaded && !view && !preview && <div className="sv-empty">No views yet.</div>}
+            {draft?.remote && (
+              <div className="sv-conflict" role="alert" data-testid="sv-conflict">
+                <span>
+                  <strong>View changed by AI.</strong> Reload loses your changes; Save over it replaces the AI's.
+                </span>
+                <button type="button" className="sv-btn" onClick={discardDraft} data-testid="sv-conflict-reload">
+                  Reload
                 </button>
-              )}
-              <h2>{panelTitle}</h2>
-              <button type="button" className="sv-icon-btn" aria-label="Close panel" onClick={() => setPanel([])}>
-                ×
-              </button>
-            </div>
-            <div className="sv-panel-body">
-              {exp && top.kind === "gaps" && (
-                <GapsPanel
-                  gaps={gaps}
-                  view={view}
-                  nameOf={nameOf}
-                  activeGap={activeGap}
-                  onGap={(g) => focusGap(g)}
-                  onFeature={(ids) => (setHighlight(new Set(ids)), setActiveGap(null))}
+                <button type="button" className="sv-btn sv-btn-danger" onClick={() => void saveDraft(true)} data-testid="sv-conflict-save">
+                  Save over it
+                </button>
+              </div>
+            )}
+            {preview && (
+              <div className="sv-follow" data-testid="sv-follow">
+                <div className="sv-follow-bar">
+                  <span>
+                    <strong>{preview.approval.title}</strong> ·{" "}
+                    {(preview.change.after as View | null)?.name ?? (preview.change.before as View | null)?.name}
+                  </span>
+                  <button type="button" className="sv-btn" onClick={() => setReview({ open: preview.approval.id })}>
+                    Review
+                  </button>
+                  <button type="button" className="sv-btn" aria-label="Back to the live View" onClick={() => setPreview(null)}>
+                    Live
+                  </button>
+                </div>
+                <DiffCanvas
+                  key={`${preview.approval.id}-${preview.change.ref}`}
+                  diff={viewDiffOf(preview.change)}
+                  side="overlay"
+                  views={allViews}
+                  theme={theme}
+                  testId="sv-follow-canvas"
                 />
-              )}
-              {top.kind === "sources" && <SourcesPanel version={changeCount} />}
-              {top.kind === "versions" && view && (
-                <VersionsPanel viewId={view.id} refresh={changeCount + restores} active={past?.n ?? null} onPick={(n) => void pickVersion(n)} />
-              )}
-              {top.kind === "docs" && <DocsPanel index={docs} onOpen={(p) => openPanel(p)} onImport={importFolder} />}
-              {top.kind === "doc" && <DocView path={top.path} onDraft={(p, i) => draftFromDoc(p, i)} />}
-              {top.kind === "change" && <ChangeView id={top.id} />}
-              {top.kind === "module" && view && moduleOf(top.moduleId) && (
-                <ModulePanel
-                  info={moduleInfo(view, moduleOf(top.moduleId)!, shownPins, shownGaps, changes)}
-                  showGaps={exp}
-                  onOpen={(p) => openPanel(p)}
-                  onGap={(g) => focusGap(g)}
+              </div>
+            )}
+            {past && view && past.data.id === view.id && (
+              <div className="sv-follow" data-testid="sv-version-preview">
+                <div className="sv-follow-bar">
+                  <span>
+                    <strong>v{past.n}</strong>
+                    {past.name ? ` · ${past.name}` : ""} · {past.by} · {ago(past.at)}
+                  </span>
+                  <button type="button" className="sv-btn sv-btn-primary" onClick={() => restoreVersion(past.n)} data-testid="sv-version-restore">
+                    Restore
+                  </button>
+                  <button type="button" className="sv-btn" aria-label="Back to the live View" onClick={() => setPast(null)}>
+                    Live
+                  </button>
+                </div>
+                <DiffCanvas
+                  key={`${past.data.id}-v${past.n}`}
+                  diff={diffView(view, past.data)}
+                  side="overlay"
+                  views={allViews}
+                  theme={theme}
+                  testId="sv-version-canvas"
                 />
+              </div>
+            )}
+            <ReactFlow
+              key={view?.id ?? "none"}
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              zoomOnDoubleClick={false}
+              connectionMode={ConnectionMode.Loose}
+              deleteKeyCode={["Backspace", "Delete"]}
+              onEdgesChange={(changes) =>
+                setSelectedEdges((cur) => {
+                  const next = new Set(cur);
+                  for (const c of changes) if (c.type === "select") c.selected ? next.add(c.id) : next.delete(c.id);
+                  return next.size === cur.size && [...next].every((id) => cur.has(id)) ? cur : next;
+                })
+              }
+              onConnect={(c) => {
+                if (!view || view.kind === "sequence" || !c.source || !c.target) return;
+                commit(connect(view, c.source, c.target).view, "Connected");
+              }}
+              onConnectEnd={(e, state) => {
+                // Dropped on a module's body rather than on a handle: connect to that module.
+                if (state.isValid || !state.fromNode || !view || view.kind === "sequence") return;
+                const pt = "changedTouches" in e ? e.changedTouches[0]! : e;
+                const el = document.elementFromPoint(pt.clientX, pt.clientY)?.closest(".react-flow__node");
+                const to = el?.getAttribute("data-id");
+                if (!to || to === state.fromNode.id || !view.modules.some((m) => m.id === to)) return;
+                commit(connect(view, state.fromNode.id, to).view, "Connected");
+              }}
+              onDelete={({ nodes: gone, edges: cut }) => {
+                if (!view) return;
+                let next = view;
+                for (const n of gone) if (n.type === "module" && next.modules.some((m) => m.id === n.id)) next = removeModule(next, n.id);
+                for (const e of cut) if (next.connections.some((c) => c.id === e.id)) next = removeConnection(next, e.id);
+                if (next !== view) commit(next, "Deleted");
+              }}
+              onEdgeDoubleClick={(e, edge) => {
+                if (edge.type !== "ortho" || !flow.current) return;
+                const d = (edge as OrthoEdgeType).data!;
+                const p = flow.current.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+                saveBends.current(edge.id, addBend(d.route, p));
+              }}
+              onNodesChange={onNodesChangeAligned}
+              multiSelectionKeyCode={["Shift", "Meta", "Control"]}
+              onNodeDragStop={(_e, _n, dragged) => {
+                setGuides([]);
+                if (!view) return;
+                if (view.kind === "sequence") return;
+                // Where they land: lined up with another module, or on the grid (as shown while dragging).
+                const moved = dragged.filter((n) => n.type === "module");
+                const landed = alignDrag(
+                  moved.map((n) => ({ type: "position", id: n.id, position: n.position, dragging: true }) as NodeChange),
+                  nodesRef.current,
+                  GRID,
+                  8 / (flow.current?.getZoom() ?? 1),
+                ).changes;
+                const pos = new Map(
+                  landed.flatMap((c) => (c.type === "position" && c.position ? [[c.id, c.position] as const] : [])),
+                );
+                const lanes = exp && (view.lanes ?? []).length > 0;
+                commit({
+                  ...byHand(view),
+                  modules: view.modules.map((m) => {
+                    const p = pos.get(m.id);
+                    if (!p) return m;
+                    const moved = { ...m, x: Math.round(p.x), y: Math.round(p.y) };
+                    if (!lanes) return moved;
+                    // Dropping a module in a lane's band puts it in that lane.
+                    const lane = laneAt(view, p.y + 20);
+                    if (lane) return { ...moved, lane: lane.id };
+                    const { lane: _out, ...rest } = moved;
+                    return rest;
+                  }),
+                });
+              }}
+              onNodeContextMenu={(e, node) => {
+                e.preventDefault();
+                if (node.type !== "module") return;
+                setMenu({ moduleId: node.id, x: e.clientX, y: e.clientY });
+              }}
+              onNodeDoubleClick={(_e, node) => node.type === "module" && drill(node.id)}
+              onInit={(i) => (flow.current = i)}
+              onPaneClick={() => (setMenu(null), setViewMenu(null), setHighlight(new Set()), setActiveGap(null))}
+              fitView
+            >
+              <Background gap={GRID * 2} />
+              {guides.length > 0 && (
+                <ViewportPortal>
+                  {guides.map((g, i) => (
+                    <div
+                      key={i}
+                      className="sv-guide"
+                      data-testid="sv-guide"
+                      style={
+                        g.x !== undefined
+                          ? { left: g.x, top: g.from, width: 0, height: g.to - g.from, borderLeftWidth: 1 }
+                          : { left: g.from, top: g.y, height: 0, width: g.to - g.from, borderTopWidth: 1 }
+                      }
+                    />
+                  ))}
+                </ViewportPortal>
               )}
-            </div>
-          </aside>
-        )}
+              <Controls showInteractive={false}>
+                {view && view.kind !== "sequence" && (
+                  <ControlButton onClick={() => void tidy()} title="Tidy layout" aria-label="Tidy layout" data-testid="sv-tidy">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <rect x="3" y="3" width="7" height="5" rx="1" />
+                      <rect x="14" y="9" width="7" height="5" rx="1" />
+                      <rect x="3" y="16" width="7" height="5" rx="1" />
+                      <path d="M10 5.5h2v12h-2M12 11.5h2" />
+                    </svg>
+                  </ControlButton>
+                )}
+              </Controls>
+            </ReactFlow>
+            {lasso && (
+              <Lasso
+                container={canvasRef.current}
+                onSelect={(ids) => (select(ids), setLasso(false))}
+                onCancel={() => setLasso(false)}
+              />
+            )}
+            {exp && selectedIds.length > 0 && !lasso && !dialog && (
+              <div className="sv-selbar" role="toolbar" aria-label="Selection" data-testid="sv-selbar">
+                <span>{selectedIds.length} selected</span>
+                <button type="button" className="sv-btn" onClick={() => setDialog("feature")}>
+                  Make Feature
+                </button>
+                <button type="button" className="sv-btn sv-btn-primary" onClick={() => setDialog("gap")}>
+                  Make Gap
+                </button>
+                <button type="button" className="sv-btn" aria-label="Clear selection" onClick={() => select([])}>
+                  ×
+                </button>
+              </div>
+            )}
+          </main>
+          {openDoc && (
+            <DocEditor
+              key={openDoc.path}
+              path={openDoc.path}
+              name={openDoc.name}
+              onClose={() => setOpenDoc(null)}
+              onSaved={() => void refreshTree().catch(() => undefined)}
+              onError={show}
+            />
+          )}
+          {/* Properties steps aside while Docs, Sources or another side panel is open. */}
+          {view && !seq && propsOpen && !top && !barCollapsed && (
+            <Properties
+              key={`${view.id}:${propsTarget.module?.id ?? propsTarget.connection?.id ?? (propsTarget.many ? "many" : "view")}`}
+              view={view}
+              {...propsTarget}
+              size={(id) => {
+                const n = nodes.find((x) => x.id === id);
+                return { w: n?.measured?.width ?? 160, h: n?.measured?.height ?? 44 };
+              }}
+              types={toolbox?.types ?? []}
+              pins={shownPins}
+              docPaths={docPaths}
+              onChange={(next, field) => commit(next, undefined, field)}
+              onFieldDone={() => (editing.current = null)}
+              onPin={(path, add) => {
+                const m = propsTarget.module;
+                if (m) setPin({ path, kind: "module", view_id: view.id, module_id: m.id }, add);
+              }}
+              onOpenDoc={(path) => openPanel({ kind: "doc", path })}
+              onHistory={() => openPanel({ kind: "versions" }, true)}
+              onDeleteConnection={(id) => (setSelectedEdges(new Set()), commit(removeConnection(view, id), "Deleted"))}
+              onClose={() => setPropsOpen(false)}
+            />
+          )}
+          {top && (
+            <aside className="sv-panel" aria-label={panelTitle} data-testid="sv-panel">
+              <div className="sv-panel-head">
+                {panel.length > 1 && (
+                  <button type="button" className="sv-icon-btn" aria-label="Back" onClick={() => setPanel((s) => s.slice(0, -1))}>
+                    ‹
+                  </button>
+                )}
+                <h2>{panelTitle}</h2>
+                <button type="button" className="sv-icon-btn" aria-label="Close panel" onClick={() => setPanel([])}>
+                  ×
+                </button>
+              </div>
+              <div className="sv-panel-body">
+                {exp && top.kind === "gaps" && (
+                  <GapsPanel
+                    gaps={gaps}
+                    view={view}
+                    nameOf={nameOf}
+                    activeGap={activeGap}
+                    onGap={(g) => focusGap(g)}
+                    onFeature={(ids) => (setHighlight(new Set(ids)), setActiveGap(null))}
+                  />
+                )}
+                {top.kind === "sources" && <SourcesPanel version={changeCount} />}
+                {top.kind === "versions" && view && (
+                  <VersionsPanel viewId={view.id} refresh={changeCount + restores} active={past?.n ?? null} onPick={(n) => void pickVersion(n)} />
+                )}
+                {top.kind === "docs" && <DocsPanel index={docs} onOpen={(p) => openPanel(p)} onImport={importFolder} />}
+                {top.kind === "doc" && <DocView path={top.path} onDraft={(p, i) => draftFromDoc(p, i)} />}
+                {top.kind === "change" && <ChangeView id={top.id} />}
+                {top.kind === "module" && view && moduleOf(top.moduleId) && (
+                  <ModulePanel
+                    info={moduleInfo(view, moduleOf(top.moduleId)!, shownPins, shownGaps, changes)}
+                    showGaps={exp}
+                    onOpen={(p) => openPanel(p)}
+                    onGap={(g) => focusGap(g)}
+                  />
+                )}
+              </div>
+            </aside>
+          )}
+          {bar === "project" && !top && !barCollapsed && (
+            <ProjectPanel
+              tree={tree}
+              activeView={view?.id ?? null}
+              activeDoc={openDoc?.path ?? null}
+              onOpenDoc={(i: TreeItem) => setOpenDoc({ path: i.ref, name: i.name })}
+              onOpenView={(id) => leave(() => void api.trail(id).then((t) => goTo(t), () => goTo([id])))}
+              onChanged={async () => {
+                await Promise.all([refreshTree(), refreshViews()]);
+              }}
+              onDeleted={(i: TreeItem) => {
+                if (i.kind === "doc" && openDoc?.path === i.ref) setOpenDoc(null);
+                if (i.kind === "view" && view?.id === i.ref)
+                  void refreshViews().then((list) => {
+                    const next = list.find((v) => v.type === "high-level") ?? list[0];
+                    if (next) void goTo([next.id]);
+                    else update(() => null);
+                  });
+                show(`Deleted ${i.name}`);
+              }}
+              onError={show}
+              onClose={() => setBar(null)}
+            />
+          )}
+        </div>
+        <RightBar
+          open={review || top ? null : bar}
+          collapsed={barCollapsed}
+          onOpen={(p) => (setReview(null), setPanel([]), setBar(p))}
+          onSettings={() => setShowSettings(true)}
+          onCollapse={setBarCollapsed}
+        />
       </div>
 
       {viewMenu && view && (

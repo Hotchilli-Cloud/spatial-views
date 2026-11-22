@@ -2,12 +2,14 @@ import { expect, test } from "@playwright/test";
 import { module, reset } from "./helpers";
 
 // Direction, 22 Nov 2026: by default the top bar is the project selector, the View breadcrumb,
-// then Docs, Sources, Approvals and Settings. Lanes, Gaps and the lasso are behind SPATIAL_VIEWS_EXPERIMENTAL=1.
+// then Docs, Sources and Approvals; Settings is the cog at the top of the icon bar on the right.
+// Lanes, Gaps and the lasso are behind SPATIAL_VIEWS_EXPERIMENTAL=1.
 
-test("the top bar has the project, the breadcrumb, Docs, Sources, Approvals and Settings, and nothing else", async ({ page }) => {
+test("the top bar has the project, the breadcrumb, Docs, Sources and Approvals, and nothing else", async ({ page }) => {
   await reset(page);
   const tools = page.locator(".sv-tools button");
-  await expect(tools).toHaveText(["Docs", "Sources", /^Approvals/, "Settings"]);
+  await expect(tools).toHaveText(["Docs", "Sources", /^Approvals/]);
+  await expect(page.getByTestId("sv-rbar").getByRole("button", { name: "Settings" })).toBeVisible();
   await expect(page.getByTestId("sv-crumbs")).toContainText("High Level");
   for (const name of ["Lasso", "Gaps", "Lanes"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   // SV_SHOTS=docs/shots refreshes the picture used in the PR.

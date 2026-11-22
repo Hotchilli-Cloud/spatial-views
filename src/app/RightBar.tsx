@@ -1,0 +1,63 @@
+import ChevronLeft from "lucide-react/icons/chevron-left";
+import ChevronRight from "lucide-react/icons/chevron-right";
+import FolderTree from "lucide-react/icons/folder-tree";
+import Settings from "lucide-react/icons/settings";
+import SlidersHorizontal from "lucide-react/icons/sliders-horizontal";
+import type { LucideIcon } from "lucide-react";
+
+/** The panels the bar opens, one at a time; they slide out to its left. */
+export type BarPanel = "properties" | "project";
+
+const PANELS: { id: BarPanel; label: string; Icon: LucideIcon }[] = [
+  { id: "properties", label: "Properties", Icon: SlidersHorizontal },
+  { id: "project", label: "Project", Icon: FolderTree },
+];
+
+/**
+ * The icon bar down the right edge, as in the desktop app: Settings at the top,
+ * then one icon per panel (Properties, Project). Click an icon to open its panel
+ * (and close any other), click it again to close it. The arrow at the bottom
+ * collapses the bar to a thin strip.
+ */
+export function RightBar(props: {
+  open: BarPanel | null;
+  collapsed: boolean;
+  onOpen: (p: BarPanel | null) => void;
+  onSettings: () => void;
+  onCollapse: (collapsed: boolean) => void;
+}) {
+  if (props.collapsed)
+    return (
+      <nav className="sv-rbar is-collapsed" aria-label="Side bar" data-testid="sv-rbar">
+        <button type="button" className="sv-rbar-btn" aria-label="Expand the side bar" title="Expand" data-testid="sv-rbar-expand" onClick={() => props.onCollapse(false)}>
+          <ChevronLeft size={16} aria-hidden />
+        </button>
+      </nav>
+    );
+  return (
+    <nav className="sv-rbar" aria-label="Side bar" data-testid="sv-rbar">
+      <button type="button" className="sv-rbar-btn" aria-label="Settings" title="Settings" data-testid="sv-rbar-settings" onClick={props.onSettings}>
+        <Settings size={18} aria-hidden />
+      </button>
+      <span className="sv-rbar-sep" aria-hidden />
+      {PANELS.map(({ id, label, Icon }) => (
+        <button
+          key={id}
+          type="button"
+          className={`sv-rbar-btn${props.open === id ? " is-on" : ""}`}
+          aria-label={label}
+          aria-pressed={props.open === id}
+          title={label}
+          data-testid={`sv-rbar-${id}`}
+          onClick={() => props.onOpen(props.open === id ? null : id)}
+        >
+          <Icon size={18} aria-hidden />
+        </button>
+      ))}
+      <span className="sv-rbar-fill" />
+      <button type="button" className="sv-rbar-btn" aria-label="Collapse the side bar" title="Collapse" data-testid="sv-rbar-collapse" onClick={() => props.onCollapse(true)}>
+        <ChevronRight size={16} aria-hidden />
+      </button>
+    </nav>
+  );
+}

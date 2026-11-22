@@ -152,6 +152,12 @@ export class Versions<T> {
     return this.read(it.data);
   }
 
+  /** Every object that has a version (live or deleted). */
+  async objects(): Promise<string[]> {
+    const ids = await this.storage.listIds(this.kind, this.project);
+    return [...new Set(ids.map((id) => id.slice(0, id.lastIndexOf("@"))))].sort();
+  }
+
   async latest(of: string): Promise<Version<T> | null> {
     return this.newest(of);
   }
