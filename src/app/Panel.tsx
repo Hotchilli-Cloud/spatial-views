@@ -7,6 +7,7 @@ export type PanelState =
   | { kind: "gaps" }
   | { kind: "docs" }
   | { kind: "sources" }
+  | { kind: "versions" }
   | { kind: "doc"; path: string }
   | { kind: "change"; id: string }
   | { kind: "module"; moduleId: string };

@@ -39,6 +39,20 @@ body,
   padding: 2px 4px;
   font-weight: 500;
 }
+.sv-crumb button.sv-crumb-current {
+  color: inherit;
+  border-radius: 4px;
+}
+.sv-crumb button.sv-crumb-current::after {
+  content: "▾";
+  margin-left: 4px;
+  font-size: 10px;
+  opacity: 0.5;
+}
+.sv-crumb button.sv-crumb-current:hover,
+.sv-crumb button.sv-crumb-current[aria-expanded="true"] {
+  background: var(--sv-line);
+}
 .sv-crumb-sep {
   color: #9ca3af;
   padding: 0 2px;
@@ -1675,4 +1689,70 @@ body,
 }
 .sv-conflict .sv-btn {
   white-space: nowrap;
+}
+
+/* History: a View's versions, newest first. */
+.sv-versions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sv-version {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  border-radius: 6px;
+  padding: 2px 4px;
+}
+.sv-version.is-active {
+  background: var(--sv-amended-fill);
+  box-shadow: inset 2px 0 0 var(--sv-amended-border);
+}
+.sv-version-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 4px;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sv-version-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sv-version-sum {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-version-name {
+  width: 140px;
+  margin-top: 6px;
+}
+.sv-version-act {
+  margin-top: 6px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.sv-version:hover .sv-version-act,
+.sv-version-act:focus-visible {
+  opacity: 1;
 }

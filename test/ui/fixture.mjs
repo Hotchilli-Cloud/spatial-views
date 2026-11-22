@@ -71,13 +71,13 @@ const FILES = {
 const write = (root, rel, body) => {
   mkdirSync(dirname(join(root, rel)), { recursive: true });
   writeFileSync(join(root, rel), typeof body === "string" ? body : JSON.stringify(body, null, 2));
-};
 
-/** Put the repo back to the fixture: Views (extra ones removed), Gaps, pins, openspec/ and docs/. */
+};
+/** Put the repo back to the fixture: Views (extra ones, and every version, removed), Gaps, pins, openspec/ and docs/. */
 export function writeFixture(root) {
   const views = join(root, ".spatial", "views");
   mkdirSync(views, { recursive: true });
-  for (const f of readdirSync(views)) if (!VIEWS.some((v) => `${v.id}.json` === f)) rmSync(join(views, f), { force: true });
+  for (const f of readdirSync(views)) if (!VIEWS.some((v) => `${v.id}.json` === f)) rmSync(join(views, f), { recursive: true, force: true });
   for (const v of VIEWS) write(root, `.spatial/views/${v.id}.json`, v);
   for (const dir of [".spatial/gaps", "openspec", "docs", "notes"]) rmSync(join(root, dir), { recursive: true, force: true });
   for (const g of GAPS) write(root, `.spatial/gaps/${g.id}.json`, g);

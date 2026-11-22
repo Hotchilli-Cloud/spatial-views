@@ -73,6 +73,22 @@ export function SettingsDialog(props: {
             <input type="checkbox" checked={s?.follow !== false} onChange={(e) => props.onChange({ follow: e.target.checked })} />
             Follow the AI on the canvas
           </label>
+          <label className="sv-settings-row">
+            Versions per View
+            <select
+              aria-label="Versions per View"
+              data-testid="sv-keep-versions"
+              value={s?.keep_versions ?? ""}
+              onChange={(e) => props.onChange({ keep_versions: e.target.value ? Number(e.target.value) : null })}
+            >
+              <option value="">Keep all</option>
+              {[...new Set([50, 200, 1000, ...(s?.keep_versions ? [s.keep_versions] : [])])].sort((a, b) => a - b).map((n) => (
+                <option key={n} value={n}>
+                  Last {n}, plus named
+                </option>
+              ))}
+            </select>
+          </label>
           <StorageSettings />
           <fieldset>
             <legend>Theme</legend>

@@ -29,6 +29,8 @@ export interface PropertiesProps {
   onFieldDone: () => void;
   onPin: (path: string, pinned: boolean) => void;
   onOpenDoc: (path: string) => void;
+  /** Open the View's version history. */
+  onHistory?: () => void;
   onDeleteConnection: (id: string) => void;
   /** Collapse the panel. */
   onClose: () => void;
@@ -240,6 +242,11 @@ export function Properties(p: PropertiesProps & { size?: (id: string) => { w: nu
         <p className="sv-props-sub">
           {v.modules.length} modules, {v.connections.length} connections
         </p>
+        {p.onHistory && (
+          <button type="button" className="sv-btn" onClick={p.onHistory} data-testid="sv-prop-history">
+            Version history
+          </button>
+        )}
       </aside>
     );
   }
