@@ -151,6 +151,24 @@
           },
           "label": {
             "type": "string"
+          },
+          "bends": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ]
+            }
           }
         },
         "required": [

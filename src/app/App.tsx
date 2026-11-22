@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Background, ControlButton, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
-import { addFeature } from "../core/edit.js";
+import { Background, ConnectionMode, ControlButton, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
+import { addFeature, connect, removeConnection, removeModule } from "../core/edit.js";
+import { addBend, cleanBends, type XY } from "../core/route.js";
 import { UndoStack } from "../core/history.js";
 import { laneAt, setLanes } from "../core/lanes.js";
 import { linkModule, linkState, newSubView, unlinkModule } from "../core/links.js";
@@ -9,7 +10,9 @@ import { api, type DocsIndex } from "./api.js";
 import { FeatureDialog, GapDialog } from "./Dialogs.js";
 import { Lasso } from "./Lasso.js";
 import { LinkPicker } from "./LinkPicker.js";
-import { extraNodeTypes, flowEdges, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type ExtraNode } from "./LaneNodes.js";
+import { extraNodeTypes, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type ExtraNode } from "./LaneNodes.js";
+import { orthoEdges } from "./edges.js";
+import { edgeTypes, GRID, type OrthoEdgeType } from "./OrthoEdge.js";
 import { ModuleNode, type BadgeKind, type ModuleNodeType } from "./ModuleNode.js";
 import { ChangeView, DocsPanel, DocView, GapsPanel, ModulePanel, moduleInfo, type PanelState } from "./Panel.js";
 import { ProjectSelect, SourcesPanel } from "./Projects.js";
@@ -323,7 +326,26 @@ export function App(props: AppProps) {
     });
   }, [view, seq, views, pins, shownGaps, changes, highlight, onBadge, exp]);
 
-  const edges: Edge[] = useMemo(() => (!view ? [] : seq ? seq.edges : flowEdges(view)), [view, seq]);
+  /** A bend or segment being dragged: its edge is routed live from these bends until it is saved. */
+  /** Edges are built from the View, so their selection is kept here. */
+  const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
+  const [bendDraft, setBendDraft] = useState<{ id: string; bends: XY[] } | null>(null);
+  const onDraft = useCallback((id: string, bends: XY[] | null) => setBendDraft(bends ? { id, bends } : null), []);
+  const saveBends = useRef<(id: string, bends: XY[]) => void>(() => undefined);
+  const onCommitBends = useCallback((id: string, bends: XY[]) => saveBends.current(id, bends), []);
+
+  // Flow edges are routed from where the modules are now, so they follow a drag live.
+  const edges: Edge[] = useMemo(
+    () =>
+      !view
+        ? []
+        : seq
+          ? seq.edges
+          : orthoEdges(view, nodes, { draft: bendDraft, editable: true, lanes: true, onDraft, onCommit: onCommitBends }).map((e) =>
+              selectedEdges.has(e.id) ? { ...e, selected: true } : e,
+            ),
+    [view, seq, nodes, bendDraft, onDraft, onCommitBends, selectedEdges],
+  );
 
   const selectedIds = nodes.filter((n) => n.selected && n.type === "module").map((n) => n.id);
   const select = (ids: string[]) => {
@@ -343,8 +365,32 @@ export function App(props: AppProps) {
     [view, refreshViews, show],
   );
 
+  saveBends.current = (id, bends) => {
+    if (!view) return;
+    const clean = cleanBends(bends);
+    void commit({
+      ...view,
+      connections: view.connections.map((c) => {
+        if (c.id !== id) return c;
+        const { bends: _old, ...rest } = c;
+        return clean.length ? { ...rest, bends: clean } : rest;
+      }),
+    });
+  };
+
+  const runRedo = useCallback(async () => {
+    const cur = viewRef.current;
+    if (!cur) return;
+    const next = undo.current.redo(cur);
+    if (!next) return;
+    const saved = await api.save(next);
+    if (saved.id === viewRef.current?.id) setView(saved);
+    await refreshViews();
+    show("Redone");
+  }, [refreshViews, show]);
+
   const runUndo = useCallback(async () => {
-    const before = undo.current.pop();
+    const before = undo.current.pop(viewRef.current ?? undefined);
     if (!before) return;
     const saved = await api.save(before);
     if (saved.id === view?.id) setView(saved);
@@ -364,15 +410,20 @@ export function App(props: AppProps) {
         else history.forward();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.shiftKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
         void runUndo();
+      }
+      if (mod && ((e.shiftKey && e.key.toLowerCase() === "z") || e.key.toLowerCase() === "y")) {
+        e.preventDefault();
+        void runRedo();
       }
       if (e.key === "Escape") (setMenu(null), setLasso(false));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [runUndo]);
+  }, [runUndo, runRedo]);
 
   const moduleOf = (id: string | null | undefined) => view?.modules.find((m) => m.id === id);
   const menuModule = moduleOf(menu?.moduleId);
@@ -620,10 +671,48 @@ export function App(props: AppProps) {
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
             zoomOnDoubleClick={false}
             nodesDraggable={!locked}
             nodesConnectable={!locked}
             elementsSelectable={!locked}
+            snapToGrid
+            snapGrid={[GRID, GRID]}
+            connectionMode={ConnectionMode.Loose}
+            deleteKeyCode={["Backspace", "Delete"]}
+            onEdgesChange={(changes) =>
+              setSelectedEdges((cur) => {
+                const next = new Set(cur);
+                for (const c of changes) if (c.type === "select") c.selected ? next.add(c.id) : next.delete(c.id);
+                return next.size === cur.size && [...next].every((id) => cur.has(id)) ? cur : next;
+              })
+            }
+            onConnect={(c) => {
+              if (!view || view.kind === "sequence" || !c.source || !c.target) return;
+              void commit(connect(view, c.source, c.target).view, "Connected");
+            }}
+            onConnectEnd={(e, state) => {
+              // Dropped on a module's body rather than on a handle: connect to that module.
+              if (state.isValid || !state.fromNode || !view || view.kind === "sequence") return;
+              const pt = "changedTouches" in e ? e.changedTouches[0]! : e;
+              const el = document.elementFromPoint(pt.clientX, pt.clientY)?.closest(".react-flow__node");
+              const to = el?.getAttribute("data-id");
+              if (!to || to === state.fromNode.id || !view.modules.some((m) => m.id === to)) return;
+              void commit(connect(view, state.fromNode.id, to).view, "Connected");
+            }}
+            onDelete={({ nodes: gone, edges: cut }) => {
+              if (!view) return;
+              let next = view;
+              for (const n of gone) if (n.type === "module" && next.modules.some((m) => m.id === n.id)) next = removeModule(next, n.id);
+              for (const e of cut) if (next.connections.some((c) => c.id === e.id)) next = removeConnection(next, e.id);
+              if (next !== view) void commit(next, "Deleted");
+            }}
+            onEdgeDoubleClick={(e, edge) => {
+              if (locked || edge.type !== "ortho" || !flow.current) return;
+              const d = (edge as OrthoEdgeType).data!;
+              const p = flow.current.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+              saveBends.current(edge.id, addBend(d.route, p));
+            }}
             onNodesChange={onNodesChange}
             onNodeDragStop={(_e, _n, dragged) => {
               if (!view) return;
@@ -655,7 +744,7 @@ export function App(props: AppProps) {
             onPaneClick={() => (setMenu(null), setHighlight(new Set()), setActiveGap(null))}
             fitView
           >
-            <Background />
+            <Background gap={GRID * 2} />
             <Controls showZoom={false} showFitView={false} showInteractive={false}>
               <ControlButton title="Zoom in" aria-label="Zoom in" onClick={() => void flow.current?.zoomIn()}>
                 <Icon icon={ZoomIn} />

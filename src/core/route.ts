@@ -1,0 +1,309 @@
+/**
+ * Orthogonal edge routing: straight segments with right-angle bends.
+ *
+ * Pure (no React), so the canvas, the Approvals picture and the tests share it.
+ * Each connection leaves its module on the side that faces the other end (all
+ * four sides), and several connections on one side are spread along it. A
+ * connection's `bends` are corner points the route passes through: people add
+ * them (double-click), drag them and delete them; with none, the route is a
+ * clean step between the two facing sides.
+ */
+
+export interface XY {
+  x: number;
+  y: number;
+}
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export type Side = "top" | "right" | "bottom" | "left";
+type Axis = "h" | "v";
+
+export interface EdgeInput {
+  id: string;
+  from: string;
+  to: string;
+  bends?: readonly XY[];
+  label?: string;
+}
+
+export interface Route {
+  id: string;
+  /** The whole path, port to port: every segment is horizontal or vertical. */
+  points: XY[];
+  sourceSide: Side;
+  targetSide: Side;
+  /** Where the one label goes: the middle of the longest segment that keeps it off every module. */
+  label?: XY;
+}
+
+/** How far a route runs straight out of a side before it may turn. */
+export const STUB = 18;
+/** The size assumed for a module that has not been measured yet. */
+export const DEFAULT_SIZE = { w: 160, h: 44 };
+
+const NORMAL: Record<Side, XY> = { top: { x: 0, y: -1 }, right: { x: 1, y: 0 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 } };
+const OPPOSITE: Record<Side, Side> = { top: "bottom", bottom: "top", left: "right", right: "left" };
+const axisOf = (s: Side): Axis => (s === "left" || s === "right" ? "h" : "v");
+const centre = (r: Rect): XY => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
+const same = (a: XY, b: XY) => near(a.x, b.x) && near(a.y, b.y);
+
+/** The side of `a` that faces `b` (a module or a point): the axis with the wider gap wins. */
+export function facingSide(a: Rect, b: Rect | XY): Side {
+  const br: Rect = "w" in b ? b : { x: b.x, y: b.y, w: 0, h: 0 };
+  const ca = centre(a);
+  const cb = centre(br);
+  const dx = cb.x - ca.x;
+  const dy = cb.y - ca.y;
+  const gapX = Math.abs(dx) - (a.w + br.w) / 2;
+  const gapY = Math.abs(dy) - (a.h + br.h) / 2;
+  if (gapX >= gapY) return dx >= 0 ? "right" : "left";
+  return dy >= 0 ? "bottom" : "top";
+}
+
+/** The point on a side, at t (0..1) along it (left to right, top to bottom). */
+function portAt(r: Rect, side: Side, t: number): XY {
+  switch (side) {
+    case "top":
+      return { x: r.x + r.w * t, y: r.y };
+    case "bottom":
+      return { x: r.x + r.w * t, y: r.y + r.h };
+    case "left":
+      return { x: r.x, y: r.y + r.h * t };
+    case "right":
+      return { x: r.x + r.w, y: r.y + r.h * t };
+  }
+}
+
+/** Drop repeated points and the middle of any three in a line. */
+export function simplify(points: readonly XY[]): XY[] {
+  const out: XY[] = [];
+  for (const p of points) {
+    const q = { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 };
+    if (out.length && same(out[out.length - 1]!, q)) continue;
+    if (out.length >= 2) {
+      const a = out[out.length - 2]!;
+      const b = out[out.length - 1]!;
+      if ((near(a.x, b.x) && near(b.x, q.x)) || (near(a.y, b.y) && near(b.y, q.y))) out.pop();
+    }
+    out.push(q);
+  }
+  return out;
+}
+
+/**
+ * An orthogonal path from `s` (leaving along `sAxis`) through each bend to `e`
+ * (arriving along `eAxis`). A bend is a corner the path passes through.
+ */
+export function orthogonal(s: XY, sAxis: Axis, bends: readonly XY[], e: XY, eAxis: Axis): XY[] {
+  const out: XY[] = [s];
+  let axis = sAxis; // the axis the path leaves the current point along
+  const seq = [...bends, e];
+  for (let i = 0; i < seq.length; i++) {
+    const a = out[out.length - 1]!;
+    const b = seq[i]!;
+    const alongH = near(a.y, b.y);
+    const alongV = near(a.x, b.x);
+    if (i === seq.length - 1) {
+      if ((eAxis === "h" && alongH) || (eAxis === "v" && alongV)) out.push(b);
+      else if (axis !== eAxis) out.push(axis === "h" ? { x: b.x, y: a.y } : { x: a.x, y: b.y }, b);
+      else if (axis === "h") {
+        const mx = (a.x + b.x) / 2;
+        out.push({ x: mx, y: a.y }, { x: mx, y: b.y }, b);
+      } else {
+        const my = (a.y + b.y) / 2;
+        out.push({ x: a.x, y: my }, { x: b.x, y: my }, b);
+      }
+      break;
+    }
+    if (alongH || alongV) {
+      out.push(b);
+      axis = alongH ? "v" : "h";
+      continue;
+    }
+    out.push(axis === "h" ? { x: b.x, y: a.y } : { x: a.x, y: b.y }, b);
+  }
+  return out;
+}
+
+const segLen = (a: XY, b: XY) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+
+/** Does a box centred on p, w by h, touch the rect? */
+const hits = (p: XY, w: number, h: number, r: Rect) =>
+  p.x + w / 2 > r.x && p.x - w / 2 < r.x + r.w && p.y + h / 2 > r.y && p.y - h / 2 < r.y + r.h;
+
+/** A label's box, roughly: 7px a character at 12px, plus padding. */
+export const labelSize = (label: string) => ({ w: label.length * 7 + 14, h: 20 });
+
+/** The middle of the longest segment whose label box clears every module (else the longest). */
+export function labelPoint(points: readonly XY[], label: string, rects: readonly Rect[]): XY | undefined {
+  if (points.length < 2) return undefined;
+  const { w, h } = labelSize(label);
+  const segs = points
+    .slice(1)
+    .map((b, i) => ({ a: points[i]!, b, len: segLen(points[i]!, b) }))
+    .sort((p, q) => q.len - p.len);
+  const mid = (s: { a: XY; b: XY }) => ({ x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2 });
+  for (const s of segs) {
+    const m = mid(s);
+    if (!rects.some((r) => hits(m, w, h, r))) return m;
+  }
+  return mid(segs[0]!);
+}
+
+/** A connection from a module to itself: out of the right side, round the corner, into the top. */
+function selfLoop(r: Rect): XY[] {
+  const out = { x: r.x + r.w, y: r.y + r.h / 2 };
+  const into = { x: r.x + r.w * 0.75, y: r.y };
+  return [out, { x: out.x + 2 * STUB, y: out.y }, { x: out.x + 2 * STUB, y: r.y - 2 * STUB }, { x: into.x, y: r.y - 2 * STUB }, into];
+}
+
+/**
+ * Route every connection on a View. `rects` holds each module's box (top-left,
+ * width, height). A connection whose module is missing is left out.
+ */
+export function routeAll(rects: ReadonlyMap<string, Rect>, edges: readonly EdgeInput[]): Map<string, Route> {
+  type End = { edge: EdgeInput; node: string; side: Side; toward: XY; end: "source" | "target" };
+  const ends: End[] = [];
+  const sides = new Map<string, { source: Side; target: Side }>();
+  for (const e of edges) {
+    const a = rects.get(e.from);
+    const b = rects.get(e.to);
+    if (!a || !b || e.from === e.to) continue;
+    const bends = e.bends ?? [];
+    const first = bends[0];
+    const last = bends[bends.length - 1];
+    const source = facingSide(a, first ?? b);
+    const target = facingSide(b, last ?? a);
+    sides.set(e.id, { source, target });
+    ends.push({ edge: e, node: e.from, side: source, toward: first ?? centre(b), end: "source" });
+    ends.push({ edge: e, node: e.to, side: target, toward: last ?? centre(a), end: "target" });
+  }
+
+  // Spread the connections on one side along it, in the order of where they go, so they don't cross.
+  const ports = new Map<string, XY>();
+  const groups = new Map<string, End[]>();
+  for (const x of ends) {
+    const k = `${x.node}|${x.side}`;
+    groups.set(k, [...(groups.get(k) ?? []), x]);
+  }
+  for (const group of groups.values()) {
+    const { node, side } = group[0]!;
+    const r = rects.get(node)!;
+    const along = axisOf(side) === "h" ? "y" : "x";
+    group.sort((p, q) => p.toward[along] - q.toward[along] || (p.edge.id < q.edge.id ? -1 : 1));
+    group.forEach((x, i) => ports.set(`${x.edge.id}|${x.end}`, portAt(r, side, (i + 1) / (group.length + 1))));
+  }
+
+  const all = [...rects.values()];
+  const out = new Map<string, Route>();
+  for (const e of edges) {
+    const a = rects.get(e.from);
+    if (!a || !rects.has(e.to)) continue;
+    let points: XY[];
+    let sourceSide: Side = "right";
+    let targetSide: Side = "top";
+    if (e.from === e.to) points = selfLoop(a);
+    else {
+      const s = sides.get(e.id)!;
+      sourceSide = s.source;
+      targetSide = s.target;
+      const sp = ports.get(`${e.id}|source`)!;
+      const tp = ports.get(`${e.id}|target`)!;
+      const sn = NORMAL[sourceSide];
+      const tn = NORMAL[targetSide];
+      const s1 = { x: sp.x + sn.x * STUB, y: sp.y + sn.y * STUB };
+      const t1 = { x: tp.x + tn.x * STUB, y: tp.y + tn.y * STUB };
+      const bends = e.bends ?? [];
+      // Facing sides almost level: one straight line, no wiggle.
+      if (!bends.length && OPPOSITE[sourceSide] === targetSide && near(axisOf(sourceSide) === "h" ? sp.y : sp.x, axisOf(sourceSide) === "h" ? tp.y : tp.x))
+        points = [sp, tp];
+      else points = [sp, ...orthogonal(s1, axisOf(sourceSide), bends, t1, axisOf(targetSide)), tp];
+    }
+    points = simplify(points);
+    const route: Route = { id: e.id, points, sourceSide, targetSide };
+    if (e.label) {
+      const at = labelPoint(points, e.label, all);
+      if (at) route.label = at;
+    }
+    out.set(e.id, route);
+  }
+  return out;
+}
+
+// ---- Editing bends -------------------------------------------------------------
+
+const onSegment = (p: XY, a: XY, b: XY) => {
+  const dist = near(a.x, b.x)
+    ? Math.abs(p.x - a.x) + Math.max(0, Math.min(a.y, b.y) - p.y, p.y - Math.max(a.y, b.y))
+    : Math.abs(p.y - a.y) + Math.max(0, Math.min(a.x, b.x) - p.x, p.x - Math.max(a.x, b.x));
+  return dist;
+};
+
+/** The segment of a path nearest to p. */
+export function nearestSegment(points: readonly XY[], p: XY): number {
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < points.length - 1; i++) {
+    const d = onSegment(p, points[i]!, points[i + 1]!);
+    if (d < bestD) (best = i), (bestD = d);
+  }
+  return best;
+}
+
+const snap = (v: number, grid: number) => (grid > 0 ? Math.round(v / grid) * grid : Math.round(v));
+
+/**
+ * Add a bend where a person double-clicked the path. The path's corners
+ * become bends first, so the line keeps its shape and the new bend sits on it.
+ */
+export function addBend(route: Route, at: XY): XY[] {
+  const pts = route.points;
+  const i = nearestSegment(pts, at);
+  const a = pts[i]!;
+  const b = pts[i + 1]!;
+  // Put the new point on the segment itself.
+  const p = near(a.x, b.x) ? { x: a.x, y: at.y } : { x: at.x, y: a.y };
+  const corners = pts.slice(1, -1);
+  return [...corners.slice(0, i), { x: Math.round(p.x), y: Math.round(p.y) }, ...corners.slice(i)];
+}
+
+/** Remove one bend (double-click on it). */
+export const removeBend = (bends: readonly XY[], index: number): XY[] => bends.filter((_, i) => i !== index);
+
+/** Move one bend (dragged), snapped to the grid. */
+export const moveBend = (bends: readonly XY[], index: number, to: XY, grid = 0): XY[] =>
+  bends.map((b, i) => (i === index ? { x: snap(to.x, grid), y: snap(to.y, grid) } : b));
+
+/** The segments of a path a person can drag: both ends are corners, not ports. */
+export const draggableSegments = (points: readonly XY[]): number[] =>
+  points.length < 4 ? [] : Array.from({ length: points.length - 3 }, (_, k) => k + 1);
+
+/**
+ * Drag segment i of a path sideways (a horizontal segment moves up and down, a
+ * vertical one left and right): the corners become bends, and the two at its ends move.
+ */
+export function moveSegment(route: Route, i: number, to: XY, grid = 0): XY[] {
+  const pts = route.points;
+  if (i < 1 || i > pts.length - 3) return pts.slice(1, -1);
+  const a = pts[i]!;
+  const b = pts[i + 1]!;
+  const horizontal = near(a.y, b.y);
+  const corners = pts.slice(1, -1).map((p) => ({ ...p }));
+  // Corner k of the path is bend k - 1.
+  for (const k of [i - 1, i]) {
+    if (horizontal) corners[k]!.y = snap(to.y, grid);
+    else corners[k]!.x = snap(to.x, grid);
+  }
+  return corners;
+}
+
+/** Tidy bends before saving: whole numbers, no repeats. */
+export function cleanBends(bends: readonly XY[]): XY[] {
+  const rounded = bends.map((b) => ({ x: Math.round(b.x), y: Math.round(b.y) }));
+  return rounded.filter((b, i) => i === 0 || !same(b, rounded[i - 1]!));
+}
