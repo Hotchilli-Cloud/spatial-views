@@ -58,7 +58,8 @@ describe.skipIf(!PG_URL)("migrate --to postgres|folder", () => {
       await writeSettings(ws.spatial, { ai_changes: "approval", follow: false });
       await ws.spatial.pins.add({ path: "reports/audit-1.md", kind: "view", view_id: "checkout" });
       const staged = ws.spatial.withStage(new Staging(ws.spatial, () => "cursor", () => "save_view"));
-      await staged.views.save(view("pending"));
+      // A change to approved content (a person saved checkout) waits in an Approval.
+      await staged.views.save(view("checkout", `${name} checkout, renamed`));
       await ws.spatial.storage.put("toolbox", ws.slug, "shapes", { id: "shapes", items: ["box", "queue"] });
     }
   }

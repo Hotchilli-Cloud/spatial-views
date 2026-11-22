@@ -98,13 +98,15 @@ describe("an audit that changed nothing makes no Approval", () => {
     expect((await h.data("list_approvals", {})).length).toBe(0);
   });
 
-  it("a report after real changes waits in the same Approval as them", async () => {
+  it("after real changes, the changes wait in an Approval; the new report goes straight to reports/", async () => {
     h = await harness({ approvals: true, experimental: false });
     await h.call("add_module", { view: "High Level", name: "Queue" });
     const r = await h.call("save_report", { name: "changes-2026-11-22", markdown: "# Changes\n" });
-    expect(r.text).toContain("pending in Approvals");
+    expect(r.isError).toBe(false);
+    expect(await readFile(join(h.spatial.dataDir, "reports", "changes-2026-11-22.md"), "utf8")).toContain("# Changes");
     const list = await new ApprovalStore(h.spatial.dataDir).list();
     expect(list).toHaveLength(1);
-    expect(list[0]!.changes.map((c) => c.target).sort()).toEqual(["doc", "pins", "view"]);
+    // Its pin on the approved View waits with the change.
+    expect(list[0]!.changes.map((c) => c.target).sort()).toEqual(["pins", "view"]);
   });
 });

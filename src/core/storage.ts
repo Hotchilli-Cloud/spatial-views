@@ -16,7 +16,7 @@ import {
 } from "./schema.js";
 import { FolderStore } from "./storage/folder.js";
 import { writeOpen } from "./storage/local.js";
-import { ConflictError, type Kind, type Op, type Storage } from "./storage/types.js";
+import { canonical, ConflictError, type Kind, type Op, type Storage } from "./storage/types.js";
 import { HUMAN, Versions, summarizeDoc, summarizeView, withVersion, type SaveMeta, type Version } from "./versions.js";
 
 export { jsonText, writeJson, writeText } from "./storage/folder.js";
@@ -53,6 +53,19 @@ export interface Stage {
   all(target: ChangeTarget): Promise<{ ref: string; value: unknown }[]>;
   /** Stage a write: `before` is the live value (null: no file), `after` null removes it. */
   write(target: ChangeTarget, ref: string, before: unknown, after: unknown): Promise<void>;
+  /** Does a pending Approval (anyone's) already hold a change to this file? Then a write goes there too. */
+  pending(target: ChangeTarget, ref: string): Promise<boolean>;
+}
+
+/**
+ * Has a person ever approved this content? Yes when a version of it was saved
+ * by a person (the canvas) or by approving an Approval, or when it has no
+ * versions at all (it was there before versions were kept). Content only the
+ * AI has written (new in this project, or new from pre-audit) has not: AI
+ * writes to it apply directly, with no Approval.
+ */
+export function everApproved(versions: readonly { by: string; note?: string | undefined }[]): boolean {
+  return !versions.length || versions.some((v) => v.by === HUMAN || /^approved /.test(v.note ?? ""));
 }
 
 /** One object per item (a JSON file in the folder store, a row in Postgres), validated on read and on write. */
@@ -69,6 +82,21 @@ class JsonDir<T extends { id: string }> {
 
   protected async staging(): Promise<boolean> {
     return !!this.stage && (await this.stage.active());
+  }
+
+  /**
+   * Does a write to this item wait in Approvals? Only when approvals are on and
+   * it changes approved content (or a pending Approval already holds it). New
+   * content, and content no person has approved yet, is written directly.
+   */
+  protected async stages(id: string): Promise<boolean> {
+    if (!(await this.staging())) return false;
+    return (await this.stage!.pending(this.target, id)) || (await this.approved(id));
+  }
+
+  /** Has a person approved this item? (No item: no.) Views look at their versions. */
+  async approved(id: string): Promise<boolean> {
+    return (await this.ref.storage.get(this.kind, this.ref.project, this.check(id))) !== null;
   }
 
   protected check(id: string): string {
@@ -136,7 +164,7 @@ class JsonDir<T extends { id: string }> {
   async save(item: T, opts: { expected?: string | null } = {}): Promise<T> {
     const clean = this.schema.parse(item);
     this.check(clean.id);
-    if (await this.staging()) {
+    if (await this.stages(clean.id)) {
       await this.stage!.write(this.target, clean.id, await this.liveGet(clean.id).catch(() => null), clean);
       return clean;
     }
@@ -152,7 +180,7 @@ class JsonDir<T extends { id: string }> {
   async remove(id: string): Promise<void> {
     this.check(id);
     if (!(await this.has(id))) throw new NotFoundError(`no ${this.noun} ${id}`);
-    if (await this.staging()) {
+    if (await this.stages(id)) {
       await this.stage!.write(this.target, id, await this.liveGet(id).catch(() => null), null);
       return;
     }
@@ -200,9 +228,14 @@ export class ViewStore extends JsonDir<View> {
     this.versions = new Versions<View>(ref.storage, ref.project, "view_version", (x) => ViewSchema.parse(x), summarizeView);
   }
 
+  override async approved(id: string): Promise<boolean> {
+    if (!(await super.approved(id))) return false;
+    return everApproved(await this.versions.history(id));
+  }
+
   /** Save, and write the new version with it (staged saves are versioned when approved). */
   override async save(item: View, opts: ViewSaveOptions = {}): Promise<View> {
-    if (await this.staging()) return super.save(item);
+    if (await this.stages(item.id)) return super.save(item);
     const clean = ViewSchema.parse(item);
     this.check(clean.id);
     const meta: SaveMeta = { by: opts.by || this.actor(), ...(opts.note ? { note: opts.note } : {}), ...(opts.restored_from ? { restored_from: opts.restored_from } : {}) };
@@ -288,12 +321,30 @@ export class PinStore {
     dataDir = join(repoRoot, ".spatial"),
     private readonly stage?: Stage,
     readonly ref: ProjectRef = folderRef(dataDir, repoRoot),
+    /** Has a person approved this View? A pin on one that hasn't is written directly. */
+    private readonly viewApproved: (id: string) => Promise<boolean> = async () => true,
   ) {
     this.file = join(dataDir, "pins.json");
   }
 
   private async staging(): Promise<boolean> {
     return !!this.stage && (await this.stage.active());
+  }
+
+  /**
+   * Does this pin map wait in Approvals? Only when it changes pins on a View a
+   * person has approved, or the sources (or a pending Approval holds the map).
+   */
+  private async stages(next: PinsFile): Promise<boolean> {
+    if (!(await this.staging())) return false;
+    if (await this.stage!.pending("pins", "pins")) return true;
+    const live = await this.liveItem().then((x) => x?.value ?? { sources: [], pins: [] }, () => ({ sources: [], pins: [] }) as PinsFile);
+    if (live.sources.length && canonical(live.sources) !== canonical(next.sources)) return true;
+    const changed = [...live.pins.filter((p) => !next.pins.some((q) => samePin(p, q))), ...next.pins.filter((p) => !live.pins.some((q) => samePin(p, q)))];
+    // A pin on a Gap waits for approval like the Gap.
+    if (changed.some((p) => p.kind === "gap")) return true;
+    for (const id of new Set(changed.flatMap((p) => (p.kind === "gap" ? [] : [p.view_id])))) if (await this.viewApproved(id)) return true;
+    return false;
   }
 
   async read(): Promise<PinsFile> {
@@ -316,7 +367,7 @@ export class PinStore {
 
   async write(data: PinsFile): Promise<PinsFile> {
     const clean = PinsFileSchema.parse(data);
-    if (await this.staging()) {
+    if (await this.stages(clean)) {
       const live = await this.liveItem().then((x) => x?.value ?? null, () => null);
       await this.stage!.write("pins", "pins", live, clean);
       return clean;
@@ -332,8 +383,12 @@ export class PinStore {
   private async change<R>(fn: (data: PinsFile) => { next: PinsFile | null; out: R }): Promise<R> {
     if (await this.staging()) {
       const r = fn(await this.read());
-      if (r.next) await this.write(r.next);
-      return r.out;
+      if (!r.next) return r.out;
+      if (await this.stages(PinsFileSchema.parse(r.next))) {
+        await this.write(r.next);
+        return r.out;
+      }
+      // Not approved content: written directly, below.
     }
     for (let n = 1; ; n++) {
       const cur = await this.liveItem();
@@ -424,6 +479,19 @@ export class DocFiles {
     return it ? { value: it.data, version: it.version } : null;
   }
 
+  /** Has a person approved this doc (see everApproved)? A doc that isn't there: no. */
+  async approved(path: string): Promise<boolean> {
+    const rel = this.rel(path);
+    if ((await this.liveItem(rel)) === null) return false;
+    return everApproved(await this.history.history(rel));
+  }
+
+  /** Does a write to this doc wait in Approvals (approvals on, and approved content or already pending)? */
+  private async stages(rel: string): Promise<boolean> {
+    if (!this.stage || !(await this.stage.active())) return false;
+    return (await this.stage.pending("doc", rel)) || (await this.approved(rel));
+  }
+
   async read(path: string): Promise<string | null> {
     const rel = this.rel(path);
     if (this.stage && (await this.stage.active())) {
@@ -435,8 +503,8 @@ export class DocFiles {
 
   async write(path: string, text: string, by?: string): Promise<string> {
     const rel = this.rel(path);
-    if (this.stage && (await this.stage.active())) {
-      await this.stage.write("doc", rel, await this.liveRead(rel), text);
+    if (await this.stages(rel)) {
+      await this.stage!.write("doc", rel, await this.liveRead(rel), text);
       return rel;
     }
     await this.commit([{ rel, text, expected: undefined }], by ? { by } : {});
@@ -477,8 +545,8 @@ export class DocFiles {
     const rel = this.rel(path);
     const v = await this.history.get(rel, n);
     const meta = { ...opts, note: opts.note?.trim() || `restored from v${n}`, restored_from: n };
-    if (this.stage && (await this.stage.active())) {
-      await this.stage.write("doc", rel, await this.liveRead(rel), v.data);
+    if (await this.stages(rel)) {
+      await this.stage!.write("doc", rel, await this.liveRead(rel), v.data);
       return rel;
     }
     await this.commit([{ rel, text: v.data, expected: undefined }], meta);
@@ -547,7 +615,7 @@ export class Spatial {
     this.actor = opts.actor ?? (() => HUMAN);
     this.views = new ViewStore(root, this.dataDir, this.stage, this.ref, this.actor);
     this.gaps = new GapStore(root, this.dataDir, this.stage, this.ref);
-    this.pins = new PinStore(root, this.dataDir, this.stage, this.ref);
+    this.pins = new PinStore(root, this.dataDir, this.stage, this.ref, (id) => this.views.approved(id).catch(() => true));
     this.docs = new DocFiles(root, this.stage, relative(resolve(root), resolve(this.localDir)).split(sep).join("/"), this.ref, this.actor);
   }
 

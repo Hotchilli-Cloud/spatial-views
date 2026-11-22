@@ -169,24 +169,29 @@ for (const b of BACKENDS) {
       expect((await ws.spatial.views.listViews()).map((v) => v.id)).toEqual(["system-overview"]);
       expect((await ProjectStore.of(ws.spatial).get()).name).toBe("Shop Demo");
 
-      // An AI write waits in an Approval, then lands in one transaction.
+      // New content the AI writes goes live at once: nobody has approved it yet.
       await writeSettings(ws.spatial, { ai_changes: "approval" });
       expect((await readSettings(ws.spatial)).ai_changes).toBe("approval");
       const staging = new Staging(ws.spatial, () => "cursor", () => "save_view");
       const staged = ws.spatial.withStage(staging);
       await staged.views.save(view("checkout"));
       await staged.docs.write("docs/checkout.md", "# Checkout\n");
-      expect(await ws.spatial.views.has("checkout")).toBe(false);
+      expect(await ws.spatial.views.has("checkout")).toBe(true);
       const approvals = new ApprovalStore(ws.spatial);
+      expect(await approvals.list()).toEqual([]);
+
+      // A person saves them; the AI's next change waits in an Approval, then lands in one transaction.
+      await ws.spatial.views.save(view("checkout", "Checkout"));
+      await ws.spatial.docs.write("docs/checkout.md", "# Checkout (reviewed)\n");
+      await staged.views.save(view("checkout", "Checkout flow"));
+      await staged.docs.write("docs/checkout.md", "# Checkout v2\n");
+      expect((await ws.spatial.views.get("checkout")).name).toBe("Checkout");
       const [pending] = await approvals.list();
       expect(pending!.changes.map((c) => `${c.target} ${c.ref}`).sort()).toEqual(["doc docs/checkout.md", "view checkout"]);
       await approveItem(ws.spatial, approvals, pending!.id);
-      expect(await ws.spatial.views.has("checkout")).toBe(true);
-      expect(await ws.spatial.docs.read("docs/checkout.md")).toBe("# Checkout\n");
-      expect((await ws.spatial.docs.versions("docs/checkout.md")).map((v) => v.n)).toEqual([1]);
-
-      await ws.spatial.docs.write("docs/checkout.md", "# Checkout v2\n");
-      expect((await ws.spatial.docs.versions("docs/checkout.md")).map((v) => v.data)).toEqual(["# Checkout\n", "# Checkout v2\n"]);
+      expect((await ws.spatial.views.get("checkout")).name).toBe("Checkout flow");
+      expect(await ws.spatial.docs.read("docs/checkout.md")).toBe("# Checkout v2\n");
+      expect((await ws.spatial.docs.versions("docs/checkout.md")).map((v) => v.data)).toEqual(["# Checkout\n", "# Checkout (reviewed)\n", "# Checkout v2\n"]);
 
       // Reports are project data too.
       const rel = await ProjectStore.of(ws.spatial).saveReport("post-audit-1", "# Audit");

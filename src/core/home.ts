@@ -1,4 +1,5 @@
 import { afterAiChange, typeLayout } from "./layout.js";
+import { APP } from "./versions.js";
 import { loadTypes } from "./types.js";
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -211,7 +212,8 @@ export class Workspace {
     const hit = views.find((v) => v.id === SYSTEM_OVERVIEW.id) ?? views.find((v) => v.type === "high-level");
     if (hit || !create) return hit ?? null;
     // Drawn by the AI as sources are added: laid out until a person moves something.
-    return this.spatial.views.save({ ...SYSTEM_OVERVIEW, type: "high-level", auto_layout: true, modules: [], connections: [] });
+    // Saved by the app, not a person: nobody has approved it yet, so the AI draws on it directly.
+    return this.spatial.views.save({ ...SYSTEM_OVERVIEW, type: "high-level", auto_layout: true, modules: [], connections: [] }, { by: APP });
   }
 
   /** Add a source; a repo also gets a module on the System Overview. */
