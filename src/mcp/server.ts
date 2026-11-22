@@ -107,6 +107,10 @@ export const TOOL_NAMES = [
   "get_context",
   "add_file_pointer",
   "import_docs",
+  "list_versions",
+  "get_version",
+  "restore_version",
+  "name_version",
   "set_lanes",
   "assign_lane",
   "add_message",
@@ -804,6 +808,93 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       inputSchema: { path: z.string().min(1), draft_views: z.boolean().optional() },
     },
     async ({ path, draft_views }) => guard(async () => json(await importDocs(sp(), path, draft_views === true))),
+  );
+
+  // ---- Versions ---------------------------------------------------------------
+
+  const Target = {
+    view: z.string().optional().describe("View id or name (this, or doc)"),
+    doc: z.string().optional().describe("a doc's path in the project (this, or view)"),
+  };
+  /** The View or doc a version tool is about: exactly one of them. */
+  const target = async (a: { view?: string; doc?: string }) => {
+    sp(); // "pick a project" comes first
+    if (!!a.view === !!a.doc) throw new UserError("pass view or doc (one of them)");
+    if (a.view) return { kind: "view" as const, id: resolveView(await sp().views.listViews(), a.view).id };
+    return { kind: "doc" as const, id: sp().docs.rel(a.doc!) };
+  };
+
+  server.registerTool(
+    "list_versions",
+    {
+      description:
+        "Every saved version of a View or doc, newest first: n, when, by (human, or the AI client), its name " +
+        "and a one-line summary (modules added, changed, removed). Every save writes one; nothing is deleted.",
+      inputSchema: Target,
+    },
+    async (a) =>
+      guard(async () => {
+        const t = await target(a);
+        return json(t.kind === "view" ? await sp().views.versions.history(t.id) : await sp().docs.history.history(t.id));
+      }),
+  );
+
+  server.registerTool(
+    "get_version",
+    {
+      description: "Read one version of a View (XML by default, or format=json) or doc (its markdown). Read only: the live one does not change.",
+      inputSchema: { ...Target, n: z.number().int().positive(), format: Ref.format },
+    },
+    async ({ n, format, ...a }) =>
+      guard(async () => {
+        const t = await target(a);
+        if (t.kind === "doc") {
+          const v = await sp().docs.history.get(t.id, n);
+          return format === "json" ? json(v) : text(v.data);
+        }
+        const v = await sp().views.versions.get(t.id, n);
+        if (format === "json") return json(v);
+        return text(viewToXml(v.data, (await sp().views.listViews()).map(summarize)));
+      }),
+  );
+
+  server.registerTool(
+    "restore_version",
+    {
+      description:
+        "Restore a View or doc to version n: it is written as a NEW version (\"restored from v12\"); nothing " +
+        "is deleted. With AI changes needing approval it waits in Approvals like any other write.",
+      inputSchema: { ...Target, n: z.number().int().positive(), note: z.string().optional() },
+    },
+    async ({ n, note, ...a }) =>
+      guard(async () => {
+        const t = await target(a);
+        if (t.kind === "view") {
+          const v = await sp().views.restore(t.id, n, note ? { note } : {});
+          return text(`restored ${v.name} (${v.id}) from v${n}`);
+        }
+        await sp().docs.restore(t.id, n, note ? { note } : {});
+        return text(`restored ${t.id} from v${n}`);
+      }),
+  );
+
+  server.registerTool(
+    "name_version",
+    {
+      description:
+        "Name a version (\"before pre-audit\") so it is easy to find and never pruned. Without n: snapshot the " +
+        "View or doc as it is now (saved as a new version if none holds it), e.g. before a big change. " +
+        "An empty name clears it.",
+      inputSchema: { ...Target, name: z.string(), n: z.number().int().positive().optional() },
+    },
+    async ({ name, n, ...a }) =>
+      guard(async () => {
+        const t = await target(a);
+        const by = server.server.getClientVersion()?.name || "AI";
+        const v = t.kind === "view" ? await sp().views.nameVersion(t.id, name, n, by) : await sp().docs.nameVersion(t.id, name, n, by);
+        const { data: _d, ...head } = v;
+        return json(head);
+      }),
   );
 
   // ---- Approvals (M1) ---------------------------------------------------------
