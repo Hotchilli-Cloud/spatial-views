@@ -23,9 +23,16 @@ export interface LayoutOptions {
   sizes?: ReadonlyMap<string, { w: number; h: number }> | Record<string, { w: number; h: number }>;
 }
 
-/** The size a module is drawn at, estimated from its name (14px text, padding 14px, min-width 120px). */
-export function moduleSize(m: Pick<Module, "name">): { w: number; h: number } {
-  return { w: Math.max(140, Math.round(m.name.length * 8.4 + 44)), h: 44 };
+/** The size a module is drawn at: its type's size, wider for a long name (14px text, padding, the icon). */
+export function moduleSize(m: Pick<Module, "name">, type?: { size: { w: number; h: number } }): { w: number; h: number } {
+  const text = Math.round(m.name.length * 8.4 + (type ? 72 : 44));
+  return { w: Math.max(type?.size.w ?? 140, text), h: type?.size.h ?? 44 };
+}
+
+/** Each module's size from its type, for the layout. */
+export function typeSizes(view: View, types: readonly { id: string; size: { w: number; h: number } }[]): Map<string, { w: number; h: number }> {
+  const byId = new Map(types.map((t) => [t.id, t]));
+  return new Map(view.modules.map((m) => [m.id, moduleSize(m, m.type ? byId.get(m.type) : undefined)]));
 }
 
 const sizeOf = (opts: LayoutOptions, m: Module) => {
@@ -182,8 +189,13 @@ export type LayoutMode = "auto" | "keep";
  * layout's is laid out again; on any other View only the modules in `fresh`
  * are placed. With `keep`, nothing moves.
  */
-export async function afterAiChange(view: View, mode: LayoutMode | undefined, fresh: ReadonlySet<string> = new Set()): Promise<View> {
+export async function afterAiChange(
+  view: View,
+  mode: LayoutMode | undefined,
+  fresh: ReadonlySet<string> = new Set(),
+  opts: LayoutOptions = {},
+): Promise<View> {
   if (mode === "keep" || view.kind === "sequence") return view;
-  if (view.auto_layout) return layoutView(view);
-  return placeNew(view, fresh);
+  if (view.auto_layout) return layoutView(view, opts);
+  return placeNew(view, fresh, opts);
 }

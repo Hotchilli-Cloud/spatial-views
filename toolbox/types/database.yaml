@@ -1,0 +1,9 @@
+name: Database
+description: Where data is kept.
+icon: database
+color: amber
+size: { w: 170, h: 48 }
+properties:
+  - { name: engine, type: enum, options: [PostgreSQL, MySQL, SQL Server, SQLite, MongoDB, DynamoDB, Redis, Other], default: PostgreSQL }
+  - { name: managed, type: boolean, default: true }
+  - { name: schema, type: text, label: Main tables }

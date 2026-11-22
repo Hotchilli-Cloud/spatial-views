@@ -41,7 +41,8 @@ import { viewToXml } from "../core/xml.js";
 import { PROJECT_TOOL_NAMES, registerProjectTools } from "./project-tools.js";
 import { parseSkill, skillNames, skillText } from "../core/skills.js";
 import { experimental } from "../core/flags.js";
-import { afterAiChange, layoutView } from "../core/layout.js";
+import { afterAiChange, layoutView, typeSizes } from "../core/layout.js";
+import { checkProperties, ColorTokenSchema, createType, findType, loadToolbox, loadTypes, PropertyDefSchema } from "../core/types.js";
 
 /**
  * The Skills, served as MCP prompts, so a global install needs no per-repo
@@ -97,6 +98,8 @@ export const TOOL_NAMES = [
   "link_module",
   "unlink_module",
   "layout_view",
+  "list_types",
+  "create_type",
   "create_gap",
   "list_gaps",
   "update_gap",
@@ -202,7 +205,14 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   /** Load a View by ref, change it, save it. */
   const editView = async (ref: string, change: (v: View) => View, layout?: "auto" | "keep", fresh?: Set<string>) => {
     const v = resolveView(await sp().views.listViews(), ref);
-    return sp().views.save(await afterAiChange(change(v), layout, fresh));
+    const next = change(v);
+    const sizes = typeSizes(next, await loadTypes(sp().dataDir));
+    return sp().views.save(await afterAiChange(next, layout, fresh, { sizes }));
+  };
+  /** A module type by id or name, and its property values checked against it. */
+  const typed = async (type: string | undefined, properties: Record<string, string | number | boolean> | undefined) => {
+    const t = type ? findType(await loadTypes(sp().dataDir), type) : undefined;
+    return { type: t?.id, properties: properties ? checkProperties(t, properties) : undefined, def: t };
   };
 
   // ---- Read and show ------------------------------------------------------
@@ -299,11 +309,15 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         description: z.string().optional(),
         x: z.number().optional(),
         y: z.number().optional(),
+        type: z.string().optional().describe("a module type id or name from list_types (Service, Frontend, API, Database, ...)"),
+        properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe("values for the type's properties"),
         layout: Ref.layout,
       },
     },
-    async ({ view, layout, ...input }) =>
+    async ({ view, layout, type, properties, ...rest }) =>
       guard(async () => {
+        const t = await typed(type, properties);
+        const input = { ...rest, ...(t.type ? { type: t.type } : {}), ...(t.properties ? { properties: t.properties } : {}) };
         let added = "";
         const fresh = new Set<string>();
         const v = await editView(
@@ -372,18 +386,36 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   server.registerTool(
     "update_module",
     {
-      description: "Rename a module or set its description (an empty description clears it).",
+      description:
+        "Rename a module, set its description (empty clears it), its type (empty clears it) or its properties " +
+        "(merged into the ones it has; an empty string clears one).",
       inputSchema: {
         module: Ref.module,
         in_view: Ref.in_view,
         name: z.string().optional(),
         description: z.string().optional(),
+        type: z.string().optional().describe("a module type id or name from list_types"),
+        properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
       },
     },
-    async ({ module, in_view, name, description }) =>
+    async ({ module, in_view, name, description, type, properties }) =>
       guard(async () => {
         const hit = resolveModule(await sp().views.listViews(), module, in_view);
-        await sp().views.save(updateModule(hit.view, hit.module.id, { name, description }));
+        const t = await typed(type || (type === undefined ? hit.module.type : undefined), undefined);
+        let props: Record<string, string | number | boolean> | null | undefined;
+        if (properties) {
+          const merged = { ...(hit.module.properties ?? {}), ...properties };
+          for (const [k, v] of Object.entries(merged)) if (v === "") delete merged[k];
+          props = checkProperties(t.def, merged);
+        }
+        await sp().views.save(
+          updateModule(hit.view, hit.module.id, {
+            name,
+            description,
+            ...(type !== undefined ? { type: type ? t.type! : null } : {}),
+            ...(props !== undefined ? { properties: props } : {}),
+          }),
+        );
         return text(`updated ${hit.module.id} on ${hit.view.id}`);
       }),
   );
@@ -476,6 +508,40 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   );
 
   server.registerTool(
+    "list_types",
+    {
+      description:
+        "List the module types (the Toolbox): id, name, lucide icon, colour, default size and properties " +
+        "(name, type, default, options), in their Toolbox groups. Use a type's id in add_module.",
+    },
+    async () => guard(async () => json(await loadToolbox(sp().dataDir))),
+  );
+
+  server.registerTool(
+    "create_type",
+    {
+      description:
+        "Add a module type to the project (types/<id>.yaml in its folder), or replace one by id. It shows in " +
+        "the Toolbox (under group, else Custom) for people and in list_types for you.",
+      inputSchema: {
+        name: z.string().min(1),
+        id: z.string().optional().describe("lower-case id; made from the name if left out"),
+        description: z.string().optional(),
+        icon: z.string().optional().describe("a lucide icon name, e.g. server, database, cloud, cpu (lucide.dev/icons)"),
+        color: ColorTokenSchema.optional(),
+        size: z.object({ w: z.number(), h: z.number() }).optional(),
+        properties: z.array(PropertyDefSchema).optional(),
+        group: z.string().optional().describe("the Toolbox group to put it in"),
+      },
+    },
+    async (input) =>
+      guard(async () => {
+        const t = await createType(sp().dataDir, input);
+        return json(t);
+      }),
+  );
+
+  server.registerTool(
     "layout_view",
     {
       description:
@@ -488,7 +554,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       guard(async () => {
         const v = resolveView(await sp().views.listViews(), view);
         if (v.kind === "sequence") throw new UserError(`${v.id} is a sequence View: its participants are laid out left to right already`);
-        const laid = await sp().views.save({ ...(await layoutView(v, direction ? { direction } : {})), auto_layout: true });
+        const sizes = typeSizes(v, await loadTypes(sp().dataDir));
+        const laid = await sp().views.save({ ...(await layoutView(v, { sizes, ...(direction ? { direction } : {}) })), auto_layout: true });
         return text(`laid out ${laid.modules.length} modules on ${laid.id}`);
       }),
   );

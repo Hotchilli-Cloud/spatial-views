@@ -6,7 +6,7 @@ import { join } from "node:path";
  * What changed in `.spatial/`: a View, Gap or approval file (by id), the pin
  * map, the settings, or an open_view request from MCP (`.spatial-local/open.json`).
  */
-export type SpatialEvent = { type: "view" | "gap" | "pins" | "open" | "approval" | "settings"; id: string; removed: boolean };
+export type SpatialEvent = { type: "view" | "gap" | "pins" | "open" | "approval" | "settings" | "types"; id: string; removed: boolean };
 /** @deprecated the old name, kept for callers that only watch Views. */
 export type ViewEvent = SpatialEvent;
 type Listener = (e: SpatialEvent) => void;
@@ -63,6 +63,8 @@ export class ViewWatcher {
         { type: "open", dir: localDir, match: only("open.json", "open") },
         { type: "approval", dir: join(dataDir, "approvals"), match: jsonId },
         { type: "settings", dir: dataDir, match: only("settings.json", "settings") },
+        { type: "types", dir: join(dataDir, "types"), match: (f) => (f.endsWith(".yaml") ? f.slice(0, -5) : null) },
+        { type: "types", dir: dataDir, match: only("toolbox.yaml", "toolbox") },
       ],
       pollMs,
     );

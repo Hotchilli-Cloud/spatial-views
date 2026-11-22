@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Background, ConnectionMode, ControlButton, Controls, ReactFlow, useNodesState, type Edge, type ReactFlowInstance } from "@xyflow/react";
-import { addFeature, connect, removeConnection, removeModule } from "../core/edit.js";
+import { addFeature, addModule, connect, removeConnection, removeModule, uniqueName } from "../core/edit.js";
+import type { ModuleType, Toolbox as ToolboxData } from "../core/types.js";
 import { addBend, cleanBends, type XY } from "../core/route.js";
 import { UndoStack } from "../core/history.js";
 import { laneAt } from "../core/lanes.js";
@@ -14,6 +15,7 @@ import { extraNodeTypes, laneNodes, PARTICIPANT_WIDTH, sequenceParts, type Extra
 import { orthoEdges } from "./edges.js";
 import { edgeTypes, GRID, type OrthoEdgeType } from "./OrthoEdge.js";
 import { ModuleNode, type BadgeKind, type ModuleNodeType } from "./ModuleNode.js";
+import { Toolbox, TYPE_MIME } from "./Toolbox.js";
 import { ChangeView, DocsPanel, DocView, GapsPanel, ModulePanel, moduleInfo, type PanelState } from "./Panel.js";
 import { ProjectSelect, SourcesPanel } from "./Projects.js";
 import type { ProjectListing } from "./api.js";
@@ -59,6 +61,9 @@ export function App(props: AppProps) {
   const [changeCount, setChangeCount] = useState(0);
   /** SPATIAL_VIEWS_EXPERIMENTAL=1: swim lanes, Gaps, Features and the lasso. Off by default. */
   const [exp, setExp] = useState(false);
+  /** The Toolbox: module types from toolbox.yaml and types/*.yaml. */
+  const [toolbox, setToolbox] = useState<ToolboxData | null>(null);
+  const refreshToolbox = useCallback(() => void api.toolbox().then(setToolbox, () => undefined), []);
   const onProjectChanged = useRef(props.onProjectChanged);
   onProjectChanged.current = props.onProjectChanged;
   const [views, setViews] = useState<ViewSummary[]>([]);
@@ -133,6 +138,7 @@ export function App(props: AppProps) {
   // Open where the URL says, else on the High Level View (or the first View there is).
   useEffect(() => {
     void api.flags().then((f) => setExp(f.experimental), () => undefined);
+    refreshToolbox();
     void refreshSide().catch(() => undefined);
     void api.settings().then(setSettings, () => undefined);
     void refreshPending().catch(() => undefined);
@@ -143,7 +149,7 @@ export function App(props: AppProps) {
       else if (root) await goTo([root.id]);
       setLoaded(true);
     });
-  }, [refreshViews, refreshSide, refreshPending, goTo]);
+  }, [refreshViews, refreshSide, refreshPending, goTo, refreshToolbox]);
 
   // Live: the server streams events whenever .spatial/ changes (MCP, git, an editor).
   const viewRef = useRef<View | null>(null);
@@ -173,6 +179,7 @@ export function App(props: AppProps) {
     });
     const side = () => void refreshSide().catch(() => undefined);
     es.addEventListener("project", () => onProjectChanged.current());
+    es.addEventListener("types", () => refreshToolbox());
     es.addEventListener("gap", side);
     es.addEventListener("pins", side);
     es.addEventListener("settings", () => void api.settings().then(setSettings, () => undefined));
@@ -209,7 +216,7 @@ export function App(props: AppProps) {
         .catch(() => undefined);
     });
     return () => es.close();
-  }, [refreshViews, refreshSide, refreshPending, goTo, show]);
+  }, [refreshViews, refreshSide, refreshPending, goTo, show, refreshToolbox]);
 
   const openPanel = useCallback((p: PanelState, replace = false) => {
     setPanel((stack) => {
@@ -244,7 +251,9 @@ export function App(props: AppProps) {
     setNodes((prev) => {
       const selected = new Set(prev.filter((n) => n.selected).map((n) => n.id));
       const extras: ExtraNode[] = seq ? seq.nodes : exp ? laneNodes(view) : [];
+      const typeOf = new Map((toolbox?.types ?? []).map((t) => [t.id, t]));
       const modules = view.modules.map((m): ModuleNodeType => {
+        const t = m.type ? typeOf.get(m.type) : undefined;
         const info = moduleInfo(view, m, pins, shownGaps, changes);
         return {
           id: m.id,
@@ -254,6 +263,7 @@ export function App(props: AppProps) {
           selected: selected.has(m.id),
           data: {
             name: m.name,
+            ...(t ? { kind: { name: t.name, icon: t.icon, color: t.color, w: t.size.w, h: t.size.h } } : {}),
             link: linkState(m, views),
             highlight: highlight.has(m.id),
             badges: { spec: info.specs.length, doc: info.docs.length, gap: info.gaps.length, history: info.history.length },
@@ -263,7 +273,7 @@ export function App(props: AppProps) {
       });
       return [...extras, ...modules];
     });
-  }, [view, seq, views, pins, shownGaps, changes, highlight, onBadge, exp]);
+  }, [view, seq, views, pins, shownGaps, changes, highlight, onBadge, exp, toolbox]);
 
   /** A bend or segment being dragged: its edge is routed live from these bends until it is saved. */
   /** Edges are built from the View, so their selection is kept here. */
@@ -315,6 +325,17 @@ export function App(props: AppProps) {
         return clean.length ? { ...rest, bends: clean } : rest;
       }),
     });
+  };
+
+  /** Add a module of a type from the Toolbox, centred on a canvas point (the middle of the View when clicked). */
+  const addTyped = (t: ModuleType, at?: { x: number; y: number }) => {
+    if (!view || !flow.current) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const c = at ?? flow.current.screenToFlowPosition({ x: (rect?.left ?? 0) + (rect?.width ?? 0) / 2, y: (rect?.top ?? 0) + (rect?.height ?? 0) / 2 });
+    const snap = (v: number) => Math.round(v / GRID) * GRID;
+    const name = uniqueName(view, t.name);
+    const { view: next, module } = addModule(view, { name, type: t.id, x: snap(c.x - t.size.w / 2), y: snap(c.y - t.size.h / 2) });
+    void commit(byHand(next), `Added ${name}`).then(() => select([module.id]));
   };
 
   /** Tidy layout: a person asked, so every module may move. Undo puts them back. */
@@ -563,7 +584,24 @@ export function App(props: AppProps) {
         />
       )}
       <div className="sv-body" hidden={!!review}>
-        <main className="sv-canvas" ref={canvasRef} onContextMenu={(e) => e.preventDefault()}>
+        {view && <Toolbox toolbox={toolbox} onAdd={(t) => addTyped(t)} />}
+        <main
+          className="sv-canvas"
+          ref={canvasRef}
+          onContextMenu={(e) => e.preventDefault()}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes(TYPE_MIME)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+          }}
+          onDrop={(e) => {
+            const id = e.dataTransfer.getData(TYPE_MIME);
+            const t = toolbox?.types.find((x) => x.id === id);
+            if (!t || !flow.current) return;
+            e.preventDefault();
+            addTyped(t, flow.current.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+          }}
+        >
           {loaded && !view && !preview && <div className="sv-empty">No views yet.</div>}
           {preview && (
             <div className="sv-follow" data-testid="sv-follow">

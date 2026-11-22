@@ -1,6 +1,7 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import type { DiffStatus } from "../core/diff.js";
 import type { LinkState } from "../core/links.js";
+import { TypeIcon } from "./TypeIcon.js";
 
 export type BadgeKind = "spec" | "doc" | "gap" | "history";
 export type Badges = Record<BadgeKind, number>;
@@ -13,6 +14,8 @@ export type ModuleNodeData = {
   onBadge?: (moduleId: string, kind: BadgeKind) => void;
   /** In an approval's picture: new, amended or deleted. */
   diff?: DiffStatus;
+  /** Its module type: the icon, colour token and size it is drawn with. */
+  kind?: { name: string; icon: string; color: string; w: number; h: number };
 };
 export type ModuleNodeType = Node<ModuleNodeData, "module">;
 
@@ -62,15 +65,22 @@ export function ModuleNode({ id, data, selected }: NodeProps<ModuleNodeType>) {
   const shown = (Object.keys(BADGE) as BadgeKind[]).filter((k) => (badges?.[k] ?? 0) > 0);
   return (
     <div
-      className={`sv-module${data.highlight ? " is-highlight" : ""}${selected ? " is-selected" : ""}${
+      className={`sv-module${data.kind ? ` sv-typed sv-tone-${data.kind.color}` : ""}${data.highlight ? " is-highlight" : ""}${selected ? " is-selected" : ""}${
         data.diff && data.diff !== "same" ? ` sv-diff sv-diff-${data.diff}` : ""
       }`}
       data-testid="sv-module"
       data-diff={data.diff && data.diff !== "same" ? data.diff : undefined}
       data-linked={link.kind}
       data-highlight={data.highlight ? "true" : undefined}
+      data-type={data.kind ? data.kind.name : undefined}
+      style={data.kind ? { minWidth: data.kind.w, minHeight: data.kind.h } : undefined}
     >
       <SideHandles />
+      {data.kind && (
+        <span className="sv-type-icon" title={data.kind.name}>
+          <TypeIcon name={data.kind.icon} size={15} />
+        </span>
+      )}
       <span className="sv-module-name">{data.name}</span>
       {link.kind === "linked" && (
         <span className="sv-link" data-testid="sv-link-icon" title={link.view.name} aria-label={`Linked to ${link.view.name}`}>

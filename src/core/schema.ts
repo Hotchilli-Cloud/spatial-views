@@ -21,6 +21,10 @@ export const ModuleSchema = z.object({
   files: z.array(z.string().min(1)).optional(),
   /** The swim lane (a lane id on this View) the module sits in: who owns the work. */
   lane: z.string().min(1).optional(),
+  /** Its module type (types/<id>.yaml): the icon, colour, size and properties schema. */
+  type: z.string().min(1).optional(),
+  /** Its property values, by the type's property names. */
+  properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
 });
 
 /** A point on the canvas (a bend in a connection). */

@@ -1,0 +1,9 @@
+name: Frontend
+description: What people use - a web app, a mobile app or a desktop app.
+icon: monitor-smartphone
+color: violet
+size: { w: 170, h: 48 }
+properties:
+  - { name: framework, type: string, default: React }
+  - { name: platform, type: enum, options: [Web, iOS, Android, Desktop], default: Web }
+  - { name: url, type: url, label: URL }

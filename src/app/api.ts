@@ -1,3 +1,4 @@
+import type { Toolbox } from "../core/types.js";
 import type { Approval, ApprovalStatus, Decision, Gap, GapState, Pin, PinsFile, Project, Settings, View, ViewSummary } from "../core/schema.js";
 
 export interface ProjectListing {
@@ -71,6 +72,7 @@ export const api = {
   trail: (viewId: string) => fetch(`/api/trail?view=${encodeURIComponent(viewId)}`).then((r) => json<string[]>(r)),
   get: (id: string) => fetch(`/api/views/${encodeURIComponent(id)}`).then((r) => json<View>(r)),
   save: (view: View) => send("PUT", `/api/views/${encodeURIComponent(view.id)}`, view).then((r) => json<View>(r)),
+  toolbox: () => fetch("/api/toolbox").then((r) => json<Toolbox>(r)),
   /** Tidy layout: the server lays the View out (ELK) with the sizes the canvas measured. */
   layout: (id: string, body: { direction?: "right" | "down"; sizes?: Record<string, { w: number; h: number }> }) =>
     send("POST", `/api/views/${encodeURIComponent(id)}/layout`, body).then((r) => json<View>(r)),

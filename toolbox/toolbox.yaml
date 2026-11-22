@@ -1,0 +1,10 @@
+# The Toolbox on the left of the canvas: groups of module types, top to bottom.
+# A project can replace it with its own toolbox.yaml (in the project's folder).
+# Types not named in any group still show, under "Custom".
+groups:
+  - name: Architecture
+    types: [frontend, api, service, auth]
+  - name: Data
+    types: [database, queue]
+  - name: Around it
+    types: [external, doc]

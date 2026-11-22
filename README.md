@@ -31,6 +31,21 @@ The AI draws the system as Views (System Overview, then Repo and Sub-views), and
 
 Connections are drawn orthogonally: straight segments with right-angle bends, leaving each module on the side that faces the other, with one label on the longest clear segment. Drag from a module's handle (any side) to another module to connect them. Select a connection to see its bends: double-click the line to add one, drag a bend or a segment to move it, and double-click a bend to remove it. Bends are saved on the connection (`bends` in the View JSON). Modules snap to a 10px grid; Ctrl+Z undoes and Ctrl+Shift+Z (or Ctrl+Y) redoes.
 
+**Toolbox and module types.** The Toolbox on the left lists module types in groups; drag one onto the canvas (or click it) to add a module of that type. Types are YAML: [`toolbox/types/*.yaml`](toolbox/types) ships Service, Frontend, API, Database, Queue, External, Auth and Doc, each with a name, a [lucide](https://lucide.dev/icons) icon, a colour token, a default size and a properties schema (name, type, default):
+
+```yaml
+# <project folder>/types/cache.yaml
+name: Cache
+icon: zap
+color: red            # slate gray blue indigo violet pink red orange amber green teal cyan
+size: { w: 170, h: 48 }
+properties:
+  - { name: engine, type: enum, options: [Redis, Memcached], default: Redis }
+  - { name: ttl, type: number, label: TTL (s), default: 60 }
+```
+
+A project adds its own types (or replaces a default by id) in its folder's `types/`, and can set its own groups in `toolbox.yaml`. Types in no group show under Custom. The AI uses the same types: `list_types`, `create_type`, and `type` / `properties` on `add_module` and `update_module`.
+
 **Layout.** When the AI draws a View, it is laid out as it grows: layered, left to right, evenly spaced, with orthogonal lines (MCP `layout: auto`, the default; `layout: keep` moves nothing). Once you move anything, the positions are yours: the AI then only places the modules it adds. **Tidy layout** (in the canvas controls, or `layout_view` when you ask the AI) lays out the whole View; Ctrl+Z puts it back.
 
 **Approvals.** An audit that changed nothing makes no Approval: its report is written straight to `reports/`. By default AI changes need approval (Settings: "AI changes need approval", or "Apply directly" for the M0 behaviour). Every MCP write lands at once as a pending change in **Approvals**, one item per agent run, e.g. "Cursor: 2 new Views, 1 amended Doc"; there is no send step. The canvas follows the AI and shows each change as it lands: new in green, amended in amber, deleted in red, faded and struck through. Open an item to see the before and after of each View (side by side or overlaid; click an amber module to see what changed) and each doc as a coloured text diff. Approve or Deny it all at once, or change by change.
@@ -57,7 +72,7 @@ JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `forma
 ## MCP tools
 
 - **Read and show:** `list_views`, `get_view`, `open_view`.
-- **Draw:** `create_view` (flow or `kind: sequence`), `add_module`, `connect`, `move_module`, `update_module`, `remove`, `link_module`, `unlink_module`, `add_file_pointer`.
+- **Draw:** `create_view` (flow or `kind: sequence`), `add_module`, `connect`, `layout_view`, `list_types`, `create_type`, `move_module`, `update_module`, `remove`, `link_module`, `unlink_module`, `add_file_pointer`.
 - **Sequences:** `add_message` (ordered calls on a sequence View).
 - **Pins:** `pin`, `list_pins`, `import_docs`.
 - **Projects:** `list_projects`, `create_project`, `use_project`, `get_project`, `add_source`, `remove_source`, `list_sources`, `scan_source` (read-only, size-capped), `suggest_sources` (the other repos a source points at, with evidence; read-only), `record_audit`, `save_report`. With no project in use, every other tool answers "pick a project: list_projects, then use_project".
