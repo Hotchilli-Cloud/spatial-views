@@ -10,8 +10,9 @@ import {
   type ApprovalChange,
   type Settings,
 } from "./schema.js";
-import { ConflictError, folderRef, NotFoundError, Spatial, type ProjectRef, type Stage } from "./storage.js";
-import type { Op } from "./storage/types.js";
+import { ConflictError, folderRef, keepVersions, NotFoundError, Spatial, type ProjectRef, type Stage } from "./storage.js";
+import { canonical, type Op } from "./storage/types.js";
+import { withVersion, type SaveMeta } from "./versions.js";
 
 /**
  * Approvals (M1): with "AI changes need approval" on (the default), every MCP
@@ -23,7 +24,8 @@ import type { Op } from "./storage/types.js";
  */
 
 const ID = /^[A-Za-z0-9_-]+$/;
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// Key order is not data: Postgres (jsonb) hands objects back with their keys reordered.
+const same = (a: unknown, b: unknown) => canonical(a ?? null) === canonical(b ?? null);
 
 // ---- Settings ----------------------------------------------------------------
 
@@ -295,7 +297,7 @@ export async function denyItem(store: ApprovalStore, id: string, note?: string):
 }
 
 /** What is live for one change now (its value and version), and the writes that apply it. */
-async function plan(spatial: Spatial, c: ApprovalChange): Promise<{ live: unknown; ops: Op[] }> {
+async function plan(spatial: Spatial, c: ApprovalChange, meta: SaveMeta): Promise<{ live: unknown; ops: Op[] }> {
   switch (c.target) {
     case "view":
     case "gap": {
@@ -303,7 +305,9 @@ async function plan(spatial: Spatial, c: ApprovalChange): Promise<{ live: unknow
       const after = c.after === null ? null : (c.after as { id?: unknown });
       if (after && after.id !== c.ref) throw new UserError(`change ${c.id}: the ${c.target === "view" ? "View" : "Gap"}'s id is not ${c.ref}`);
       const cur = await store.liveItem(c.ref).catch(() => null);
-      return { live: cur?.value ?? null, ops: [store.op(c.ref, c.after, cur?.version ?? null)] };
+      // A View's new version goes in the same transaction, saved as the AI that made it.
+      const ops = c.target === "view" ? await spatial.views.ops(c.ref, c.after, cur?.version ?? null, meta) : [store.op(c.ref, c.after, cur?.version ?? null)];
+      return { live: cur?.value ?? null, ops };
     }
     case "pins": {
       const cur = await spatial.pins.liveItem().catch(() => null);
@@ -313,7 +317,7 @@ async function plan(spatial: Spatial, c: ApprovalChange): Promise<{ live: unknow
       const rel = spatial.docs.rel(c.ref);
       if (c.after !== null && typeof c.after !== "string") throw new UserError(`change ${c.id}: a doc change holds text`);
       const cur = await spatial.docs.liveItem(rel);
-      return { live: cur?.value ?? null, ops: await spatial.docs.ops([{ rel, text: c.after as string | null, expected: cur?.version ?? null }]) };
+      return { live: cur?.value ?? null, ops: await spatial.docs.ops([{ rel, text: c.after as string | null, expected: cur?.version ?? null }], meta) };
     }
   }
 }
@@ -332,20 +336,29 @@ export async function approveItem(spatial: Spatial, store: ApprovalStore, id: st
   const chosen = p.changes.filter((c) => c.decision !== "denied");
   if (!chosen.length) throw new UserError("every change is denied: deny the Approval instead");
 
-  const conflicts: string[] = [];
-  const ops: Op[] = [];
-  for (const c of chosen) {
-    const s = await plan(spatial, c);
-    if (!same(s.live, c.before === undefined ? null : c.before)) conflicts.push(`${c.target} ${c.ref}`);
-    ops.push(...s.ops);
-  }
-  if (conflicts.length) throw new UserError(`changed since the Approval was made, nothing applied: ${conflicts.join(", ")}`);
+  const meta: SaveMeta = { by: p.author, note: `approved ${p.id}` };
+  const build = async () => {
+    const conflicts: string[] = [];
+    const ops: Op[] = [];
+    for (const c of chosen) {
+      const s = await plan(spatial, c, meta);
+      if (!same(s.live, c.before === undefined ? null : c.before)) conflicts.push(`${c.target} ${c.ref}`);
+      ops.push(...s.ops);
+    }
+    if (conflicts.length) throw new UserError(`changed since the Approval was made, nothing applied: ${conflicts.join(", ")}`);
+    return ops;
+  };
 
   try {
-    await spatial.storage.transact(ops, { by: `approval ${p.id}` });
+    // A version number another client took first is retried; any other miss fails the lot.
+    await withVersion(spatial.storage, build, `approval ${p.id}`);
   } catch (err) {
     if (err instanceof ConflictError) throw new UserError(`changed since the Approval was made, nothing applied: ${err.kind} ${err.id}`);
     throw err instanceof UserError ? err : new UserError(`could not apply the Approval, nothing changed: ${(err as Error).message}`);
+  }
+  for (const c of chosen) {
+    if (c.target === "view" && c.after !== null) await spatial.views.versions.prune(c.ref, await keepVersions(spatial.ref));
+    if (c.target === "doc" && c.after !== null) await spatial.docs.history.prune(spatial.docs.rel(c.ref), await keepVersions(spatial.ref));
   }
 
   p.status = "approved";

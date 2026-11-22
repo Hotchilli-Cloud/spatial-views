@@ -31,6 +31,7 @@ import {
 const TABLE: Record<Kind, string> = {
   project: "projects",
   view: "views",
+  view_version: "view_versions",
   gap: "gaps",
   doc: "docs",
   doc_version: "doc_versions",

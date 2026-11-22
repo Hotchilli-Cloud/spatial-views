@@ -218,6 +218,8 @@ export const SettingsSchema = z.object({
   ai_changes: z.enum(["approval", "direct"]).default("approval"),
   /** The canvas opens the View the AI is changing and shows the change as it happens. */
   follow: z.boolean().default(true),
+  /** How many unnamed versions each View and Doc keeps (the newest; named ones always stay). Unset: all of them. */
+  keep_versions: z.number().int().positive().optional(),
 });
 
 export type ChangeTarget = z.infer<typeof ChangeTargetSchema>;

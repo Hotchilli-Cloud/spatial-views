@@ -13,6 +13,7 @@ import { UserError } from "../errors.js";
 export const KINDS = [
   "project",
   "view",
+  "view_version",
   "gap",
   "doc",
   "doc_version",
@@ -141,7 +142,10 @@ function sortKeys(v: unknown): unknown {
 
 const ID = /^[A-Za-z0-9_-]+$/;
 
-/** Ids are letters, digits, - and _; a doc id is a project-relative .md path; a doc version is `<path>@<n>`. */
+/**
+ * Ids are letters, digits, - and _; a doc id is a project-relative .md path; a doc version is `<path>@<n>`;
+ * a View version is `<view id>@<n>`.
+ */
 export function checkId(kind: Kind, id: string): void {
   if (kind === "doc") {
     if (!/\.md$/i.test(id) || id.startsWith("/") || id.split("/").some((p) => p === ".." || p === "" || p === ".") || id.includes("\\"))
@@ -152,6 +156,11 @@ export function checkId(kind: Kind, id: string): void {
     const at = id.lastIndexOf("@");
     if (at < 1 || !/^\d+$/.test(id.slice(at + 1))) throw new UserError(`${id}: a doc version id is <path>@<n>`);
     checkId("doc", id.slice(0, at));
+    return;
+  }
+  if (kind === "view_version") {
+    const at = id.lastIndexOf("@");
+    if (at < 1 || !/^\d+$/.test(id.slice(at + 1)) || !ID.test(id.slice(0, at))) throw new UserError(`${id}: a View version id is <view id>@<n>`);
     return;
   }
   if (kind === "report") {

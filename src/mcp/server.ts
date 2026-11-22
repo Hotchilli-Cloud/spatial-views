@@ -178,7 +178,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         const ctx = call.getStore();
         if (ctx) ctx.approval = p.id;
       };
-      hit = { staging, ws: new Workspace(live.kind, live.slug, live.spatial.withStage(staging)) };
+      hit = { staging, ws: new Workspace(live.kind, live.slug, live.spatial.withStage(staging, () => server.server.getClientVersion()?.name || "AI")) };
       stagings.set(live.spatial.dataDir, hit);
     }
     return hit.ws;
