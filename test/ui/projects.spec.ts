@@ -86,4 +86,7 @@ test("no projects, create one, its sources, and a switch clears the canvas", asy
 
   await page.getByTestId("sv-project-select").selectOption("shop");
   await expect(page.locator(".react-flow__node")).toHaveCount(2);
+  // A switch lands on that project's System Overview.
+  await expect(page.getByTestId("sv-crumbs").locator(".sv-crumb")).toHaveText(["System Overview"]);
+  await expect(page).toHaveURL(/#\/view\/system-overview$/);
 });

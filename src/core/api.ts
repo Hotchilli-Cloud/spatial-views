@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { z, ZodError } from "zod";
-import { pathTo, rootView } from "./context.js";
+import { trailTo } from "./context.js";
 import { docSources, draftViewFromDoc, importDocs, mermaidBlocks, walkMarkdown } from "./docs.js";
 import { UserError } from "./errors.js";
 import { createGap, listGaps, updateGap } from "./gaps.js";
@@ -35,6 +35,7 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *   GET  /api/views              summaries
  *   GET  /api/views/:id          one View (JSON)
  *   PUT  /api/views/:id          save a View
+ *   GET  /api/home               {view_id}: the View the project always opens on (root_view_id, else System Overview)
  *   GET  /api/open               the View open_view asked for, with its breadcrumb trail
  *   GET  /api/trail?view=        the breadcrumb trail from the top View down to a View
  *   GET  /api/gaps               every Gap (states follow their OpenSpec change)
@@ -138,23 +139,23 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
       const approvals = new ApprovalStore(spatial.dataDir);
       if (route === "GET /api/project") return send(200, await session.current.info()), true;
 
+      // Where the project opens: always its root View (never the last one saved or opened).
+      if (route === "GET /api/home") {
+        const home = await session.current.landing();
+        return send(200, { view_id: home?.id ?? null }), true;
+      }
+
       if (route === "GET /api/open") {
         const raw = await readFile(spatial.openFile, "utf8").catch(() => null);
         const want = raw ? (JSON.parse(raw) as { view_id?: string; at?: string }) : {};
         if (!want.view_id || !(await store.has(want.view_id))) return send(404, { error: "nothing to open" }), true;
-        const views = await store.listViews();
-        const root = rootView(views);
-        const steps = root ? pathTo(views, root.id, want.view_id) : [];
-        return send(200, { view_id: want.view_id, at: want.at, trail: [...steps.map((s) => s.view_id), want.view_id] }), true;
+        return send(200, { view_id: want.view_id, at: want.at, trail: trailTo(await store.listViews(), want.view_id, (await session.current.landing())?.id) }), true;
       }
 
       if (route === "GET /api/trail") {
         const target = url.searchParams.get("view") ?? "";
         if (!(await store.has(target))) throw new NotFoundError(`no View ${target}`);
-        const views = await store.listViews();
-        const root = rootView(views);
-        const steps = root ? pathTo(views, root.id, target) : [];
-        return send(200, [...steps.map((s) => s.view_id), target]), true;
+        return send(200, trailTo(await store.listViews(), target, (await session.current.landing())?.id)), true;
       }
 
       // ---- Settings and approvals

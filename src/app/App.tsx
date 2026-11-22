@@ -17,8 +17,9 @@ import { SettingsPanel } from "./Settings.js";
 import { useTheme } from "./theme.js";
 import type { ProjectListing } from "./api.js";
 import { DiffCanvas, ApprovalReview, viewDiffOf } from "./Approvals.js";
-import { ChevronLeft, ChevronRight, ClipboardCheck, FileText, FolderGit2, LassoSelect, Lock, LockOpen, Maximize, Settings as SettingsIcon, Target, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, ClipboardCheck, FileText, FolderGit2, LassoSelect, Lock, LockOpen, Maximize, Settings as SettingsIcon, Target, X, ZoomIn, ZoomOut } from "lucide-react";
 import { Icon } from "./Icon.js";
+import { fetchHome, homeOf, isNavState, navKey, parseHash, routeHash, type NavState } from "./nav.js";
 
 const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
 
@@ -27,17 +28,8 @@ type CanvasNode = ModuleNodeType | ExtraNode;
 type Menu = { moduleId: string; x: number; y: number };
 type Toast = { text: string; canUndo: boolean };
 
-/** The breadcrumb trail lives in the URL hash (#/high-level/auth-service), so a reload keeps the place. */
-const readHash = () =>
-  location.hash
-    .replace(/^#\/?/, "")
-    .split("/")
-    .filter(Boolean)
-    .map(decodeURIComponent);
-const writeHash = (trail: string[]) => {
-  const h = `#/${trail.map(encodeURIComponent).join("/")}`;
-  if (location.hash !== h) history.replaceState(null, "", h);
-};
+/** How a View open lands in the browser's history: a new entry, in place of this one, or not at all (back/forward). */
+type NavMode = "push" | "replace" | "none";
 
 export interface AppProps {
   projects: ProjectListing[];
@@ -106,37 +98,101 @@ export function App(props: AppProps) {
     setPending(l.filter((p) => p.status === "pending").length);
   }, []);
 
+  /** This tab's place in its history (0 is where the app was opened). */
+  const navIdx = useRef(isNavState(history.state) ? history.state.idx : 0);
+  const trailRef = useRef<string[]>([]);
+  trailRef.current = trail;
+  /** Counts View opens, so a late breadcrumb refresh never overwrites a newer place. */
+  const navSeq = useRef(0);
+
+  /** Write where we are to the browser's history (#/view/<id>). */
+  const writeRoute = useCallback((nextTrail: string[], mode: NavMode) => {
+    if (mode === "none") return;
+    if (mode === "push") navIdx.current += 1;
+    const state: NavState = { sv: 1, idx: navIdx.current, trail: nextTrail, doc: null };
+    if (mode === "push") history.pushState(state, "", routeHash(nextTrail, null));
+    else history.replaceState(state, "", routeHash(nextTrail, null));
+  }, []);
+
+  /**
+   * Open a View. Only the last id counts: the breadcrumb is worked out from the data (the modules
+   * that link down to the View, up to the System Overview), never from click history.
+   */
   const goTo = useCallback(
-    async (nextTrail: string[], keepHighlight = false) => {
-      const id = nextTrail[nextTrail.length - 1];
+    async (wanted: string[], opts: { keepHighlight?: boolean; mode?: NavMode } = {}) => {
+      const id = wanted[wanted.length - 1];
       if (!id) return;
+      navSeq.current += 1;
       try {
+        const nextTrail = await api.trail(id).then((t) => (t[t.length - 1] === id ? t : [id]), () => [id]);
         setView(await api.get(id));
+        const top = trailRef.current[trailRef.current.length - 1];
+        // Opening the View already on screen again is not a new place.
+        const mode = opts.mode ?? (top === id ? "replace" : "push");
         setTrail(nextTrail);
-        writeHash(nextTrail);
+        writeRoute(nextTrail, mode);
         setMenu(null);
         setPreview(null);
-        if (!keepHighlight) (setHighlight(new Set()), setActiveGap(null));
+        if (!opts.keepHighlight) (setHighlight(new Set()), setActiveGap(null));
       } catch {
         show("Linked view not found");
       }
     },
-    [show],
+    [show, writeRoute],
   );
 
-  // Open where the URL says, else on the System Overview (else a high-level View, else the first View).
+  /** Where a history entry (or a pasted URL) points; anything unknown lands on the project's System Overview. */
+  const resolve = useCallback(async (st: unknown, hash: string, list: ViewSummary[]) => {
+    const known = (ids: string[]) => ids.filter((id) => list.some((v) => v.id === id));
+    const home = homeOf(list, await fetchHome(api.home));
+    const homeTrail = home ? [home.id] : [];
+    if (isNavState(st)) {
+      const t = known(st.trail);
+      return t.length ? t : homeTrail;
+    }
+    const p = parseHash(hash);
+    if (!p || !("view" in p || "trail" in p)) return homeTrail;
+    const t = known("view" in p ? [p.view] : p.trail);
+    return t.length ? t : homeTrail;
+  }, []);
+
+  // Open where the URL says, else on the project's System Overview (root_view_id). Never the newest View.
   useEffect(() => {
     void refreshSide().catch(() => undefined);
     void api.settings().then(setSettings, () => undefined);
     void refreshPending().catch(() => undefined);
     void refreshViews().then(async (list) => {
-      const fromHash = readHash().filter((id) => list.some((v) => v.id === id));
-      const root = list.find((v) => v.id === "system-overview") ?? list.find((v) => v.type === "high-level") ?? list[0];
-      if (fromHash.length) await goTo(fromHash);
-      else if (root) await goTo([root.id]);
+      const at = await resolve(history.state, location.hash, list);
+      if (at.length) await goTo(at, { mode: "replace" });
       setLoaded(true);
     });
-  }, [refreshViews, refreshSide, refreshPending, goTo]);
+  }, [refreshViews, refreshSide, refreshPending, goTo, resolve]);
+
+  // Browser back and forward: go where the entry says.
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const to = isNavState(e.state) ? e.state.idx : navIdx.current + 1;
+      void (async () => {
+        const list = await refreshViews().catch(() => views);
+        const at = await resolve(e.state, location.hash, list);
+        navIdx.current = to;
+        if (!isNavState(e.state)) writeRoute(at, "replace");
+        if (at.length) await goTo(at, { mode: "none" });
+      })();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [goTo, resolve, refreshViews, writeRoute, views]);
+
+  /** Back: a step back in this tab's history; at its start, up the breadcrumb. */
+  const canBack = navIdx.current > 0 || trail.length > 1;
+  const back = useCallback(() => {
+    if (navIdx.current > 0) return history.back();
+    const t = trailRef.current;
+    if (t.length > 1) void goTo(t.slice(0, -1));
+  }, [goTo]);
+  const backRef = useRef(back);
+  backRef.current = back;
 
   // Live: the server streams events whenever .spatial/ changes (MCP, git, an editor).
   const viewRef = useRef<View | null>(null);
@@ -151,11 +207,17 @@ export function App(props: AppProps) {
         const list = await refreshViews().catch(() => null);
         const open = viewRef.current;
         if (!open) {
-          // Nothing on screen yet: open the first View that turns up.
-          const root = list?.find((v) => v.type === "high-level") ?? list?.[0];
-          if (root) await goTo([root.id]);
+          // Nothing on screen yet: open the project's System Overview once there is one.
+          const root = list ? homeOf(list, await fetchHome(api.home)) : undefined;
+          if (root) await goTo([root.id], { mode: "replace" });
           return;
         }
+        // Any View's links may move the way up to this one: work the breadcrumb out again.
+        const seq = navSeq.current;
+        void api.trail(open.id).then((t) => {
+          if (seq !== navSeq.current || trailRef.current[trailRef.current.length - 1] !== open.id) return;
+          if (t[t.length - 1] === open.id && t.join("/") !== trailRef.current.join("/")) setTrail(t);
+        }, () => undefined);
         if (e.id !== open.id) return;
         if (e.removed) return show("This view was removed");
         const fresh = await api.get(e.id).catch(() => null);
@@ -197,7 +259,7 @@ export function App(props: AppProps) {
         .open()
         .then(async (o) => {
           await refreshViews();
-          await goTo(o.trail.length ? o.trail : [o.view_id]);
+          await goTo([o.view_id]);
         })
         .catch(() => undefined);
     });
@@ -288,7 +350,15 @@ export function App(props: AppProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      // Back and forward: Alt+Left / Alt+Right, and Backspace when nothing is selected (else it deletes).
+      const nav = navKey(e);
+      if (nav && !(e.key === "Backspace" && (flow.current?.getNodes().some((n) => n.selected) || flow.current?.getEdges().some((n) => n.selected)))) {
+        e.preventDefault();
+        if (nav === "back") backRef.current();
+        else history.forward();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
         void runUndo();
@@ -331,11 +401,11 @@ export function App(props: AppProps) {
     if (!mod?.linked_view_id) return;
     const state = linkState(mod, views);
     if (state.kind === "missing") return show("Linked view not found");
-    void goTo([...trail, mod.linked_view_id]);
+    void goTo([mod.linked_view_id]);
   };
 
   const focusGap = async (g: Gap) => {
-    if (g.view_id !== view?.id) await goTo(await api.trail(g.view_id).catch(() => [g.view_id]), true);
+    if (g.view_id !== view?.id) await goTo([g.view_id], { keepHighlight: true });
     setHighlight(new Set(g.module_ids));
     setActiveGap(g.id);
   };
@@ -408,6 +478,17 @@ export function App(props: AppProps) {
       <header className="sv-header">
         <span className="sv-brand">Spatial Views</span>
         <ProjectSelect projects={props.projects} project={props.project} onSwitch={props.onSwitch} onNew={props.onNew} />
+        <button
+          type="button"
+          className="sv-icon-btn sv-nav-back"
+          aria-label="Back"
+          title="Back (Alt+Left)"
+          data-testid="sv-back"
+          disabled={!canBack}
+          onClick={back}
+        >
+          <Icon icon={ArrowLeft} />
+        </button>
         <nav className="sv-crumbs" aria-label="Breadcrumbs" data-testid="sv-crumbs">
           {trail.map((id, i) => (
             <span key={`${id}-${i}`} className="sv-crumb">

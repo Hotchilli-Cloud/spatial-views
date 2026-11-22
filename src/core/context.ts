@@ -53,6 +53,20 @@ export function rootView(views: readonly View[]): View | null {
   return views.find((v) => v.type === "high-level") ?? views.find((v) => !linked.has(v.id)) ?? views[0] ?? null;
 }
 
+/** The View id a project opens on when project.json names none. */
+export const DEFAULT_ROOT_VIEW = "system-overview";
+
+/**
+ * The View a project ALWAYS opens on: project.json's root_view_id, else the System Overview, else the
+ * top View (one no other View links to). Never the newest or the last one saved or opened.
+ */
+export function landingView(views: readonly View[], rootId?: string | null): View | null {
+  const byId = (id?: string | null) => (id ? views.find((v) => v.id === id) : undefined);
+  const linked = new Set(views.flatMap((v) => v.modules.filter((m) => m.linked_view_id !== v.id).map((m) => m.linked_view_id).filter(Boolean)));
+  const top = views.filter((v) => !linked.has(v.id));
+  return byId(rootId) ?? byId(DEFAULT_ROOT_VIEW) ?? top.find((v) => v.type === "high-level") ?? top[0] ?? rootView(views);
+}
+
 /** The modules to drill through, from the root down to `targetId` (empty if it is the root or not reachable). */
 export function pathTo(views: readonly View[], rootId: string, targetId: string): GapContext["path"] {
   const byId = new Map(views.map((v) => [v.id, v]));
@@ -77,6 +91,41 @@ export function pathTo(views: readonly View[], rootId: string, targetId: string)
     at = p.view.id;
   }
   return steps;
+}
+
+/**
+ * The breadcrumb trail to a View, from the data alone (never click history): climb from the View
+ * to the modules that link to it, and their Views, up to the System Overview (else the root View,
+ * else the topmost View that nothing links to). Shortest way up wins. Ends with `targetId`.
+ */
+export function trailTo(views: readonly View[], targetId: string, rootId?: string | null): string[] {
+  const top = landingView(views, rootId);
+  const parents = new Map<string, string[]>();
+  for (const v of views)
+    for (const m of v.modules)
+      if (m.linked_view_id && m.linked_view_id !== v.id) parents.set(m.linked_view_id, [...(parents.get(m.linked_view_id) ?? []), v.id]);
+  // Breadth first, upwards: `down` says, for each ancestor, the next View on the way down to the target.
+  const down = new Map<string, string>();
+  const seen = new Set([targetId]);
+  const queue = [targetId];
+  let highest: string | null = null;
+  let end: string | null = top && top.id === targetId ? targetId : null;
+  while (queue.length && !end) {
+    const at = queue.shift()!;
+    const ups = parents.get(at) ?? [];
+    if (!ups.length && !highest) highest = at;
+    for (const p of ups) {
+      if (seen.has(p)) continue;
+      seen.add(p);
+      down.set(p, at);
+      if (p === top?.id) end = p;
+      queue.push(p);
+    }
+  }
+  const from = end ?? highest ?? targetId;
+  const trail = [from];
+  for (let at = from; at !== targetId; ) trail.push((at = down.get(at)!));
+  return trail;
 }
 
 /** Which pins touch a Gap: its own, its View's, its modules', and Features that hold its modules. */

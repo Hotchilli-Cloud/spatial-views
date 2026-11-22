@@ -65,6 +65,8 @@ export const api = {
   useProject: (project: string) => send("POST", "/api/projects/use", { project }).then((r) => json<ProjectInfo>(r)),
   project: () => fetch("/api/project").then((r) => json<ProjectInfo>(r)),
   list: () => fetch("/api/views").then((r) => json<ViewSummary[]>(r)),
+  /** The View the project always opens on (root_view_id, else its System Overview). */
+  home: () => fetch("/api/home").then((r) => json<{ view_id: string | null }>(r)),
   /** The View open_view asked for, with the breadcrumb trail down to it. */
   open: () => fetch("/api/open").then((r) => json<{ view_id: string; trail: string[] }>(r)),
   trail: (viewId: string) => fetch(`/api/trail?view=${encodeURIComponent(viewId)}`).then((r) => json<string[]>(r)),

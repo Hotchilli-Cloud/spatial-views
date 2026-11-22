@@ -157,11 +157,11 @@ export class ProjectStore {
     return clean;
   }
 
-  async create(name: string, now = new Date(), slug?: string): Promise<Project> {
+  async create(name: string, now = new Date(), slug?: string, rootViewId?: string): Promise<Project> {
     if (!name.trim()) throw new UserError("a project needs a name");
     if (await this.exists()) throw new UserError(`a project already exists in ${this.dataDir}`);
     await mkdir(this.reportsDir, { recursive: true });
-    return this.save({ name: name.trim(), ...(slug ? { slug } : {}), created: now.toISOString(), sources: [], audits: [] });
+    return this.save({ name: name.trim(), ...(slug ? { slug } : {}), created: now.toISOString(), ...(rootViewId ? { root_view_id: rootViewId } : {}), sources: [], audits: [] });
   }
 
   /** Each source as a scope root: its id and where it is on this machine. */
@@ -232,7 +232,7 @@ export class ProjectStore {
    * sha given, else the repo's current commit, else the audit time (non-git).
    */
   async recordAudit(
-    input: { kind: AuditKind; report?: string; sources?: string[]; shas?: Record<string, string> },
+    input: { kind: AuditKind; report?: string; sources?: string[]; shas?: Record<string, string>; root_view_id?: string },
     now = new Date(),
   ): Promise<{ audit: Audit; sources: Source[] }> {
     const p = await this.get();
@@ -249,6 +249,8 @@ export class ProjectStore {
     }
     const audit: Audit = { kind: input.kind, at, ...(input.report ? { report: this.reportRel(input.report) } : {}) };
     p.audits.push(audit);
+    // The pre-audit fixes where the project opens (its System Overview), whatever is saved later.
+    if (input.root_view_id) p.root_view_id = input.root_view_id;
     await this.save(p);
     return { audit, sources: touched };
   }
