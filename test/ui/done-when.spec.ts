@@ -35,6 +35,9 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
   repo = mkdtempSync(join(tmpdir(), "sv-shop-"));
   cpSync(join(HERE, "..", "..", "examples", "shop-openspec"), repo, { recursive: true });
+  // The M0 flow: AI changes apply directly (approvals.spec.ts covers the review flow).
+  mkdirSync(join(repo, ".spatial"), { recursive: true });
+  writeFileSync(join(repo, ".spatial", "settings.json"), JSON.stringify({ ai_changes: "direct", follow: true }));
   canvas = spawn(process.execPath, [CLI, "--port", String(PORT), "--dir", repo], { stdio: "ignore" });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`http://127.0.0.1:${PORT}/api/views`).then((r) => r.ok, () => false)) break;

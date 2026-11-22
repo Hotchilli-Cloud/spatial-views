@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../src/mcp/server.js";
+import { writeSettings } from "../src/core/approvals.js";
 import { Spatial } from "../src/core/storage.js";
 
 export interface Harness {
@@ -11,7 +12,7 @@ export interface Harness {
   /** The Spatial Views home folder for this test (SPATIAL_VIEWS_HOME), empty to start with. */
   home: string;
   spatial: Spatial;
-  call: (name: string, args?: Record<string, unknown>) => Promise<{ text: string; isError: boolean }>;
+  call: (name: string, args?: Record<string, unknown>) => Promise<{ text: string; first: string; isError: boolean }>;
   /** Call a tool that answers JSON, and parse it (fails the test on a tool error). */
   data: <T = any>(name: string, args?: Record<string, unknown>) => Promise<T>;
   write: (rel: string, body: string) => Promise<void>;
@@ -19,10 +20,12 @@ export interface Harness {
 }
 
 /** A temp repo with a small system drawn, and an MCP client on the server for it (a single-repo project). */
-export async function harness(opts: { openspec?: boolean } = {}): Promise<Harness> {
+export async function harness(opts: { openspec?: boolean; approvals?: boolean; client?: string } = {}): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), "sv-mcp-"));
   const home = await mkdtemp(join(tmpdir(), "sv-home-"));
   const spatial = new Spatial(root);
+  // The M0 tool tests check writes land straight away; approval tests turn approvals on.
+  await writeSettings(spatial.dataDir, { ai_changes: opts.approvals ? "approval" : "direct" });
   await spatial.views.save({
     id: "high-level",
     name: "High Level",
@@ -64,7 +67,7 @@ export async function harness(opts: { openspec?: boolean } = {}): Promise<Harnes
   }
   const [c, s] = InMemoryTransport.createLinkedPair();
   await createServer({ root, home }).connect(s);
-  const client = await connect(c);
+  const client = await connect(c, opts.client);
   return {
     root,
     home,
@@ -79,15 +82,34 @@ export async function harness(opts: { openspec?: boolean } = {}): Promise<Harnes
   };
 }
 
-/** The global install: no project active, an empty home folder. */
-export async function globalHarness(): Promise<{ home: string; close: () => Promise<void> } & ReturnType<typeof calls>> {
+/**
+ * The global install: no project active, an empty home folder. Like harness(),
+ * AI changes apply directly unless `approvals` is on: each project create_project
+ * makes gets settings.json with ai_changes direct.
+ */
+export async function globalHarness(opts: { approvals?: boolean } = {}): Promise<{ home: string; close: () => Promise<void> } & ReturnType<typeof calls>> {
   const home = await mkdtemp(join(tmpdir(), "sv-home-"));
   const [c, s] = InMemoryTransport.createLinkedPair();
   await createServer({ global: true, home }).connect(s);
   const client = await connect(c);
+  const tools = calls(client);
+  const call: typeof tools.call = async (name, args = {}) => {
+    const r = await tools.call(name, args);
+    if (name === "create_project" && !r.isError && !opts.approvals) {
+      const { slug } = JSON.parse(r.first) as { slug: string };
+      await writeSettings(join(home, "projects", slug), { ai_changes: "direct" });
+    }
+    return r;
+  };
+  const data = async <T = any>(name: string, args: Record<string, unknown> = {}): Promise<T> => {
+    const r = await call(name, args);
+    if (r.isError) throw new Error(`${name} failed: ${r.text}`);
+    return JSON.parse(r.first) as T;
+  };
   return {
     home,
-    ...calls(client),
+    call,
+    data,
     close: async () => {
       await client.close();
       await rm(home, { recursive: true, force: true });
@@ -95,8 +117,8 @@ export async function globalHarness(): Promise<{ home: string; close: () => Prom
   };
 }
 
-async function connect(c: Parameters<Client["connect"]>[0]): Promise<Client> {
-  const client = new Client({ name: "test", version: "0.0.0" });
+async function connect(c: Parameters<Client["connect"]>[0], name = "test"): Promise<Client> {
+  const client = new Client({ name, version: "0.0.0" });
   await client.connect(c);
   return client;
 }
@@ -107,12 +129,13 @@ function calls(client: Client) {
       content: { type: string; text: string }[];
       isError?: boolean;
     };
-    return { text: res.content.map((x) => x.text).join("\n"), isError: res.isError === true };
+    return { text: res.content.map((x) => x.text).join("\n"), first: res.content[0]?.text ?? "", isError: res.isError === true };
   };
   const data = async <T = any>(name: string, args: Record<string, unknown> = {}): Promise<T> => {
     const r = await call(name, args);
     if (r.isError) throw new Error(`${name} failed: ${r.text}`);
-    return JSON.parse(r.text) as T;
+    // The reply itself is the first block (a staged write adds a note block after it).
+    return JSON.parse(r.first) as T;
   };
   return { call, data };
 }

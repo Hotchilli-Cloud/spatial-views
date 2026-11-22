@@ -4,7 +4,7 @@ import { addFeature } from "../core/edit.js";
 import { UndoStack } from "../core/history.js";
 import { laneAt } from "../core/lanes.js";
 import { linkModule, linkState, newSubView, unlinkModule } from "../core/links.js";
-import type { Gap, Pin, View, ViewSummary } from "../core/schema.js";
+import type { Gap, Pin, Approval, ApprovalChange, Settings, View, ViewSummary } from "../core/schema.js";
 import { api, type DocsIndex } from "./api.js";
 import { FeatureDialog, GapDialog } from "./Dialogs.js";
 import { Lasso } from "./Lasso.js";
@@ -14,6 +14,7 @@ import { ModuleNode, type BadgeKind, type ModuleNodeType } from "./ModuleNode.js
 import { ChangeView, DocsPanel, DocView, GapsPanel, ModulePanel, moduleInfo, type PanelState } from "./Panel.js";
 import { ProjectSelect, SourcesPanel } from "./Projects.js";
 import type { ProjectListing } from "./api.js";
+import { DiffCanvas, ApprovalReview, SettingsDialog, useTheme, viewDiffOf } from "./Approvals.js";
 
 const nodeTypes = { module: ModuleNode, ...extraNodeTypes };
 
@@ -65,6 +66,17 @@ export function App(props: AppProps) {
   const [dialog, setDialog] = useState<"feature" | "gap" | null>(null);
   const [highlight, setHighlight] = useState<Set<string>>(new Set());
   const [activeGap, setActiveGap] = useState<string | null>(null);
+  const { setting: themeSetting, theme, set: setTheme } = useTheme();
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  /** The Approvals tab, opened at an item (or the first pending one). */
+  const [review, setReview] = useState<{ open: string | null } | null>(null);
+  const [pending, setPending] = useState(0);
+  /** Follow mode: the View the AI is changing, drawn as its picture diff. */
+  const [preview, setPreview] = useState<{ approval: Approval; change: ApprovalChange } | null>(null);
+  const settingsRef = useRef<Settings | null>(null);
+  settingsRef.current = settings;
+  const seenChange = useRef(new Map<string, string>());
   const undo = useRef(new UndoStack<View>());
   const canvasRef = useRef<HTMLElement>(null);
   const flow = useRef<ReactFlowInstance<CanvasNode> | null>(null);
@@ -84,6 +96,11 @@ export function App(props: AppProps) {
 
   const show = useCallback((text: string, canUndo = false) => setToast({ text, canUndo }), []);
 
+  const refreshPending = useCallback(async () => {
+    const l = await api.approvals();
+    setPending(l.filter((p) => p.status === "pending").length);
+  }, []);
+
   const goTo = useCallback(
     async (nextTrail: string[], keepHighlight = false) => {
       const id = nextTrail[nextTrail.length - 1];
@@ -93,6 +110,7 @@ export function App(props: AppProps) {
         setTrail(nextTrail);
         writeHash(nextTrail);
         setMenu(null);
+        setPreview(null);
         if (!keepHighlight) (setHighlight(new Set()), setActiveGap(null));
       } catch {
         show("Linked view not found");
@@ -104,6 +122,8 @@ export function App(props: AppProps) {
   // Open where the URL says, else on the High Level View (or the first View there is).
   useEffect(() => {
     void refreshSide().catch(() => undefined);
+    void api.settings().then(setSettings, () => undefined);
+    void refreshPending().catch(() => undefined);
     void refreshViews().then(async (list) => {
       const fromHash = readHash().filter((id) => list.some((v) => v.id === id));
       const root = list.find((v) => v.type === "high-level") ?? list[0];
@@ -111,7 +131,7 @@ export function App(props: AppProps) {
       else if (root) await goTo([root.id]);
       setLoaded(true);
     });
-  }, [refreshViews, refreshSide, goTo]);
+  }, [refreshViews, refreshSide, refreshPending, goTo]);
 
   // Live: the server streams events whenever .spatial/ changes (MCP, git, an editor).
   const viewRef = useRef<View | null>(null);
@@ -143,6 +163,29 @@ export function App(props: AppProps) {
     es.addEventListener("project", () => onProjectChanged.current());
     es.addEventListener("gap", side);
     es.addEventListener("pins", side);
+    es.addEventListener("settings", () => void api.settings().then(setSettings, () => undefined));
+    // Follow mode: an AI write landed in Approvals. Show the View it changed, as it changes.
+    es.addEventListener("approval", (msg) => {
+      const e = JSON.parse((msg as MessageEvent<string>).data) as { id: string; removed: boolean };
+      void refreshPending().catch(() => undefined);
+      if (e.removed) return;
+      void api
+        .approval(e.id)
+        .then((p) => {
+          const live = p.status === "pending";
+          setPreview((cur) => (cur?.approval.id === p.id && !live ? null : cur));
+          if (!live) return;
+          const last = [...p.changes].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))[0];
+          if (!last) return;
+          const stamp = `${last.id}@${last.at}`;
+          if (seenChange.current.get(p.id) === stamp) return; // a decision, not a new change
+          seenChange.current.set(p.id, stamp);
+          if (settingsRef.current?.follow === false) return;
+          if (last.target === "view") setPreview({ approval: p, change: last });
+          show("Pending in Approvals");
+        })
+        .catch(() => undefined);
+    });
     // open_view (MCP): show the View it asked for, with breadcrumbs down to it.
     es.addEventListener("open_view", () => {
       void api
@@ -154,7 +197,7 @@ export function App(props: AppProps) {
         .catch(() => undefined);
     });
     return () => es.close();
-  }, [refreshViews, refreshSide, goTo, show]);
+  }, [refreshViews, refreshSide, refreshPending, goTo, show]);
 
   const openPanel = useCallback((p: PanelState, replace = false) => {
     setPanel((stack) => {
@@ -409,11 +452,60 @@ export function App(props: AppProps) {
           >
             Sources
           </button>
+          <button
+            type="button"
+            className={`sv-tool${review ? " is-on" : ""}`}
+            aria-pressed={!!review}
+            onClick={() => setReview((r) => (r ? null : { open: null }))}
+          >
+            Approvals{pending > 0 && <span className="sv-count" data-testid="sv-pending" aria-label={`${pending} pending`}>{pending}</span>}
+          </button>
+          <button type="button" className="sv-tool" onClick={() => setShowSettings(true)}>
+            Settings
+          </button>
         </div>
       </header>
-      <div className="sv-body">
+      {review && (
+        <ApprovalReview
+          views={views}
+          theme={theme}
+          open={review.open}
+          onClose={() => setReview(null)}
+          onApplied={() => {
+            void refreshViews().catch(() => undefined);
+            void refreshSide().catch(() => undefined);
+            const id = viewRef.current?.id;
+            if (id) void api.get(id).then(setView, () => undefined);
+          }}
+        />
+      )}
+      <div className="sv-body" hidden={!!review}>
         <main className="sv-canvas" ref={canvasRef} onContextMenu={(e) => e.preventDefault()}>
-          {loaded && !view && <div className="sv-empty">No views yet.</div>}
+          {loaded && !view && !preview && <div className="sv-empty">No views yet.</div>}
+          {preview && (
+            <div className="sv-follow" data-testid="sv-follow">
+              <div className="sv-follow-bar">
+                <span>
+                  <strong>{preview.approval.title}</strong> ·{" "}
+                  {(preview.change.after as View | null)?.name ?? (preview.change.before as View | null)?.name}
+                </span>
+                <button type="button" className="sv-btn" onClick={() => setReview({ open: preview.approval.id })}>
+                  Review
+                </button>
+                <button type="button" className="sv-btn" aria-label="Back to the live View" onClick={() => setPreview(null)}>
+                  Live
+                </button>
+              </div>
+              <DiffCanvas
+                key={`${preview.approval.id}-${preview.change.ref}`}
+                diff={viewDiffOf(preview.change)}
+                side="overlay"
+                views={views}
+                theme={theme}
+                testId="sv-follow-canvas"
+              />
+            </div>
+          )}
           <ReactFlow
             key={view?.id ?? "none"}
             nodes={nodes}
@@ -559,6 +651,16 @@ export function App(props: AppProps) {
           milestones={milestones}
           onClose={() => setDialog(null)}
           onCreate={(g) => void makeGap(g)}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsDialog
+          settings={settings}
+          theme={themeSetting}
+          onTheme={setTheme}
+          onChange={(patch) => void api.saveSettings(patch).then(setSettings, (e) => show((e as Error).message))}
+          onClose={() => setShowSettings(false)}
         />
       )}
 

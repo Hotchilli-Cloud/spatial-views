@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/settings.schema.json",
+  "title": "Spatial Views: a project's settings (<data>/settings.json)",
+  "type": "object",
+  "properties": {
+    "ai_changes": {
+      "default": "approval",
+      "type": "string",
+      "enum": [
+        "approval",
+        "direct"
+      ]
+    },
+    "follow": {
+      "default": true,
+      "type": "boolean"
+    }
+  }
+}

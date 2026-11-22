@@ -18,6 +18,7 @@ A Gap is one outcome, scoped to the modules it touches. The scope is what keeps 
 2. **Pick the View**: `list_views`, then `get_view` the one where the change lives. Drill down (follow `LinkedView`) until the modules are the right size.
 3. **Scope**: choose only the modules the change touches. If a person has lassoed modules on the canvas, use those; `list_gaps` shows Gaps they made there.
 4. **Create**: `create_gap` with `title` (verb first: "Add rate limiting"), `intent`, `view`, `modules` and a `milestone` if one is given. With OpenSpec this also creates `openspec/changes/<id>/` and pins it to the Gap.
+   If the reply says "pending in Approvals", the Gap and its change folder are not live yet: tell the person it is waiting in Approvals, and go on to step 5 only once `get_approval` says approved.
 5. **Spec it the OpenSpec way**: fill in the change's `proposal.md`, `tasks.md` and delta specs (`specs/<capability>/spec.md` with `## ADDED` / `## MODIFIED` / `## REMOVED Requirements`) using OpenSpec's own proposal command or conventions, then validate with OpenSpec (`openspec validate <id>`).
 6. **Pin** any other doc the work needs to the Gap (`pin` with `gap`).
 7. Report the Gap id, its modules, and the change path.

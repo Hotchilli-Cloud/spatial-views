@@ -10,6 +10,7 @@ import { createApiHandler } from "../src/core/api.js";
 import { Spatial, ViewStore } from "../src/core/storage.js";
 import { ViewWatcher, type ViewEvent } from "../src/core/watch.js";
 import { createServer as createMcp } from "../src/mcp/server.js";
+import { writeSettings } from "../src/core/approvals.js";
 
 let root: string;
 let store: ViewStore;
@@ -32,6 +33,7 @@ function until(w: ViewWatcher, pred: (seen: ViewEvent[]) => boolean): Promise<Vi
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "sv-watch-"));
   store = new ViewStore(root);
+  await writeSettings(join(root, ".spatial"), { ai_changes: "direct" });
 });
 afterEach(async () => {
   watcher?.close();

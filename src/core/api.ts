@@ -7,8 +7,17 @@ import { UserError } from "./errors.js";
 import { createGap, listGaps, updateGap } from "./gaps.js";
 import { findChange, hasOpenSpec, listChanges, listSpecs, readChange, resolveChangePath, taskProgress } from "./openspec.js";
 import { absPath, repoPath } from "./paths.js";
+import {
+  approveItem,
+  decideChange,
+  denyItem,
+  ApprovalStore,
+  readSettings,
+  summarizeApproval,
+  writeSettings,
+} from "./approvals.js";
 import { resolveDocPath } from "./project.js";
-import { GapStateSchema, PinSchema, ViewSchema } from "./schema.js";
+import { DecisionSchema, GapStateSchema, PinSchema, SettingsSchema, ViewSchema } from "./schema.js";
 import { Session } from "./home.js";
 import { NoProjectError } from "./scope.js";
 import { NotFoundError, Spatial } from "./storage.js";
@@ -38,11 +47,18 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *   GET  /api/openspec/changes/:id   a change: proposal, tasks, design and delta specs
  *   POST /api/import             import a docs folder ({path})
  *   POST /api/draft-view         a draft View from a Mermaid flowchart ({path, index})
- *   GET  /api/events             Server-Sent Events, one per change in .spatial/, from
- *                                MCP or anyone: `view` and `gap` ({id, removed}),
- *                                `pins`, `open_view` (open_view asked to show a View), and
- *                                `project` (the canvas switched project)
- * Every other route needs an active project: with none it answers 409.
+ *   GET  /api/settings           {ai_changes: approval | direct, follow}; PUT changes them
+ *   GET  /api/approvals          approval summaries, newest first
+ *   GET  /api/approvals/:id      one approval, every change with its before and after
+ *   POST /api/approvals/:id/changes/:cid   {decision: approved | denied | null}
+ *   POST /api/approvals/:id/approve        apply every change not denied, atomically ({note})
+ *   POST /api/approvals/:id/deny           discard it ({note})
+ *   GET  /api/events             Server-Sent Events, one per change in the project's data, from
+ *                                MCP or anyone: `view`, `gap` and `approval` ({id, removed}),
+ *                                `pins`, `settings`, `open_view` (open_view asked to show a View),
+ *                                and `project` (the canvas switched project)
+ * Every other route needs an active project: with none it answers 409. Settings and
+ * Approvals are the active project's (`<data>/settings.json`, `<data>/approvals/`).
  * Returns false for any other path, so the caller can serve the app.
  *
  * Only requests addressed to this machine are answered (a Host check against
@@ -119,6 +135,7 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
       // Everything else is the active project's.
       const spatial = session.spatial;
       const store = spatial.views;
+      const approvals = new ApprovalStore(spatial.dataDir);
       if (route === "GET /api/project") return send(200, await session.current.info()), true;
 
       if (route === "GET /api/open") {
@@ -138,6 +155,30 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
         const root = rootView(views);
         const steps = root ? pathTo(views, root.id, target) : [];
         return send(200, [...steps.map((s) => s.view_id), target]), true;
+      }
+
+      // ---- Settings and approvals
+      if (route === "GET /api/settings") return send(200, await readSettings(spatial.dataDir)), true;
+      if (route === "PUT /api/settings") {
+        const patch = SettingsSchema.partial().strict().parse(await readJson(req));
+        return send(200, await writeSettings(spatial.dataDir, patch)), true;
+      }
+      if (route === "GET /api/approvals") return send(200, (await approvals.list()).map(summarizeApproval)), true;
+      const prM = /^(GET|POST) \/api\/approvals\/([^/]+)(?:\/(approve|deny)|\/changes\/([^/]+))?$/.exec(route);
+      if (prM) {
+        const [, method, rawId, action, changeId] = prM;
+        const id = decodeURIComponent(rawId!);
+        if (method === "GET" && !action && !changeId) return send(200, await approvals.get(id)), true;
+        if (method === "POST" && changeId) {
+          const { decision } = z.object({ decision: DecisionSchema.nullable() }).parse(await readJson(req));
+          return send(200, await decideChange(approvals, id, decodeURIComponent(changeId), decision)), true;
+        }
+        if (method === "POST" && action) {
+          const { note } = z.object({ note: z.string().optional() }).parse(await readJson(req));
+          const p = action === "approve" ? await approveItem(spatial, approvals, id, note) : await denyItem(approvals, id, note);
+          return send(200, p), true;
+        }
+        return send(405, { error: "method not allowed" }), true;
       }
 
       // ---- Gaps

@@ -27,3 +27,4 @@ Build the picture of the system with the `spatial-views` MCP tools. People see i
 - Names a person would use, not file names. One module per real boundary.
 - Don't invent parts that aren't in the code or the docs; say what you could not place.
 - OpenSpec stays OpenSpec: read `openspec/`, never rewrite it.
+- **Approvals**: if a write's reply says "pending in Approvals", nothing is live yet. There is nothing to send: every write already sits in this run's Approval item. When the work is drawn, tell the person it is waiting in Approvals, and check `get_approval` (or `list_approvals`) later for the outcome (approved, approved in part or denied, with any note).

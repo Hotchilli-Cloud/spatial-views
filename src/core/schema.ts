@@ -151,6 +151,71 @@ export const ProjectSchema = z.object({
   audits: z.array(AuditSchema).default([]),
 });
 
+// ---- Approvals (M1) ---------------------------------------------------------
+
+/** What one change in an Approval is about: a View, a Gap, the pin map or a doc (repo path). */
+export const ChangeTargetSchema = z.enum(["view", "gap", "pins", "doc"]);
+export const ChangeOpSchema = z.enum(["create", "update", "delete"]);
+export const DecisionSchema = z.enum(["approved", "denied"]);
+export const ApprovalStatusSchema = z.enum(["pending", "approved", "denied"]);
+
+/**
+ * One change in an Approval: the whole before and after of one file, so the
+ * review screen can draw both. Every MCP write to the same file in an Approval
+ * folds into one change (the first before, the last after).
+ */
+export const ApprovalChangeSchema = z.object({
+  id: Id,
+  target: ChangeTargetSchema,
+  /** View id, Gap id, "pins", or the doc's repo path. */
+  ref: z.string().min(1),
+  op: ChangeOpSchema,
+  /** JSON for views, gaps and pins; text for docs. null: did not exist / removed. */
+  before: z.unknown().nullable(),
+  after: z.unknown().nullable(),
+  /** The MCP tools that made it, in order. */
+  tools: z.array(z.string()).default([]),
+  at: z.string(),
+  /** The reviewer's call on this one change (none: goes with the whole Approval). */
+  decision: DecisionSchema.optional(),
+});
+
+/**
+ * `<data>/approvals/<id>.json`: one agent run's (MCP session's) changes,
+ * pending for a person and never live until approved. No send step: each
+ * write lands here at once.
+ */
+export const ApprovalSchema = z.object({
+  id: Id,
+  /** Generated from the changes, e.g. "Cursor: 2 new Views, 1 amended Doc". */
+  title: z.string().min(1),
+  /** The IDE that made it (the MCP client's name: claude-code, cursor, ...). */
+  author: z.string().min(1),
+  created: z.string(),
+  status: ApprovalStatusSchema.default("pending"),
+  /** The agent run (MCP server session) it belongs to. */
+  session: z.string().optional(),
+  decided: z.string().optional(),
+  /** A note from the reviewer, read back by get_approval. */
+  note: z.string().optional(),
+  changes: z.array(ApprovalChangeSchema).default([]),
+});
+
+/** `<data>/settings.json`: a project's settings. */
+export const SettingsSchema = z.object({
+  /** approval (default): "AI changes need approval", writes land in Approvals. direct: "Apply directly" (M0). */
+  ai_changes: z.enum(["approval", "direct"]).default("approval"),
+  /** The canvas opens the View the AI is changing and shows the change as it happens. */
+  follow: z.boolean().default(true),
+});
+
+export type ChangeTarget = z.infer<typeof ChangeTargetSchema>;
+export type Decision = z.infer<typeof DecisionSchema>;
+export type ApprovalStatus = z.infer<typeof ApprovalStatusSchema>;
+export type ApprovalChange = z.infer<typeof ApprovalChangeSchema>;
+export type Approval = z.infer<typeof ApprovalSchema>;
+export type Settings = z.infer<typeof SettingsSchema>;
+
 export type SourceKind = z.infer<typeof SourceKindSchema>;
 export type AuditKind = z.infer<typeof AuditKindSchema>;
 export type Source = z.infer<typeof SourceSchema>;
@@ -204,5 +269,7 @@ export function jsonSchemas(): Record<string, object> {
     gap: one("gap", "Spatial Views: a Gap (.spatial/gaps/<id>.json)", GapSchema),
     pins: one("pins", "Spatial Views: the pin map (.spatial/pins.json)", PinsFileSchema),
     project: one("project", "Spatial Views: a project and its sources (~/.spatial-views/projects/<slug>/project.json)", ProjectSchema),
+    approval: one("approval", "Spatial Views: an Approval: one agent run's pending AI changes (<data>/approvals/<id>.json)", ApprovalSchema),
+    settings: one("settings", "Spatial Views: a project's settings (<data>/settings.json)", SettingsSchema),
   };
 }

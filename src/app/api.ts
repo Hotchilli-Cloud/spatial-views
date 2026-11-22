@@ -1,4 +1,4 @@
-import type { Gap, GapState, Pin, PinsFile, Project, View, ViewSummary } from "../core/schema.js";
+import type { Approval, ApprovalStatus, Decision, Gap, GapState, Pin, PinsFile, Project, Settings, View, ViewSummary } from "../core/schema.js";
 
 export interface ProjectListing {
   slug: string;
@@ -45,8 +45,20 @@ export interface ChangeDoc extends Omit<ChangeEntry, "progress"> {
   deltas: { capability: string; path: string; text: string; ops: string[] }[];
 }
 
+export interface ApprovalSummary {
+  id: string;
+  title: string;
+  author: string;
+  created: string;
+  status: ApprovalStatus;
+  decided?: string;
+  changes: number;
+  views: string[];
+  docs: string[];
+}
+
 export const api = {
-  /** Server-Sent Events: `view`, `gap`, `pins` and `open_view` when the project's data changes; `project` on a switch. */
+  /** Server-Sent Events: `view`, `gap`, `pins`, `approval`, `settings` and `open_view` when the project's data changes; `project` on a switch. */
   eventsUrl: "/api/events",
   projects: () => fetch("/api/projects").then((r) => json<{ projects: ProjectListing[]; active: string | null }>(r)),
   createProject: (name: string) => send("POST", "/api/projects", { name }).then((r) => json<ProjectInfo>(r)),
@@ -74,4 +86,15 @@ export const api = {
   importDocs: (path: string) =>
     send("POST", "/api/import", { path }).then((r) => json<{ source: string; docs: string[]; flowcharts: unknown[] }>(r)),
   draftView: (path: string, index: number) => send("POST", "/api/draft-view", { path, index }).then((r) => json<View>(r)),
+
+  settings: () => fetch("/api/settings").then((r) => json<Settings>(r)),
+  saveSettings: (patch: Partial<Settings>) => send("PUT", "/api/settings", patch).then((r) => json<Settings>(r)),
+  approvals: () => fetch("/api/approvals").then((r) => json<ApprovalSummary[]>(r)),
+  approval: (id: string) => fetch(`/api/approvals/${encodeURIComponent(id)}`).then((r) => json<Approval>(r)),
+  decide: (id: string, change: string, decision: Decision | null) =>
+    send("POST", `/api/approvals/${encodeURIComponent(id)}/changes/${encodeURIComponent(change)}`, { decision }).then((r) =>
+      json<Approval>(r),
+    ),
+  approve: (id: string) => send("POST", `/api/approvals/${encodeURIComponent(id)}/approve`, {}).then((r) => json<Approval>(r)),
+  deny: (id: string) => send("POST", `/api/approvals/${encodeURIComponent(id)}/deny`, {}).then((r) => json<Approval>(r)),
 };
