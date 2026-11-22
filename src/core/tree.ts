@@ -16,6 +16,8 @@ import { NotFoundError, type Spatial } from "./storage.js";
 export interface TreeFolder {
   id: string;
   name: string;
+  /** The folder it sits in (none, or one no longer listed: at the top). */
+  parent?: string;
   /** OpenSpec's Specs and Changes: they follow openspec/, so they can't be renamed, dropped or added to by hand. */
   fixed?: boolean;
 }
@@ -190,12 +192,21 @@ export async function saveFolders(spatial: Spatial, all: TreeFolder[]): Promise<
     if (ids.has(f.id)) throw new UserError(`two folders with the id ${f.id}`);
     ids.add(f.id);
   }
+  const byId = new Map(next.map((f) => [f.id, f]));
+  for (const f of next) {
+    if (!f.parent) continue;
+    if (isFixed(f.parent)) throw new UserError("Specs and Changes follow openspec/: they can't hold folders");
+    if (!byId.has(f.parent)) throw new UserError(`${f.name} is in a folder that isn't there: ${f.parent}`);
+    // Never inside itself, however deep.
+    for (let at: string | undefined = f.parent, n = 0; at; at = byId.get(at)?.parent, n++)
+      if (at === f.id || n > next.length) throw new UserError(`${f.name} can't go inside itself`);
+  }
   const tree = await projectTree(spatial);
   const dropped = tree.folders.filter((f) => !f.fixed && !ids.has(f.id));
   for (const f of dropped)
     if (tree.items.some((i) => i.folder === f.id)) throw new UserError(`${f.name} isn't empty: move or delete what's in it first`);
   const s = await readSettings(spatial);
-  const folders = next.map((f) => ({ id: f.id, name: f.name.trim() }));
+  const folders = next.map((f) => ({ id: f.id, name: f.name.trim(), ...(f.parent ? { parent: f.parent } : {}) }));
   await writeSettings(spatial, { tree: { ...s.tree, folders } });
   return folders;
 }

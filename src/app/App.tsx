@@ -1367,6 +1367,7 @@ export function App(props: AppProps) {
           )}
           {bar === "diagrams" && !top && !barCollapsed && (
             <DiagramsTree
+              project={props.project}
               tree={tree}
               activeView={view?.id ?? null}
               onOpenView={(id) => leave(() => void api.trail(id).then((t) => goTo(t), () => goTo([id])))}
@@ -1389,6 +1390,7 @@ export function App(props: AppProps) {
           )}
           {bar === "docs" && !top && !barCollapsed && (
             <DocsTree
+              project={props.project}
               tree={tree}
               activeDoc={openDoc?.path ?? null}
               onOpenDoc={(i: TreeItem) => openDocAt({ path: i.ref, name: i.group ? `${i.group} / ${i.name}` : i.name })}

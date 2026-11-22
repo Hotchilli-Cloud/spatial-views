@@ -79,7 +79,7 @@ export interface StorageApi {
  *   POST /api/doc/delete         delete a doc ({path}); kept in its versions, so it can be restored
  *   POST /api/doc/rename         rename a doc ({path, title}): its first heading
  *   GET  /api/tree               the Project panel: folders, docs and Views in them, deleted items, doc types
- *   PUT  /api/tree/folders       the folders, in order ({folders: [{id?, name}]}; no id: a new folder)
+ *   PUT  /api/tree/folders       the folders, in order ({folders: [{id?, name, parent?}]}; no id: a new folder; parent: the folder it sits in)
  *   POST /api/tree/place         put a doc or View in a folder ({kind, ref, folder})
  *   POST /api/tree/new-doc       a doc from a doc type's template ({type, title?, folder?})
  *   POST /api/tree/new-view      an empty View ({name?, folder?})
@@ -328,12 +328,12 @@ export function createApiHandler(target: Spatial | Session, watch?: Watcher | Wa
       // ---- The Project panel
       if (route === "GET /api/tree") return send(200, await projectTree(spatial)), true;
       if (route === "PUT /api/tree/folders") {
-        const b = z.object({ folders: z.array(z.object({ id: z.string().min(1).optional(), name: z.string().min(1).max(60) })) }).parse(await readJson(req));
+        const b = z.object({ folders: z.array(z.object({ id: z.string().min(1).optional(), name: z.string().min(1).max(60), parent: z.string().min(1).optional() })) }).parse(await readJson(req));
         const taken = b.folders.flatMap((f) => (f.id ? [{ id: f.id, name: f.name }] : []));
-        const out: { id: string; name: string }[] = [];
+        const out: { id: string; name: string; parent?: string }[] = [];
         for (const f of b.folders) {
           const id = f.id ?? folderId(f.name, [...taken, ...out]);
-          out.push({ id, name: f.name });
+          out.push({ id, name: f.name, ...(f.parent ? { parent: f.parent } : {}) });
         }
         return send(200, await saveFolders(spatial, out)), true;
       }

@@ -252,12 +252,12 @@ export const SettingsSchema = z.object({
   spec_format: z.enum(["spatial-views", "openspec"]).default("spatial-views"),
   /**
    * The Project panel's folders (Specs, Docs, Diagrams, Logic, Software, Cloud
-   * by default; people add and rename them) and where each doc ("doc:<path>")
+   * by default; people add, rename and nest them: a folder's parent is the folder it sits in) and where each doc ("doc:<path>")
    * or View ("view:<id>") was put. Anything not placed goes in its default folder.
    */
   tree: z
     .object({
-      folders: z.array(z.object({ id: z.string().min(1), name: z.string().min(1).max(60) })).optional(),
+      folders: z.array(z.object({ id: z.string().min(1), name: z.string().min(1).max(60), parent: z.string().min(1).optional() })).optional(),
       place: z.record(z.string(), z.string()).optional(),
     })
     .optional(),

@@ -185,3 +185,92 @@ test("Properties: the selected module or edge; one panel at a time with Diagrams
   await page.getByTestId("sv-rbar-home").click();
   await expect(module(page, "Web App")).toBeVisible();
 });
+
+// Tony, 22 Nov 2026: both panels are proper collapsible trees, like the desktop app's.
+test("Diagrams tree: remembers what is closed, opens the open View's branch, and works from the keyboard", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("sv-rbar-diagrams").click();
+  const main = diagrams(page).getByTestId("sv-diagram-main").getByTestId("sv-diagram");
+  await row(page, "high-level").getByRole("button", { name: "Close High Level" }).click();
+  await expect(main).toHaveText(["High Level"]);
+  // Kept per project, across a reload.
+  await page.reload();
+  await page.getByTestId("sv-rbar-diagrams").click();
+  await expect(main).toHaveText(["High Level"]);
+  // Opening a Sub View opens its branch.
+  await module(page, "Auth Service").dblclick();
+  await expect(module(page, "Login handler")).toBeVisible();
+  await expect(main).toHaveText(["High Level", "Auth Service internals"]);
+  await expect(row(page, "auth-service")).toHaveClass(/is-active/);
+
+  // Keyboard: arrows move, Left closes and steps out, Right opens, Enter opens, F2 renames.
+  await row(page, "high-level").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(row(page, "auth-service")).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(row(page, "high-level")).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(main).toHaveText(["High Level"]);
+  await page.keyboard.press("ArrowRight");
+  await expect(main).toHaveText(["High Level", "Auth Service internals"]);
+  await page.keyboard.press("Enter");
+  await expect(module(page, "Web App")).toBeVisible();
+  await page.keyboard.press("F2");
+  await expect(row(page, "high-level").getByLabel("Name", { exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(row(page, "high-level").locator(".sv-tree-open")).toHaveAttribute("title", "High Level");
+});
+
+test("Docs tree: folders within folders, drag and drop docs and folders, remembered, keyboard, full names on hover", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("sv-rbar-docs").click();
+  const folder = (id: string) => docs(page).locator(`[data-testid="sv-tree-folder"][data-folder="${id}"]`);
+  const head = (id: string) => folder(id).locator("> .sv-tree-folder-head");
+
+  // A folder at the top, then one inside it from its menu.
+  await page.getByTestId("sv-folder-new").click();
+  await page.getByLabel("New folder name").fill("Payments");
+  await page.keyboard.press("Enter");
+  await expect(head("payments")).toBeVisible();
+  await head("payments").hover();
+  await head("payments").getByTestId("sv-folder-more").click();
+  await page.getByRole("menuitem", { name: "New folder inside" }).click();
+  await page.getByLabel("New folder name").fill("Refunds and chargebacks for every card scheme");
+  await page.keyboard.press("Enter");
+  const refunds = "refunds-and-chargebacks-for-every-card-scheme";
+  await expect(folder("payments").locator(`[data-folder="${refunds}"]`)).toHaveAttribute("data-depth", "1");
+  await expect(head(refunds).locator("h3")).toHaveAttribute("title", "Refunds and chargebacks for every card scheme");
+
+  // Drag a doc into the nested folder, then drag that folder to the top.
+  await doc(page, "docs/architecture.md").dragTo(head(refunds));
+  await expect(folder(refunds).getByTestId("sv-tree-item")).toHaveText([/Architecture|architecture/]);
+  const rootBox = (await docs(page).getByTestId("sv-docs-root").boundingBox())!;
+  await head(refunds).dragTo(docs(page).getByTestId("sv-docs-root"), { targetPosition: { x: 20, y: rootBox.height - 8 } });
+  await expect(folder(refunds)).toHaveAttribute("data-depth", "0");
+  // ...and back into Payments.
+  await head(refunds).dragTo(head("payments"));
+  await expect(folder("payments").locator(`[data-folder="${refunds}"]`)).toBeVisible();
+
+  // Closed folders are remembered across a reload.
+  await head("payments").getByRole("button", { name: "Close Payments" }).click();
+  await expect(doc(page, "docs/architecture.md")).toHaveCount(0);
+  await page.reload();
+  await page.getByTestId("sv-rbar-docs").click();
+  await expect(head("payments")).toHaveAttribute("aria-expanded", "false");
+
+  // Keyboard: Right opens, Down steps in, F2 renames a folder.
+  await head("payments").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(head("payments")).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("ArrowDown");
+  await expect(head(refunds)).toBeFocused();
+  await page.keyboard.press("F2");
+  await page.getByLabel("Folder name").fill("Refunds");
+  await page.keyboard.press("Enter");
+  await expect(head(refunds).locator("h3")).toHaveText("Refunds");
+  await expect(head(refunds)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(doc(page, "docs/architecture.md")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("sv-doc-editor")).toBeVisible();
+});
