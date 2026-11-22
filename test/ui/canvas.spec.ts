@@ -18,7 +18,7 @@ test.describe("drill-down", () => {
     await expect(crumbs(page).locator(".sv-crumb")).toHaveText(["High Level", "Auth Service internals"]);
     await module(page, "Token store").dblclick();
     await expect(crumbs(page).locator(".sv-crumb")).toHaveText(["High Level", "Auth Service internals", "Billing"]);
-    await expect(page).toHaveURL(/#\/high-level\/auth-service\/billing$/);
+    await expect(page).toHaveURL(/#\/view\/billing$/);
 
     await page.reload();
     await expect(crumbs(page).locator(".sv-crumb")).toHaveText(["High Level", "Auth Service internals", "Billing"]);
@@ -123,7 +123,7 @@ test.describe("badges", () => {
     await expect(panel.getByRole("button", { name: /Add 2FA/ })).toBeVisible();
     await panel.getByTestId("sv-history-row").click();
     await expect(page.getByTestId("sv-change")).toContainText("archived 2026-11-01");
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByTestId("sv-panel").getByRole("button", { name: "Back" }).click();
     await panel.getByRole("button", { name: "specs/auth/spec.md" }).click();
     await expect(page.getByTestId("sv-doc").locator("h3")).toHaveText("Requirement: Password login");
   });

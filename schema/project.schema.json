@@ -14,6 +14,10 @@
     "created": {
       "type": "string"
     },
+    "root_view_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
     "sources": {
       "default": [],
       "type": "array",

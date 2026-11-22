@@ -159,6 +159,10 @@ body,
 .sv-brand {
   font-weight: 500;
 }
+.sv-nav-back:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 .sv-crumbs {
   display: flex;
   align-items: center;

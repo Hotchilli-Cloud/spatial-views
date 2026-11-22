@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { UserError } from "./errors.js";
 import { addModule, removeModule } from "./edit.js";
+import { landingView } from "./context.js";
 import { ProjectStore } from "./project.js";
 import { describeRoots, NoProjectError, type Root } from "./scope.js";
 import type { Project, Source, View } from "./schema.js";
@@ -86,6 +87,12 @@ export class Workspace {
     return describeRoots(await this.roots());
   }
 
+  /** The View the project always opens on: root_view_id, else the System Overview, else the top View. */
+  async landing(): Promise<View | null> {
+    const p = await this.project.get().catch(() => null);
+    return landingView(await this.spatial.views.listViews(), p?.root_view_id);
+  }
+
   /** The View sources go on: System Overview, else the first high-level View, else a new System Overview. */
   async overview(create = true): Promise<View | null> {
     const views = await this.spatial.views.listViews();
@@ -161,7 +168,7 @@ export class Home {
     const dir = this.projectDir(slug);
     if (await stat(join(dir, "project.json")).catch(() => null)) throw new UserError(`${dir} already holds a project`);
     const ws = Workspace.home(dir, slug);
-    const p = await ws.project.create(clean, now, slug);
+    const p = await ws.project.create(clean, now, slug, SYSTEM_OVERVIEW.id);
     await mkdir(join(dir, "views"), { recursive: true });
     await mkdir(join(dir, "gaps"), { recursive: true });
     await ws.spatial.pins.write({ sources: [], pins: [] });
