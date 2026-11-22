@@ -75,7 +75,7 @@ export async function writeStorageConfig(home: string, input: { kind: StorageKin
   const cur = await readConfig(home);
   const url = input.url?.trim() || (input.kind === "postgres" ? cur.storage.url : undefined);
   if (input.kind === "postgres") {
-    if (!url) throw new UserError("Postgres needs a database URL (postgres://user:password@host:5432/db)");
+    if (!url) throw new UserError("Postgres needs a database URL (postgres://host:5432/db, with its user and password)");
     if (!/^postgres(ql)?:\/\//i.test(url)) throw new UserError("the database URL starts postgres://");
   }
   const next = { ...cur, storage: { kind: input.kind, ...(url ? { url } : {}) } };

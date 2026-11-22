@@ -15,7 +15,8 @@
   "files": [
     "dist",
     "schema",
-    "skills"
+    "skills",
+    "migrations"
   ],
   "engines": {
     "node": ">=20"

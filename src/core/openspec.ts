@@ -1,5 +1,5 @@
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile, readdir, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { UserError } from "./errors.js";
 import type { GapState } from "./schema.js";
 
@@ -145,10 +145,8 @@ export async function readChange(root: string, entry: ChangeEntry): Promise<Chan
 export async function createChange(
   root: string,
   input: { id: string; title: string; intent: string; view: string; modules: string[] },
-  write: (rel: string, text: string) => Promise<unknown> = async (rel, text) => {
-    await mkdir(dirname(join(root, rel)), { recursive: true });
-    await writeFile(join(root, rel), text, "utf8");
-  },
+  /** Writes a doc into the project's store (Spatial.docs.write). */
+  write: (rel: string, text: string) => Promise<unknown>,
 ): Promise<string> {
   const rel = `openspec/changes/${input.id}`;
   if (await findChange(root, input.id)) throw new UserError(`an OpenSpec change ${input.id} already exists`);
