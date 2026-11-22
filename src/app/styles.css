@@ -2135,3 +2135,40 @@ body,
 .sv-tree-item.is-grouped {
   margin-left: 12px;
 }
+
+/* Diagrams: the Views as a tree by link; Docs: the search box. */
+.sv-diagram-tree {
+  padding: 0;
+}
+.sv-tree-folder .sv-diagram-tree {
+  padding-left: 8px;
+}
+.sv-tree-twist-gap {
+  flex: none;
+  width: 20px;
+}
+.sv-tree-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--sv-line);
+  border-radius: 6px;
+  color: #64748b;
+}
+.sv-tree-search:focus-within {
+  border-color: #93c5fd;
+}
+.sv-tree-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: var(--sv-text);
+}
+.sv-tree-none {
+  margin: 8px 6px;
+}

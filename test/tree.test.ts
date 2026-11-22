@@ -92,6 +92,25 @@ describe("the Project panel's tree", () => {
     expect((await call("GET", "/api/views/checkout-flow")).body.name).toBe("Checkout flow");
   });
 
+  it("a View lists the Views its modules link to and its type (the Diagrams panel's tree)", async () => {
+    const hl = (await tree()).items.find((i: { ref: string }) => i.ref === "high-level");
+    expect(hl).toMatchObject({ kind: "view", view_type: "high-level", links: ["api-internals"] });
+  });
+
+  it("lists only the docs of the project's spec format", async () => {
+    await h.write("openspec/specs/caching/spec.md", "# Caching\n");
+    await call("POST", "/api/tree/new-doc", { type: "prd", title: "Checkout" });
+    await call("POST", "/api/tree/new-doc", { type: "plain", title: "Notes" });
+    const refs = async () => (await tree()).items.filter((i: { kind: string }) => i.kind === "doc").map((i: { ref: string }) => i.ref);
+    // Spatial Views Spec: PRDs, MDDs and Gaps, no OpenSpec specs or changes.
+    expect(await refs()).toEqual(expect.arrayContaining(["specs/prd/checkout.md", "docs/notes.md"]));
+    expect(await refs()).not.toContain("openspec/specs/caching/spec.md");
+    // OpenSpec: its Specs and Changes, no PRDs, MDDs or Gaps; plain docs stay.
+    await call("PUT", "/api/settings", { spec_format: "openspec" });
+    expect(await refs()).toEqual(expect.arrayContaining(["openspec/specs/caching/spec.md", "docs/notes.md"]));
+    expect(await refs()).not.toContain("specs/prd/checkout.md");
+  });
+
   it("a doc's name is its first heading, else its file name", () => {
     expect(docTitle("docs/a.md", "intro\n# Title here\n")).toBe("Title here");
     expect(docTitle("docs/plain-notes.md", "no heading")).toBe("plain-notes");

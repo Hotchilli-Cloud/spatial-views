@@ -4,7 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { module, removeViewFile, repoFile, repoHas } from "./helpers";
 
 // Tony's test of the preview (22 Nov 2026): module style, edge labels, the right-hand icon bar,
-// docs in the Project panel (add, edit, delete, restore) and the spec format, end to end.
+// docs in the Docs panel (add, edit, delete, restore) and the spec format, end to end.
 
 const SHOP = {
   id: "shop",
@@ -131,25 +131,28 @@ test("edge labels: none overlaps another label or a module, none is clipped, a l
   await shot(page, "labels");
 });
 
-test("icon bar: Settings, Home, Properties and Project; one panel at a time; collapse and expand with the arrow", async ({ page }) => {
+test("icon bar: Settings, Home, Diagrams, Docs and Properties; one panel at a time; collapse and expand with the arrow", async ({ page }) => {
   await openShop(page);
   const bar = page.getByTestId("sv-rbar");
-  await expect(bar.getByRole("button")).toHaveText(["", "", "", "", ""]);
-  await expect(bar.getByRole("button", { name: "Settings" })).toBeVisible();
-  await expect(bar.getByRole("button", { name: "System Overview" })).toBeVisible();
+  const labels = await bar.getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  expect(labels).toEqual(["Settings", "System Overview", "Diagrams", "Docs", "Properties", "Collapse the side bar"]);
   // Properties is open by default.
   await expect(page.getByTestId("sv-rbar-properties")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("sv-props")).toBeVisible();
 
-  // Project replaces Properties; clicking it again closes it.
-  await page.getByTestId("sv-rbar-project").click();
-  await expect(page.getByTestId("sv-project")).toBeVisible();
+  // Docs replaces Properties, Diagrams replaces Docs; clicking the open one again closes it.
+  await page.getByTestId("sv-rbar-docs").click();
+  await expect(page.getByTestId("sv-docs-tree")).toBeVisible();
   await expect(page.getByTestId("sv-props")).toHaveCount(0);
   await expect(page.getByTestId("sv-rbar-properties")).toHaveAttribute("aria-pressed", "false");
-  const folders = page.getByTestId("sv-project").locator("[data-testid=sv-tree-folder] h3");
-  await expect(folders).toHaveText(["Specs", "Docs", "Diagrams", "Logic", "Software", "Cloud"]);
-  await page.getByTestId("sv-rbar-project").click();
-  await expect(page.getByTestId("sv-project")).toHaveCount(0);
+  const folders = page.getByTestId("sv-docs-tree").locator("[data-testid=sv-tree-folder] h3");
+  await expect(folders).toHaveText(["Specs", "Docs", "Logic", "Software", "Cloud"]);
+  await page.getByTestId("sv-rbar-diagrams").click();
+  await expect(page.getByTestId("sv-diagrams")).toBeVisible();
+  await expect(page.getByTestId("sv-docs-tree")).toHaveCount(0);
+  await expect(page.getByTestId("sv-rbar-docs")).toHaveAttribute("aria-pressed", "false");
+  await page.getByTestId("sv-rbar-diagrams").click();
+  await expect(page.getByTestId("sv-diagrams")).toHaveCount(0);
 
   // Collapse: a thin strip, no panel; expand: the bar and its panel are back.
   await page.getByTestId("sv-rbar-properties").click();
@@ -170,11 +173,11 @@ test("icon bar: Settings, Home, Properties and Project; one panel at a time; col
 
 test("docs: add a PRD from its template, edit it beside the canvas, delete it (asks first) and restore it", async ({ page }) => {
   await openShop(page);
-  await page.getByTestId("sv-rbar-project").click();
+  await page.getByTestId("sv-rbar-docs").click();
   const specs = page.locator('[data-testid="sv-tree-folder"][data-folder="specs"]');
   await specs.hover();
   await specs.getByTestId("sv-tree-add").click();
-  await expect(page.getByTestId("sv-tree-menu").getByRole("menuitem")).toHaveText(["New PRD", "New MDD", "New Gap", "New Plain doc", "New diagram"]);
+  await expect(page.getByTestId("sv-tree-menu").getByRole("menuitem")).toHaveText(["New PRD", "New MDD", "New Gap", "New Plain doc"]);
   await page.getByRole("menuitem", { name: "New PRD" }).click();
   // It opens at once, named in place.
   await page.getByLabel("Name", { exact: true }).fill("Checkout");
@@ -230,9 +233,9 @@ test("spec format: OpenSpec shows Specs and Changes and makes new docs as change
   await page.getByRole("button", { name: "Done" }).click();
   await expect(docTypes).toHaveText(["Change"]);
 
-  await page.getByTestId("sv-rbar-project").click();
-  const project = page.getByTestId("sv-project");
-  await expect(project.locator("[data-testid=sv-tree-folder] h3")).toHaveText(["Specs", "Changes", "Docs", "Diagrams", "Logic", "Software", "Cloud"]);
+  await page.getByTestId("sv-rbar-docs").click();
+  const project = page.getByTestId("sv-docs-tree");
+  await expect(project.locator("[data-testid=sv-tree-folder] h3")).toHaveText(["Specs", "Changes", "Docs", "Logic", "Software", "Cloud"]);
   const specs = project.locator('[data-folder="openspec-specs"]');
   await expect(specs.getByTestId("sv-tree-item")).toHaveText(["auth", "orders"]);
   await expect(project.locator('[data-folder="openspec-changes"]').getByTestId("sv-tree-group")).toHaveText(["add-2fa"]);

@@ -1,22 +1,24 @@
 import ChevronLeft from "lucide-react/icons/chevron-left";
 import ChevronRight from "lucide-react/icons/chevron-right";
-import FolderTree from "lucide-react/icons/folder-tree";
+import FileText from "lucide-react/icons/file-text";
 import House from "lucide-react/icons/house";
 import Settings from "lucide-react/icons/settings";
 import SlidersHorizontal from "lucide-react/icons/sliders-horizontal";
+import Workflow from "lucide-react/icons/workflow";
 import type { LucideIcon } from "lucide-react";
 
 /** The panels the bar opens, one at a time; they slide out to its left. */
-export type BarPanel = "properties" | "project";
+export type BarPanel = "diagrams" | "docs" | "properties";
 
 const PANELS: { id: BarPanel; label: string; Icon: LucideIcon }[] = [
+  { id: "diagrams", label: "Diagrams", Icon: Workflow },
+  { id: "docs", label: "Docs", Icon: FileText },
   { id: "properties", label: "Properties", Icon: SlidersHorizontal },
-  { id: "project", label: "Project", Icon: FolderTree },
 ];
 
 /**
  * The icon bar down the right edge, as in the desktop app: Settings and Home (System Overview) at the top,
- * then one icon per panel (Properties, Project). Click an icon to open its panel
+ * then one icon per panel (Diagrams, Docs, Properties). Click an icon to open its panel
  * (and close any other), click it again to close it. The arrow at the bottom
  * collapses the bar to a thin strip.
  */

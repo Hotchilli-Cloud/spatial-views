@@ -26,7 +26,7 @@ async function drillTwo(page: Page) {
 }
 
 async function openArchitectureDoc(page: Page) {
-  const bar = page.getByTestId("sv-rbar-project");
+  const bar = page.getByTestId("sv-rbar-docs");
   if ((await bar.getAttribute("aria-pressed")) !== "true") await bar.click();
   await page.locator('[data-testid="sv-tree-item"][data-ref="docs/architecture.md"]').click();
   await expect(page.getByTestId("sv-doc-editor")).toBeVisible();

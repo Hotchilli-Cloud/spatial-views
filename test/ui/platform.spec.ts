@@ -132,7 +132,7 @@ test("open #/view/api-repo directly: Platform › System Overview › API, and S
   await expectTrail();
 
   // A Doc opened over it and closed again.
-  const bar = page.getByTestId("sv-rbar-project");
+  const bar = page.getByTestId("sv-rbar-docs");
   if ((await bar.getAttribute("aria-pressed")) !== "true") await bar.click();
   await page.locator('[data-testid="sv-tree-item"][data-kind="doc"]').first().click();
   await expect(page.getByTestId("sv-doc-editor")).toBeVisible();

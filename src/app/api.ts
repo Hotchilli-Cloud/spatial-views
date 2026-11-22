@@ -62,6 +62,9 @@ export interface TreeItem {
   folder: string;
   doc_type?: string;
   group?: string;
+  /** A View's Sub Views (the Views its modules link to), and its type. */
+  links?: string[];
+  view_type?: string;
 }
 export interface ProjectTree {
   spec_format: "spatial-views" | "openspec";

@@ -37,7 +37,8 @@ import type { ProjectListing } from "./api.js";
 import { DiffCanvas, ApprovalReview, SettingsDialog, useTheme, viewDiffOf } from "./Approvals.js";
 import { ago, VersionsPanel } from "./Versions.js";
 import { RightBar, type BarPanel } from "./RightBar.js";
-import { ProjectPanel } from "./ProjectPanel.js";
+import { DiagramsTree } from "./DiagramsTree.js";
+import { DocsTree } from "./DocsTree.js";
 import { DocEditor } from "./DocEditor.js";
 import type { ProjectTree, TreeItem } from "./api.js";
 import { diffView } from "../core/diff.js";
@@ -391,6 +392,8 @@ export function App(props: AppProps) {
     es.addEventListener("types", () => refreshToolbox());
     es.addEventListener("gap", side);
     es.addEventListener("pins", side);
+    // A doc written (by the AI over MCP, or a person): the Docs panel reads the tree again.
+    es.addEventListener("doc", () => setChangeCount((n) => n + 1));
     es.addEventListener("settings", () => void api.settings().then(setSettings, () => undefined));
     // Follow mode: an AI write landed in Approvals. Show the View it changed, as it changes.
     es.addEventListener("approval", (msg) => {
@@ -1362,25 +1365,37 @@ export function App(props: AppProps) {
               </div>
             </aside>
           )}
-          {bar === "project" && !top && !barCollapsed && (
-            <ProjectPanel
+          {bar === "diagrams" && !top && !barCollapsed && (
+            <DiagramsTree
               tree={tree}
               activeView={view?.id ?? null}
-              activeDoc={openDoc?.path ?? null}
-              onOpenDoc={(i: TreeItem) => openDocAt({ path: i.ref, name: i.group ? `${i.group} / ${i.name}` : i.name })}
               onOpenView={(id) => leave(() => void api.trail(id).then((t) => goTo(t), () => goTo([id])))}
               onChanged={async () => {
                 await Promise.all([refreshTree(), refreshViews()]);
               }}
-              onRenamed={(i: TreeItem, name) => setOpenDoc((d) => (d && d.path === i.ref ? { ...d, name } : d))}
-            onDeleted={(i: TreeItem) => {
-                if (i.kind === "doc" && openDoc?.path === i.ref) (setOpenDoc(null), writeRoute(trail, null, "replace"));
-                if (i.kind === "view" && view?.id === i.ref)
-                  void refreshViews().then((list) => {
-                    const next = list.find((v) => v.type === "high-level") ?? list[0];
-                    if (next) void goTo([next.id]);
+              onDeleted={(i: TreeItem) => {
+                // The open View went: back to the System Overview (or what is left).
+                if (view?.id === i.ref)
+                  void Promise.all([refreshViews(), fetchHome(api.home)]).then(([list, rootId]) => {
+                    const next = homeOf(list.filter((v) => v.id !== i.ref), rootId);
+                    if (next) void goTo([next.id], { mode: "replace" });
                     else update(() => null);
                   });
+                show(`Deleted ${i.name}`);
+              }}
+              onError={show}
+              onClose={() => setBar(null)}
+            />
+          )}
+          {bar === "docs" && !top && !barCollapsed && (
+            <DocsTree
+              tree={tree}
+              activeDoc={openDoc?.path ?? null}
+              onOpenDoc={(i: TreeItem) => openDocAt({ path: i.ref, name: i.group ? `${i.group} / ${i.name}` : i.name })}
+              onChanged={refreshTree}
+              onRenamed={(i: TreeItem, name) => setOpenDoc((d) => (d && d.path === i.ref ? { ...d, name } : d))}
+              onDeleted={(i: TreeItem) => {
+                if (openDoc?.path === i.ref) (setOpenDoc(null), writeRoute(trail, null, "replace"));
                 show(`Deleted ${i.name}`);
               }}
               onError={show}
