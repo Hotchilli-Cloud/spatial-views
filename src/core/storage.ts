@@ -324,7 +324,7 @@ export interface SpatialOptions {
 
 /**
  * One project's data. For a repo (0.1.0, `init`): the repo's `.spatial/`. For a
- * project in the home folder: `~/.spatial-views/projects/<slug>/`, with `root`
+ * project in the home folder: `~/SpatialViews/projects/<slug>/`, with `root`
  * the same folder.
  */
 export class Spatial {

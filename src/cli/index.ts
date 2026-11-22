@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "../mcp/server.js";
 import { createApiHandler } from "../core/api.js";
-import { homeDir, Session } from "../core/home.js";
+import { homeDir, prepareHome, Session } from "../core/home.js";
 import { findWindowsHome, IDES, setup, type Ide } from "../core/setup.js";
 import { ViewWatcher } from "../core/watch.js";
 import { VERSION } from "../core/version.js";
@@ -32,7 +32,7 @@ Usage:
                                (--out <dir>)
   npx spatial-views toolbox new <name>
                                scaffold toolboxes/<name>.yaml: in this repo's .spatial/ (else your
-                               home folder); --user for ~/.spatial-views/toolboxes, --out <dir> for any
+                               home folder); --user for ~/SpatialViews/toolboxes, --out <dir> for any
   npx spatial-views toolbox check [file...]
                                check toolbox YAML (default: this project's and your own); errors
                                name the file and line
@@ -174,6 +174,9 @@ delete process.env.NODE_CHANNEL_SERIALIZATION_MODE;
 
 /** Run the command. "stay" means it serves (canvas, MCP) and ends itself; else exit when done. */
 async function main(): Promise<"stay" | void> {
+  // Move an old ~/.spatial-views to ~/SpatialViews, and make the toolboxes folder (README, example) on first run.
+  const usesHome = !["--help", "-h", "--version"].some((f) => args.includes(f)) && !["init", "setup", "skills", "schema"].includes(args[0] ?? "");
+  if (usesHome) await prepareHome();
   if (args.includes("--help") || args.includes("-h")) {
     console.log(HELP);
   } else if (args.includes("--version")) {

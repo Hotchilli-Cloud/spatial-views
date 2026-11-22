@@ -66,8 +66,10 @@ docs:
 **Your own toolboxes.** They load in this order, and a later file overrides or extends an earlier one by id (the toolbox's `id`, default the file name, and each type's `id`), changing only the fields it gives:
 
 1. built-in: the package's `toolboxes/*.yaml`
-2. user: `~/.spatial-views/toolboxes/*.yaml` (every project)
+2. user: your `SpatialViews/toolboxes/*.yaml` folder, for every project: `C:\Users\<you>\SpatialViews\toolboxes` on Windows, `/Users/<you>/SpatialViews/toolboxes` on a Mac, `~/SpatialViews/toolboxes` on Linux and WSL
 3. project: `<project>/toolboxes/*.yaml` (`.spatial/toolboxes/` in a repo; commit it to share it with your team)
+
+The user folder is made on first run, with a `README.md` and an example toolbox (`my-toolbox.yaml`) to start from. Settings has an **Open toolboxes folder** button. The folder is watched: save a new or changed file and the bar updates live, with no restart. A mistake shows as a toast naming the file and line.
 
 `npx spatial-views toolbox new <name>` scaffolds one (`--user` for your home folder, `--out <dir>` for anywhere). `npx spatial-views toolbox check [file...]` checks them, and every problem names the file and line, e.g. `aws-extra.yaml:7:12: types[1].color: Invalid option: expected one of "slate"|"gray"|...`. A bad entry is left out and the rest still loads; the canvas lists problems in Settings. `npx spatial-views toolbox list` shows what loaded and from where. `npx spatial-views schema` writes the JSON Schemas ([`schema/toolbox.schema.json`](schema/toolbox.schema.json), [`schema/type.schema.json`](schema/type.schema.json)); the `yaml-language-server` line above gives you completion and checks in VS Code and Cursor.
 
@@ -76,11 +78,11 @@ The AI uses the same toolboxes: `list_toolboxes`, `list_types` (`toolbox: aws` f
 **Use the official AWS or Azure icons.** The built-in toolboxes use [lucide](https://lucide.dev/icons) icons and the type name. The official AWS and Azure icon sets are not bundled, because their terms limit redistribution. You can download them yourself and point the types at them:
 
 1. Download the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/) or the [Azure architecture icons](https://learn.microsoft.com/azure/architecture/icons/), and accept their terms.
-2. Copy the SVGs you want into `~/.spatial-views/toolboxes/icons/` (or a project's `toolboxes/icons/`).
+2. Copy the SVGs you want into `~/SpatialViews/toolboxes/icons/` (or a project's `toolboxes/icons/`).
 3. Add a file next to them that extends the built-in toolbox by id and changes only the icons:
 
 ```yaml
-# ~/.spatial-views/toolboxes/aws-icons.yaml
+# ~/SpatialViews/toolboxes/aws-icons.yaml
 id: aws
 types:
   - { id: aws-lambda, icon: ./icons/Arch_AWS-Lambda_48.svg }
@@ -100,7 +102,9 @@ Badges on each module show its specs (S), docs (D) and history (H). Click one to
 
 ## Data
 
-Projects live in `~/.spatial-views/` (set `SPATIAL_VIEWS_HOME` to move it), as plain JSON that diffs cleanly:
+Projects live in your `SpatialViews` folder, which is visible and easy to find: `C:\Users\<you>\SpatialViews` on Windows, `/Users/<you>/SpatialViews` on a Mac, `~/SpatialViews` on Linux and WSL. Set `SPATIAL_VIEWS_HOME` to move it. Before 0.3 the home folder was the hidden `~/.spatial-views`: on first run it is moved to `~/SpatialViews` automatically, unless `SPATIAL_VIEWS_HOME` is set or a `~/SpatialViews` folder is already there (then the old folder is left alone and a note says so). The data is plain JSON that diffs cleanly:
+
+- `toolboxes/*.yaml`: your toolboxes, with a `README.md`.
 
 - `projects.json`: the projects.
 - `projects/<slug>/project.json`: the project's sources (repos, docs and diagram folders, Windows or POSIX paths) and its audits.

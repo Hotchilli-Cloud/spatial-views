@@ -75,6 +75,7 @@ export const api = {
   get: (id: string) => fetch(`/api/views/${encodeURIComponent(id)}`).then((r) => json<View>(r)),
   save: (view: View) => send("PUT", `/api/views/${encodeURIComponent(view.id)}`, view).then((r) => json<View>(r)),
   toolbox: () => fetch("/api/toolbox").then((r) => json<Toolbox>(r)),
+  openToolboxFolder: () => send("POST", "/api/toolbox/open-folder", {}).then((r) => json<{ dir: string }>(r)),
   /** A doc from a doc type's template, pinned to a module or the View. */
   newDoc: (body: { type: string; view_id: string; module_id?: string; title?: string }) =>
     send("POST", "/api/docs/new", body).then((r) => json<{ path: string; title: string; pin?: Pin }>(r)),

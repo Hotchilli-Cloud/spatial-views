@@ -1,4 +1,6 @@
 import { loadToolbox, userToolboxDir } from "./types.js";
+import { ensureHome } from "./home.js";
+import { openFolder as systemOpenFolder } from "./open-folder.js";
 import { createDoc } from "./newdoc.js";
 import { layoutView } from "./layout.js";
 import { flags } from "./flags.js";
@@ -41,6 +43,7 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *   PUT  /api/views/:id          save a View
  *   GET  /api/home               {view_id}: the View the project always opens on (root_view_id, else System Overview)
  *   GET  /api/toolbox            the toolboxes: {toolboxes: [{id, name, icon, enabled, types, docs}], types, docs, errors}
+ *   POST /api/toolbox/open-folder open the user's toolboxes folder (~/SpatialViews/toolboxes) in the file manager: {dir}
  *   POST /api/docs/new           a doc from a doc type's template, pinned ({type, view_id, module_id?, title?})
  *   POST /api/views/:id/layout   Tidy layout: lay the View out ({direction?: right | down, sizes?: {id: {w, h}}})
  *   GET  /api/open               the View open_view asked for, with its breadcrumb trail
@@ -73,7 +76,12 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  * Only requests addressed to this machine are answered (a Host check against
  * DNS rebinding), and writes must be JSON (so another site's page can't post here).
  */
-export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher | WatcherFactory) {
+export interface ApiOptions {
+  /** Opens a folder in the file manager (Settings, "Open toolboxes folder"). Default: the system's. */
+  openFolder?: (dir: string) => Promise<void>;
+}
+
+export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher | WatcherFactory, opts: ApiOptions = {}) {
   const session = target instanceof Session ? target : Session.fixed(target);
   // Live events come from the active project's watcher; switching project swaps it.
   const listeners = new Set<(name: string, data: unknown) => void>();
@@ -127,6 +135,13 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
     try {
       // ---- Projects (work with no project active)
       if (route === "GET /api/flags") return send(200, flags()), true;
+      // The user's toolboxes folder (~/SpatialViews/toolboxes): made if missing, opened in the file manager.
+      if (route === "POST /api/toolbox/open-folder") {
+        const dir = userToolboxDir(session.home.dir);
+        await ensureHome(session.home.dir);
+        await (opts.openFolder ?? systemOpenFolder)(dir);
+        return send(200, { dir }), true;
+      }
       if (route === "GET /api/projects") {
         const projects = await session.list();
         return send(200, { projects, active: projects.find((p) => p.active)?.slug ?? null }), true;

@@ -59,7 +59,19 @@ export function App(props: AppProps) {
   const [exp, setExp] = useState(false);
   /** The toolboxes (toolboxes/*.yaml: built-in, user, project), one icon each on the bar. */
   const [toolbox, setToolbox] = useState<ToolboxData | null>(null);
-  const refreshToolbox = useCallback(() => void api.toolbox().then(setToolbox, () => undefined), []);
+  // A toolbox file with a mistake (new since the last load) shows as a toast naming the file and line.
+  const toolboxErrors = useRef<Set<string>>(new Set());
+  const refreshToolbox = useCallback(
+    () =>
+      void api.toolbox().then((t) => {
+        setToolbox(t);
+        const now = t.errors.map((e) => `${e.file.split(/[\\/]/).pop()}${e.line ? `:${e.line}` : ""}: ${e.message}`);
+        const fresh = now.filter((x) => !toolboxErrors.current.has(x));
+        toolboxErrors.current = new Set(now);
+        if (fresh.length) setToast({ text: fresh.length > 1 ? `${fresh[0]} (and ${fresh.length - 1} more, see Settings)` : fresh[0]!, canUndo: false });
+      }, () => undefined),
+    [],
+  );
   const onProjectChanged = useRef(props.onProjectChanged);
   onProjectChanged.current = props.onProjectChanged;
   const [views, setViews] = useState<ViewSummary[]>([]);
@@ -926,6 +938,7 @@ export function App(props: AppProps) {
                   onPref={setPref}
                   settings={settings}
                   toolbox={toolbox}
+                  onOpenFolder={() => void api.openToolboxFolder().catch((e) => show((e as Error).message))}
                   onChange={(patch) =>
                     void api.saveSettings(patch).then((s) => (setSettings(s), patch.disabled_toolboxes && refreshToolbox()), (e) => show((e as Error).message))
                   }

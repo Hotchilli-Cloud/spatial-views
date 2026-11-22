@@ -12,7 +12,7 @@ description_experimental: In one go, create the project (if missing) from one or
 
 This one command does it all. The user never has to say "create the project", "create the System Overview" or "add the repos": do each of those yourself, in order, without asking. The only question you ask is the one in step 3, and only once.
 
-Use the `spatial-views` MCP tools. The sources are only read: never write, move or reformat anything in them. Everything you make goes in the project's own folder (`~/.spatial-views/projects/<slug>/`).
+Use the `spatial-views` MCP tools. The sources are only read: never write, move or reformat anything in them. Everything you make goes in the project's own folder (`~/SpatialViews/projects/<slug>/`).
 
 ## Start: the project
 1. `list_projects`. If `<project>` is there, `use_project` it. If not, `create_project` with that name: the System Overview is made with it, and it becomes the active project.

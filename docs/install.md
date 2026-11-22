@@ -15,7 +15,7 @@ npx spatial-views        # the canvas on http://127.0.0.1:4317
 
 The server's tools work on the active project only (`list_projects`, then `use_project`). With none in use they answer "pick a project: list_projects, then use_project". The six Skills are also served as MCP prompts, so every editor gets them from the server.
 
-Projects live in `~/.spatial-views/` (set `SPATIAL_VIEWS_HOME` to move it). Canvas options: `--port <n>` (default 4317).
+Projects and your toolboxes live in `~/SpatialViews/` (`C:\Users\<you>\SpatialViews` on Windows; set `SPATIAL_VIEWS_HOME` to move it). An old `~/.spatial-views` is moved there on first run. Canvas options: `--port <n>` (default 4317).
 
 ## The entry `setup` writes
 

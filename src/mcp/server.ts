@@ -90,7 +90,7 @@ export interface ServerOptions {
   root?: string;
   /** One global install (`npx spatial-views setup`): no project is active until use_project. */
   global?: boolean;
-  /** The home folder (default: SPATIAL_VIEWS_HOME or ~/.spatial-views). */
+  /** The home folder (default: SPATIAL_VIEWS_HOME or ~/SpatialViews). */
   home?: string;
   /** Share a session (and so the active project) with someone else, such as the canvas. */
   session?: Session;
@@ -532,7 +532,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     {
       description:
         "List the toolboxes (one icon each on the canvas's right-hand bar): Software, Cloud, AWS, Azure, Docs and " +
-        "any of the user's (~/.spatial-views/toolboxes) or the project's (<project>/toolboxes). Each has its id, name, " +
+        "any of the user's (~/SpatialViews/toolboxes) or the project's (<project>/toolboxes). Each has its id, name, " +
         "icon, where it came from (built-in, user, project), its files, whether Settings has it on, and its type ids. " +
         "errors lists problems in toolbox files, by file and line.",
     },
@@ -608,7 +608,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     {
       description:
         "Make a new toolbox for the user (a new icon on the canvas's bar), with its module types and doc types, in " +
-        "the project's toolboxes/<id>.yaml (scope user: ~/.spatial-views/toolboxes). Types are as in create_type, each " +
+        "the project's toolboxes/<id>.yaml (scope user: ~/SpatialViews/toolboxes). Types are as in create_type, each " +
         "with an id (start it with the toolbox id). To add types to a toolbox that already exists, use create_type.",
       inputSchema: {
         name: z.string().min(1),

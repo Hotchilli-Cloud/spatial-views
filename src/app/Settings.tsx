@@ -17,6 +17,8 @@ export function SettingsPanel(props: {
   onChange: (patch: Partial<Settings>) => void;
   /** The toolboxes (built-in, user, project), each one switched on or off here. */
   toolbox?: Toolbox | null;
+  /** Open the user's toolboxes folder (~/SpatialViews/toolboxes) in the file manager. */
+  onOpenFolder?: () => void;
   /** The open flow View's lanes, top to bottom; absent on a sequence View or with no View. */
   lanes?: readonly string[];
   onLanes?: (labels: string[]) => void;
@@ -99,6 +101,11 @@ export function SettingsPanel(props: {
               {`${e.file}${e.line ? `:${e.line}` : ""}: ${e.message}`}
             </div>
           ))}
+          {props.onOpenFolder && (
+            <button type="button" className="sv-btn" data-testid="sv-open-toolboxes" onClick={props.onOpenFolder}>
+              Open toolboxes folder
+            </button>
+          )}
         </section>
       )}
       {lanes && props.onLanes && (

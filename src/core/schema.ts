@@ -156,7 +156,7 @@ export const AuditSchema = z.object({
 
 export const ProjectSchema = z.object({
   name: z.string().min(1),
-  /** The folder name under `~/.spatial-views/projects/` (home projects). */
+  /** The folder name under `~/SpatialViews/projects/` (home projects). */
   slug: z.string().optional(),
   created: z.string(),
   /** The View the project always opens on (set by create_project and pre-audit; default system-overview). */
@@ -285,7 +285,7 @@ export function jsonSchemas(): Record<string, object> {
     view: one("view", "Spatial Views: a View (.spatial/views/<id>.json)", ViewSchema),
     gap: one("gap", "Spatial Views: a Gap (.spatial/gaps/<id>.json)", GapSchema),
     pins: one("pins", "Spatial Views: the pin map (.spatial/pins.json)", PinsFileSchema),
-    project: one("project", "Spatial Views: a project and its sources (~/.spatial-views/projects/<slug>/project.json)", ProjectSchema),
+    project: one("project", "Spatial Views: a project and its sources (~/SpatialViews/projects/<slug>/project.json)", ProjectSchema),
     approval: one("approval", "Spatial Views: an Approval: one agent run's pending AI changes (<data>/approvals/<id>.json)", ApprovalSchema),
     settings: one("settings", "Spatial Views: a project's settings (<data>/settings.json)", SettingsSchema),
     toolbox: one("toolbox", "Spatial Views: a toolbox (toolboxes/<id>.yaml): its module types and doc types", ToolboxFileSchema),

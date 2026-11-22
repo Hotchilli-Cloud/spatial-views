@@ -9,7 +9,7 @@ import { NotFoundError, Spatial } from "./storage.js";
 /**
  * A Project (PRD §9.1): its `project.json` lists the sources it reads (repos,
  * docs folders, diagram folders). Views, Gaps, pins and audit reports live in
- * the project's data folder (`~/.spatial-views/projects/<slug>/`, or a repo's
+ * the project's data folder (`~/SpatialViews/projects/<slug>/`, or a repo's
  * `.spatial/` for a single-repo project). Sources stay where they are on disk
  * and are only ever read.
  */

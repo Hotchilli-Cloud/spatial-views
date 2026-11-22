@@ -213,9 +213,9 @@ describe("projects", () => {
     expect((await g.call("create_project", { name: "shop" })).isError).toBe(true);
   });
 
-  it("the home folder is SPATIAL_VIEWS_HOME, else ~/.spatial-views", () => {
+  it("the home folder is SPATIAL_VIEWS_HOME, else ~/SpatialViews", () => {
     expect(homeDir({ SPATIAL_VIEWS_HOME: "/tmp/svh" })).toBe("/tmp/svh");
-    expect(homeDir({})).toMatch(/[\\/]\.spatial-views$/);
+    expect(homeDir({})).toMatch(/[\\/]SpatialViews$/);
   });
 
   it("a single-repo project (init, 0.1.0 .spatial/) still works, and refuses paths outside the repo", async () => {

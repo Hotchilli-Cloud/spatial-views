@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/project.schema.json",
-  "title": "Spatial Views: a project and its sources (~/.spatial-views/projects/<slug>/project.json)",
+  "title": "Spatial Views: a project and its sources (~/SpatialViews/projects/<slug>/project.json)",
   "type": "object",
   "properties": {
     "name": {

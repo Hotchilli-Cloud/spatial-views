@@ -65,7 +65,7 @@ export class ViewWatcher {
         { type: "open", dir: localDir, match: only("open.json", "open") },
         { type: "approval", dir: join(dataDir, "approvals"), match: jsonId },
         { type: "settings", dir: dataDir, match: only("settings.json", "settings") },
-        // The project's toolboxes and the user's (~/.spatial-views/toolboxes).
+        // The project's toolboxes and the user's (~/SpatialViews/toolboxes).
         { type: "types", dir: projectToolboxDir(dataDir), match: yamlId },
         { type: "types", dir: userDir ?? userToolboxDir(), match: yamlId },
       ],

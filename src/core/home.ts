@@ -1,7 +1,8 @@
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { UserError } from "./errors.js";
+import { TOOLBOX_SCHEMA_URL } from "./types.js";
 import { addModule, removeModule } from "./edit.js";
 import { landingView } from "./context.js";
 import { ProjectStore } from "./project.js";
@@ -12,10 +13,15 @@ import { NotFoundError, Spatial } from "./storage.js";
 /**
  * The home folder (PRD §9.1): one global install, many projects.
  *
- *   ~/.spatial-views/                 (SPATIAL_VIEWS_HOME overrides it)
+ *   ~/SpatialViews/                   (SPATIAL_VIEWS_HOME overrides it)
  *     projects.json                   {projects: [{slug, name, created}]}
  *     projects/<slug>/
  *       project.json  views/  gaps/  pins.json  reports/
+ *     toolboxes/                      the user's toolboxes (*.yaml), with a README
+ *
+ * The folder is visible on purpose (C:\Users\<you>\SpatialViews on Windows,
+ * /Users/<you>/SpatialViews on a Mac, ~/SpatialViews on Linux and WSL). An old
+ * hidden ~/.spatial-views is moved here on first run (migrateHome).
  *
  * It starts with no projects. Sources (repos, docs, diagrams) stay where they
  * are and are only ever read; everything the project makes lives here.
@@ -23,8 +29,111 @@ import { NotFoundError, Spatial } from "./storage.js";
 
 export const SYSTEM_OVERVIEW = { id: "system-overview", name: "System Overview" } as const;
 
-export function homeDir(env: NodeJS.ProcessEnv = process.env): string {
-  return resolve(env.SPATIAL_VIEWS_HOME?.trim() || join(homedir(), ".spatial-views"));
+export const HOME_NAME = "SpatialViews";
+/** The hidden home folder before 0.3; migrateHome moves it to ~/SpatialViews. */
+export const LEGACY_HOME_NAME = ".spatial-views";
+
+export function homeDir(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
+  return resolve(env.SPATIAL_VIEWS_HOME?.trim() || join(home, HOME_NAME));
+}
+
+export type Migration =
+  | { moved: false; reason: "override" | "no-legacy" | "both-exist"; from: string; to: string }
+  | { moved: true; from: string; to: string };
+
+/**
+ * Move an old ~/.spatial-views to ~/SpatialViews, once. Nothing happens when
+ * SPATIAL_VIEWS_HOME is set, when there is no old folder, or when the new one
+ * is already there (then the old one is left alone and reported).
+ */
+export async function migrateHome(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): Promise<Migration> {
+  const from = join(home, LEGACY_HOME_NAME);
+  const to = join(home, HOME_NAME);
+  if (env.SPATIAL_VIEWS_HOME?.trim()) return { moved: false, reason: "override", from, to: homeDir(env, home) };
+  if (!(await stat(from).catch(() => null))?.isDirectory()) return { moved: false, reason: "no-legacy", from, to };
+  if (await stat(to).catch(() => null)) return { moved: false, reason: "both-exist", from, to };
+  try {
+    await rename(from, to);
+  } catch (e) {
+    // Another drive or a locked folder: copy, then remove the old one.
+    if (!["EXDEV", "EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+    await cp(from, to, { recursive: true, errorOnExist: true, force: false });
+    await rm(from, { recursive: true, force: true }).catch(() => undefined);
+  }
+  return { moved: true, from, to };
+}
+
+export const TOOLBOX_README = `# Your toolboxes
+
+Each \`*.yaml\` file in this folder is a toolbox: one icon on the canvas's
+right-hand bar, holding module types and doc types. Save a file and the bar
+updates live, with no restart. A mistake shows as a message naming the file and
+line; the rest still loads.
+
+- Start from \`my-toolbox.yaml\` here, or run \`npx spatial-views toolbox new <name> --user\`.
+- Check a file: \`npx spatial-views toolbox check <file>.yaml\`.
+- Icons: \`lucide:<name>\` (https://lucide.dev/icons), or \`./icons/<file>.svg\` in this folder.
+- Same toolbox id as a built-in one (software, cloud, aws, azure, docs) extends it,
+  field by field; a type with the same id changes that type.
+- Turn a toolbox off per project in Settings.
+
+Load order (a later file wins): built-in, then this folder, then the project's
+\`toolboxes/\` folder (\`.spatial/toolboxes/\` in a repo).
+
+This folder lives in your Spatial Views home: \`~/SpatialViews\`
+(\`C:\\Users\\<you>\\SpatialViews\` on Windows). Set \`SPATIAL_VIEWS_HOME\` to move
+it. An old \`~/.spatial-views\` is moved here on first run.
+`;
+
+export const EXAMPLE_TOOLBOX = `# yaml-language-server: $schema=${TOOLBOX_SCHEMA_URL}
+# An example toolbox: change it, copy it, or delete it.
+name: My toolbox
+icon: lucide:briefcase
+description: My own module types.
+order: 200
+types:
+  - id: my-toolbox-service
+    name: My service
+    description: A service of mine.
+    icon: lucide:box
+    color: teal
+    properties:
+      - { name: owner, type: string }
+`;
+
+/**
+ * First run: the home folder and its toolboxes folder, with a README and one
+ * example toolbox. The example is written only when the folder is new, so a
+ * person who deletes it does not get it back. Returns what it wrote.
+ */
+export async function ensureHome(dir: string = homeDir()): Promise<string[]> {
+  const tb = join(dir, "toolboxes");
+  const fresh = !(await stat(tb).catch(() => null));
+  await mkdir(tb, { recursive: true });
+  const wrote: string[] = [];
+  const put = async (file: string, text: string) => {
+    try {
+      await writeFile(file, text, { encoding: "utf8", flag: "wx" });
+      wrote.push(file);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+  };
+  await put(join(tb, "README.md"), TOOLBOX_README);
+  if (fresh) await put(join(tb, "my-toolbox.yaml"), EXAMPLE_TOOLBOX);
+  return wrote;
+}
+
+/** Migrate the old home, then make sure the folder and its toolboxes are there. Never throws. */
+export async function prepareHome(env: NodeJS.ProcessEnv = process.env, log: (s: string) => void = console.error): Promise<void> {
+  try {
+    const m = await migrateHome(env);
+    if (m.moved) log(`Spatial Views: moved ${m.from} to ${m.to}`);
+    else if (m.reason === "both-exist") log(`Spatial Views: using ${m.to}; ${m.from} is still there (move what you need, then delete it)`);
+    await ensureHome(homeDir(env));
+  } catch (e) {
+    log(`Spatial Views: could not set up ${homeDir(env)}: ${(e as Error).message}`);
+  }
 }
 
 export interface ProjectEntry {
@@ -179,7 +288,7 @@ export class Home {
 }
 
 export interface SessionOptions {
-  /** The home folder (default: SPATIAL_VIEWS_HOME or ~/.spatial-views). */
+  /** The home folder (default: SPATIAL_VIEWS_HOME or ~/SpatialViews). */
   home?: string;
   /** A single-repo project to start in (0.1.0 `init`, `--dir`). Without it, no project is active. */
   repo?: string;

@@ -16,7 +16,7 @@ community/
 
 ## Toolboxes
 
-Toolboxes have moved to `toolboxes/*.yaml`. Your own go in `~/.spatial-views/toolboxes/` or a project's `toolboxes/` folder; `npx spatial-views toolbox new <name>` scaffolds one. See the README's "Toolboxes" section, and [CONTRIBUTING.md](../CONTRIBUTING.md#add-a-toolbox) to send one upstream.
+Toolboxes have moved to `toolboxes/*.yaml`. Your own go in `~/SpatialViews/toolboxes/` or a project's `toolboxes/` folder; `npx spatial-views toolbox new <name>` scaffolds one. See the README's "Toolboxes" section, and [CONTRIBUTING.md](../CONTRIBUTING.md#add-a-toolbox) to send one upstream.
 
 ## Adding Custom MCP Tools
 

@@ -13,7 +13,7 @@ import { UserError } from "./errors.js";
  *
  * Load order (later files override or extend earlier ones, by id):
  *   1. built-in:  the package's toolboxes/ (Software, Cloud, AWS, Azure, Docs)
- *   2. user:      ~/.spatial-views/toolboxes/*.yaml   (SPATIAL_VIEWS_HOME moves it)
+ *   2. user:      ~/SpatialViews/toolboxes/*.yaml     (SPATIAL_VIEWS_HOME moves it)
  *   3. project:   <project>/toolboxes/*.yaml          (the project's data folder: .spatial/ in a repo)
  *
  * A later file with the same toolbox id changes only the fields it gives; a
@@ -181,9 +181,9 @@ export const formatError = (e: ToolboxError) => `${e.file}${e.line ? `:${e.line}
 /** The package's own toolboxes/ folder (the built-in toolboxes). */
 export const BUILTIN_DIR = fileURLToPath(new URL("../../toolboxes/", import.meta.url));
 
-/** The user's toolboxes: ~/.spatial-views/toolboxes (SPATIAL_VIEWS_HOME moves the home folder). */
+/** The user's toolboxes: ~/SpatialViews/toolboxes (SPATIAL_VIEWS_HOME moves the home folder). */
 export const userToolboxDir = (home?: string) =>
-  join(resolve(home ?? (process.env.SPATIAL_VIEWS_HOME?.trim() || join(homedir(), ".spatial-views"))), "toolboxes");
+  join(resolve(home ?? (process.env.SPATIAL_VIEWS_HOME?.trim() || join(homedir(), "SpatialViews"))), "toolboxes");
 
 /** A project's toolboxes: <data>/toolboxes. */
 export const projectToolboxDir = (dataDir: string) => join(dataDir, "toolboxes");
@@ -241,7 +241,11 @@ export function checkToolboxText(
     return {
       toolbox: null,
       lines,
-      errors: doc.errors.map((e) => ({ file, ...(e.linePos ? { line: e.linePos[0].line, column: e.linePos[0].col } : {}), message: e.message.split("\n")[0]! })),
+      // linePos is only filled with prettyErrors, so the line comes from the error's offset.
+      errors: doc.errors.map((e) => {
+        const p = e.linePos?.[0] ?? (typeof e.pos?.[0] === "number" ? lc.linePos(e.pos[0]) : null);
+        return { file, ...(p ? { line: p.line, column: p.col } : {}), message: e.message.split("\n")[0]! };
+      }),
     };
   }
   let raw = (doc.toJS() ?? {}) as Record<string, unknown>;

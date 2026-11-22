@@ -21,7 +21,7 @@ import { jsonText, NotFoundError, writeJson, writeText, type Spatial, type Stage
  * Approvals (M1): with "AI changes need approval" on (the default), every MCP
  * write lands at once as a pending change in Approvals: one item per agent run
  * (MCP session), in the active project's data: `<data>/approvals/<id>.json`
- * (`~/.spatial-views/projects/<slug>/approvals/`, or `.spatial/approvals/` in a
+ * (`~/SpatialViews/projects/<slug>/approvals/`, or `.spatial/approvals/` in a
  * repo). There is no send step, and the live Views are not touched. A person reviews it from the picture and
  * approves it (applied atomically), denies it, or picks change by change.
  */

@@ -69,7 +69,7 @@ export function registerProjectTools(
     "create_project",
     {
       description:
-        "Create a project in the Spatial Views home folder (~/.spatial-views/projects/<slug>/) with an empty " +
+        "Create a project in the Spatial Views home folder (~/SpatialViews/projects/<slug>/) with an empty " +
         "System Overview View, and make it the active project. Then add_source each repo, docs or diagrams folder.",
       inputSchema: { name: z.string().min(1) },
     },
