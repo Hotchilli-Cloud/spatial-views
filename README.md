@@ -63,11 +63,12 @@ Projects live in `~/.spatial-views/` (set `SPATIAL_VIEWS_HOME` to move it), as p
 - `projects.json`: the projects.
 - `projects/<slug>/project.json`: the project's sources (repos, docs and diagram folders, Windows or POSIX paths) and its audits.
 - `projects/<slug>/views/<id>.json`: one file per View.
+- `projects/<slug>/views/<id>/versions/<n>.json`: every saved version of a View `{n, at, by, note?, name?, restored_from?, data}` (`by` is `human` or the AI client's name).
 - `projects/<slug>/gaps/<id>.json`: one file per Gap.
 - `projects/<slug>/pins.json`: maps doc paths to Views, modules, Features and Gaps. Your docs are never rewritten.
 - `projects/<slug>/reports/<name>.md`: onboarding and audit reports, pinned like any doc.
 - `projects/<slug>/approvals/<id>.json`: one agent run's AI changes in this project `{id, title, author, created, status: pending | approved | denied, changes[]}`, each change holding the whole before and after.
-- `projects/<slug>/settings.json`: `ai_changes` (`approval` or `direct`) and `follow`.
+- `projects/<slug>/settings.json`: `ai_changes` (`approval` or `direct`), `follow` and `keep_versions` (unset: keep every version).
 - `projects/<slug>/doc-versions/<path>/<n>.json`: every saved version of a doc the tools wrote.
 - `projects/<slug>/toolboxes/<id>.json`: the project's toolboxes.
 
@@ -80,7 +81,7 @@ JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `forma
 Storage: folder for one person, Postgres for teams.
 
 - **Folder** (the default): the files above, with live updates from the file system.
-- **Postgres**: the same objects, one row each, in tables `projects`, `views`, `gaps`, `docs`, `doc_versions`, `approvals`, `pins`, `settings`, `toolboxes` and `reports` (each with `id`, `project_id`, a `data` jsonb column holding exactly what the file holds, `version`, `updated_at` and `updated_by`). Every canvas and MCP server on the same database stays in sync through `LISTEN`/`NOTIFY`, and a save made from a stale version is refused. The schema is plain SQL in [`migrations/postgres/`](migrations/postgres), applied on connect.
+- **Postgres**: the same objects, one row each, in tables `projects`, `views`, `view_versions`, `gaps`, `docs`, `doc_versions`, `approvals`, `pins`, `settings`, `toolboxes` and `reports` (each with `id`, `project_id`, a `data` jsonb column holding exactly what the file holds, `version`, `updated_at` and `updated_by`). Every canvas and MCP server on the same database stays in sync through `LISTEN`/`NOTIFY`, and a save made from a stale version is refused. The schema is plain SQL in [`migrations/postgres/`](migrations/postgres), applied on connect.
 
 Pick one in Settings → Storage, or with `SPATIAL_VIEWS_STORAGE=postgres` and `SPATIAL_VIEWS_DATABASE_URL`. The environment wins over Settings. The URL is kept in `~/.spatial-views/config.json` (owner-only) and is never logged or shown; the canvas only sees host and database.
 
@@ -93,6 +94,7 @@ To move your projects, run `npx spatial-views migrate --to postgres` (or `--to f
 - **Sequences:** `add_message` (ordered calls on a sequence View).
 - **Pins:** `pin`, `list_pins`, `import_docs`.
 - **Projects:** `list_projects`, `create_project`, `use_project`, `get_project`, `add_source`, `remove_source`, `list_sources`, `scan_source` (read-only, size-capped), `suggest_sources` (the other repos a source points at, with evidence; read-only), `record_audit`, `save_report`. With no project in use, every other tool answers "pick a project: list_projects, then use_project".
+- **Versions:** `list_versions`, `get_version`, `restore_version`, `name_version`, for a View or a doc. Every save (by a person or the AI) writes a version; restore writes the old one as a new version, so nothing is deleted. `name_version` without `n` snapshots the View as it is now ("before pre-audit"). On the canvas: the View's name in the breadcrumb → Version history, or Properties with nothing selected.
 - **Approvals:** `list_approvals`, `get_approval` (its outcome: pending, approved, approved in part or denied), for the active project. No send step: writes land in Approvals at once.
 
 The Skills [`draw-system`](skills/claude/draw-system/SKILL.md), plus the audit Skills [`pre-audit`](skills/claude/pre-audit/SKILL.md), [`update-state`](skills/claude/update-state/SKILL.md) and [`post-audit`](skills/claude/post-audit/SKILL.md), are served as MCP prompts by the server, installed as Claude Code skills by `setup`, and ship as Cursor rules and a Windsurf rules file for `init`. They are designed to work alongside OpenSpec's own commands.
