@@ -37,13 +37,36 @@ describe("npx spatial-views setup", () => {
     expect((await readdir(home)).sort()).toEqual([".claude", ".claude.json", ".codeium", ".cursor"]);
   });
 
-  it("in WSL, Cursor and Windsurf go in the Windows profile through wsl bash -lc; Claude Code stays plain", async () => {
-    const log = await setup({ launch, ides: ["cursor", "claude", "windsurf"], home, windowsHome: win, wsl: true });
+  it("in WSL, Cursor and Windsurf get an absolute-node entry (Remote mode) and spatial-views-win (wsl bash -lc); Claude Code stays plain", async () => {
+    const nativeLaunch = ["/usr/bin/node", "/home/me/sv/dist/cli/index.js"];
+    const log = await setup({ launch, nativeLaunch, ides: ["cursor", "claude", "windsurf"], home, windowsHome: win, wsl: true });
+    const native = { command: "/usr/bin/node", args: ["/home/me/sv/dist/cli/index.js", "mcp", "--global"] };
     const viaWsl = { command: "wsl", args: ["bash", "-lc", "npx -y spatial-views mcp --global"] };
-    expect((await read(configPath("cursor", win))).mcpServers["spatial-views"]).toEqual(viaWsl);
-    expect((await read(configPath("windsurf", win))).mcpServers["spatial-views"]).toEqual(viaWsl);
-    expect((await read(configPath("claude", home))).mcpServers["spatial-views"].command).toBe("npx");
+    for (const ide of ["cursor", "windsurf"] as const) {
+      const servers = (await read(configPath(ide, win))).mcpServers;
+      expect(servers["spatial-views"]).toEqual(native);
+      expect(servers["spatial-views-win"]).toEqual(viaWsl);
+    }
+    const claude = (await read(configPath("claude", home))).mcpServers;
+    expect(claude["spatial-views"].command).toBe("npx");
+    expect(claude["spatial-views-win"]).toBeUndefined();
     expect(log[0]).toMatch(/^WSL found/);
+    // Twice: both entries already set up, nothing rewritten.
+    const again = await setup({ launch, nativeLaunch, ides: ["cursor"], home, windowsHome: win, wsl: true });
+    expect(again.filter((l) => l.startsWith("ok "))).toHaveLength(2);
+  });
+
+  it("in WSL, replaces an old wsl-form spatial-views entry only with --force, and still adds spatial-views-win", async () => {
+    const nativeLaunch = ["/usr/bin/node", "/home/me/sv/dist/cli/index.js"];
+    const f = configPath("cursor", win);
+    const old = { command: "wsl", args: ["bash", "-lc", "npx -y spatial-views mcp --global"] };
+    await mkdir(join(win, ".cursor"), { recursive: true });
+    await writeFile(f, JSON.stringify({ mcpServers: { "spatial-views": old } }));
+    const log = await setup({ launch, nativeLaunch, ides: ["cursor"], home, windowsHome: win, wsl: true });
+    expect(log.join("\n")).toMatch(/kept {5}spatial-views in/);
+    expect((await read(f)).mcpServers).toEqual({ "spatial-views": old, "spatial-views-win": old });
+    await setup({ launch, nativeLaunch, ides: ["cursor"], home, windowsHome: win, wsl: true, force: true });
+    expect((await read(f)).mcpServers["spatial-views"].command).toBe("/usr/bin/node");
   });
 
   it("in WSL with no Windows profile found, says what to add by hand and writes nothing for that IDE", async () => {

@@ -110,6 +110,8 @@ if (args.includes("--help") || args.includes("-h")) {
     launch,
     ides: pick.length ? pick : (IDES as Ide[]),
     wsl,
+    // WSL Remote mode starts user MCP servers inside WSL: absolute node + CLI path, no `wsl`.
+    nativeLaunch: [process.execPath, self],
     windowsHome: wsl ? await findWindowsHome() : null,
     skillsDir: fileURLToPath(new URL("../../skills/", import.meta.url)),
     force: args.includes("--force"),
