@@ -15,7 +15,7 @@ npx spatial-views        # the canvas on http://127.0.0.1:4317
 
 The server's tools work on the active project only (`list_projects`, then `use_project`). With none in use they answer "pick a project: list_projects, then use_project". The six Skills are also served as MCP prompts, so every editor gets them from the server.
 
-Projects and your toolboxes live in `~/SpatialViews/` (`C:\Users\<you>\SpatialViews` on Windows; set `SPATIAL_VIEWS_HOME` to move it). An old `~/.spatial-views` is moved there on first run. Canvas options: `--port <n>` (default 4317).
+Projects and your toolboxes live in `~/SpatialViews/` (`C:\Users\<you>\SpatialViews` on Windows; set `SPATIAL_VIEWS_HOME` to move it). An old `~/.spatial-views` is moved there on first run. Canvas options: `--port <n>` (default 4317). If the port is in use, the message says so and gives the next one to try. An unknown command is an error with the list of commands; run `spatial-views doctor` to check every entry setup wrote.
 
 ## The entry `setup` writes
 
@@ -48,7 +48,7 @@ Run `setup` inside WSL. Cursor and Windsurf keep their config in your Windows pr
 - `spatial-views`: the absolute Linux node path, for **WSL Remote mode**, where the editor starts the server inside WSL.
 - `spatial-views-win`: the same command through `wsl bash -lc`, for a **plain Windows folder** with Node only in WSL.
 
-Claude Code runs inside WSL and gets the Linux form. If `setup` can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\<you>`. If your folders are not in the default distro, add `"-d", "<distro>"` before `"bash"`. Source paths work in either spelling: `c:\git\api` and `/mnt/c/git/api` are the same source in WSL, and on Windows.
+Cursor in WSL Remote mode also reads the WSL-side `~/.cursor/mcp.json`, so `setup` writes the `spatial-views` entry there too, and `doctor` checks both. Claude Code runs inside WSL and gets the Linux form. If `setup` can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\<you>`. If your folders are not in the default distro, add `"-d", "<distro>"` before `"bash"`. Source paths work in either spelling: `c:\git\api` and `/mnt/c/git/api` are the same source in WSL, and on Windows.
 
 ## One repo on its own
 

@@ -22,13 +22,13 @@ Install once, then point the AI at a project, not your whole disk. It starts wit
 
 Node 20 or later. Run `setup` once where Node is, restart the editor, then run `doctor`. It starts each entry exactly as the editor would and prints OK, or what failed and the fix. Every entry uses absolute paths, so run `setup --force` again after you move a clone or change the node version.
 
-**Windows (PowerShell).** `npx spatial-views setup`. It writes `"command": "cmd", "args": ["/c", "npx", "-y", "spatial-views", "mcp", "--global"]`, because an editor can't start a bare `npx` (it is a `.cmd`). From a clone, it writes the absolute `node.exe` and CLI path instead. Projects live in `%USERPROFILE%\.spatial-views`.
+**Windows (PowerShell).** `npx spatial-views setup`. It writes `"command": "cmd", "args": ["/c", "npx", "-y", "spatial-views", "mcp", "--global"]`, because an editor can't start a bare `npx` (it is a `.cmd`). From a clone, it writes the absolute `node.exe` and CLI path instead. Projects live in `%USERPROFILE%\SpatialViews`.
 
 **Windows with WSL.** Run `npx spatial-views setup` inside WSL. Cursor and Windsurf get two entries in `%USERPROFILE%\.cursor\mcp.json` (and Windsurf's):
 - `spatial-views` is for **WSL Remote mode** (a WSL folder). The editor starts the server inside WSL, so the entry is the absolute Linux node path. The `wsl` form fails there with `spawn wsl EACCES`.
 - `spatial-views-win` is for a **plain Windows folder** with Node only in WSL. It runs the same command through `wsl bash -lc`.
 
-Turn on the one that matches how you open the folder, under Cursor Settings → MCP. Source paths work in either spelling: `c:\git\api` and `/mnt/c/git/api` are the same source. If setup can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\you`. If the repo is not in the default distro, add `"-d", "<distro>"` before `"bash"`.
+Cursor also gets `spatial-views` in the WSL-side `~/.cursor/mcp.json`, which it reads in WSL Remote mode. Turn on the one that matches how you open the folder, under Cursor Settings → MCP. Source paths work in either spelling: `c:\git\api` and `/mnt/c/git/api` are the same source. If setup can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\you`. If the repo is not in the default distro, add `"-d", "<distro>"` before `"bash"`.
 
 **macOS.** `npx spatial-views setup`. GUI apps don't get your shell's PATH, so the entry is the absolute node path (Homebrew or nvm, as found from the node you ran) and sets `PATH` to that node's folder.
 
