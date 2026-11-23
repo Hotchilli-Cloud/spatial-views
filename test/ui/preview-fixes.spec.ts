@@ -136,8 +136,9 @@ test("icon bar: Settings, Properties and Project; one panel at a time; collapse 
   const bar = page.getByTestId("sv-rbar");
   await expect(bar.getByRole("button")).toHaveText(["", "", "", ""]);
   await expect(bar.getByRole("button", { name: "Settings" })).toBeVisible();
-  // Properties is open by default.
+  // Properties is on by default: it slides out for a selection.
   await expect(page.getByTestId("sv-rbar-properties")).toHaveAttribute("aria-pressed", "true");
+  await module(page, "Products").click();
   await expect(page.getByTestId("sv-props")).toBeVisible();
 
   // Project replaces Properties; clicking it again closes it.
@@ -161,10 +162,11 @@ test("icon bar: Settings, Properties and Project; one panel at a time; collapse 
   await page.getByTestId("sv-rbar-expand").click();
   await expect(page.getByTestId("sv-props")).toBeVisible();
 
-  // Settings opens from the cog.
+  // Settings opens from the cog, as a panel beside the canvas.
   await page.getByTestId("sv-rbar-settings").click();
-  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
-  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByTestId("sv-panel").getByRole("heading", { name: "Settings" })).toBeVisible();
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await expect(page.getByTestId("sv-panel")).toHaveCount(0);
 });
 
 test("docs: add a PRD from its template, edit it beside the canvas, delete it (asks first) and restore it", async ({ page }) => {
@@ -221,13 +223,22 @@ test("docs: add a PRD from its template, edit it beside the canvas, delete it (a
 
 test("spec format: OpenSpec shows Specs and Changes and makes new docs as changes; back to Spatial Views Spec", async ({ page }) => {
   await openShop(page);
-  const docTypes = page.getByTestId("sv-toolbox").getByTestId("sv-tool-doc");
+  // The New doc button on the Toolbox bar lists the doc types of the project's spec format.
+  const newDoc = page.getByTestId("sv-toolbox").getByTestId("sv-tool-spec");
+  const docTypes = page.getByTestId("sv-toolbox-docs").getByTestId("sv-tool-spec-doc");
+  const specFormat = async (format: "openspec" | "spatial-views") => {
+    await page.getByTestId("sv-rbar-settings").click();
+    await page.getByTestId("sv-spec-format").selectOption(format);
+    await page.getByRole("button", { name: "Close panel" }).click();
+  };
+  await newDoc.click();
   await expect(docTypes).toHaveText(["PRD", "MDD", "Gap", "Plain doc"]);
+  await page.keyboard.press("Escape");
 
-  await page.getByTestId("sv-rbar-settings").click();
-  await page.getByTestId("sv-spec-format").selectOption("openspec");
-  await page.getByRole("button", { name: "Done" }).click();
+  await specFormat("openspec");
+  await newDoc.click();
   await expect(docTypes).toHaveText(["Change"]);
+  await page.keyboard.press("Escape");
 
   await page.getByTestId("sv-rbar-project").click();
   const project = page.getByTestId("sv-project");
@@ -237,6 +248,7 @@ test("spec format: OpenSpec shows Specs and Changes and makes new docs as change
   await expect(project.locator('[data-folder="openspec-changes"]').getByTestId("sv-tree-group")).toHaveText(["add-2fa"]);
 
   // A new doc is an OpenSpec change: proposal, tasks and a delta spec.
+  await newDoc.click();
   await docTypes.click();
   await expect(page.getByTestId("sv-doc-editor")).toContainText("new-change / proposal");
   for (const f of ["proposal.md", "tasks.md", "specs/new-change/spec.md"]) await expect.poll(() => repoHas(`openspec/changes/new-change/${f}`)).toBe(true);
@@ -244,10 +256,10 @@ test("spec format: OpenSpec shows Specs and Changes and makes new docs as change
   await shot(page, "openspec");
 
   // Back to Spatial Views Spec.
-  await page.getByTestId("sv-rbar-settings").click();
-  await page.getByTestId("sv-spec-format").selectOption("spatial-views");
-  await page.getByRole("button", { name: "Done" }).click();
+  await specFormat("spatial-views");
+  await newDoc.click();
   await expect(docTypes).toHaveText(["PRD", "MDD", "Gap", "Plain doc"]);
+  await page.keyboard.press("Escape");
   await expect(project.locator("[data-testid=sv-tree-folder] h3").first()).toHaveText("Specs");
   await expect(project.locator('[data-folder="openspec-changes"]')).toHaveCount(0);
 });
