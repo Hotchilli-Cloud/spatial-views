@@ -50,10 +50,14 @@ describe("npx spatial-views setup", () => {
     const claude = (await read(configPath("claude", home))).mcpServers;
     expect(claude["spatial-views"]).toEqual(native);
     expect(claude["spatial-views-win"]).toBeUndefined();
+    // Cursor in WSL Remote mode also reads the WSL-side ~/.cursor/mcp.json: the Linux form only.
+    expect((await read(configPath("cursor", home))).mcpServers).toEqual({ "spatial-views": native });
+    // Windsurf has no WSL-side copy.
+    await expect(readFile(configPath("windsurf", home), "utf8")).rejects.toThrow();
     expect(log[0]).toMatch(/^WSL found/);
-    // Twice: both entries already set up, nothing rewritten.
+    // Twice: all three Cursor entries already set up, nothing rewritten.
     const again = await setup({ launch: nativeLaunch, ides: ["cursor"], home, windowsHome: win, wsl: true });
-    expect(again.filter((l) => l.startsWith("ok "))).toHaveLength(2);
+    expect(again.filter((l) => l.startsWith("ok "))).toHaveLength(3);
   });
 
   it("in WSL, replaces an old wsl-form spatial-views entry only with --force, and still adds spatial-views-win", async () => {
@@ -68,10 +72,12 @@ describe("npx spatial-views setup", () => {
     expect((await read(f)).mcpServers["spatial-views"].command).toBe("/usr/bin/node");
   });
 
-  it("in WSL with no Windows profile found, says what to add by hand and writes nothing for that IDE", async () => {
-    const log = await setup({ launch, ides: ["cursor"], home, windowsHome: null, wsl: true });
+  it("in WSL with no Windows profile found, says what to add by hand; only Cursor's WSL-side file is written", async () => {
+    const log = await setup({ launch, ides: ["cursor", "windsurf"], home, windowsHome: null, wsl: true });
     expect(log.join("\n")).toMatch(/skipped  cursor: the Windows profile was not found .*SPATIAL_VIEWS_WIN_HOME/);
-    expect(await readdir(home)).toEqual([]);
+    expect(log.join("\n")).toMatch(/skipped  windsurf: the Windows profile was not found/);
+    expect(await readdir(home)).toEqual([".cursor"]);
+    expect(Object.keys((await read(configPath("cursor", home))).mcpServers)).toEqual(["spatial-views"]);
   });
 
   it("runs twice cleanly, keeps someone else's entry unless --force, and --dry-run writes nothing", async () => {

@@ -74,6 +74,25 @@ export function configPath(ide: Ide, home: string): string {
   }
 }
 
+/** One config file setup writes (and doctor reads); `windows` when it is in the Windows profile, seen from WSL. */
+export interface ConfigTarget {
+  ide: Ide;
+  /** null: in WSL, and the Windows profile was not found. */
+  file: string | null;
+  windows: boolean;
+}
+
+/**
+ * The config files for an IDE. Outside WSL: the one in ~. In WSL, Cursor and
+ * Windsurf read the Windows profile; Cursor in WSL Remote mode also reads the
+ * WSL-side ~/.cursor/mcp.json, so it gets the Linux entry there as well.
+ */
+export function configTargets(ide: Ide, home: string, windowsHome: string | null | undefined, wsl: boolean): ConfigTarget[] {
+  if (!wsl || ide === "claude") return [{ ide, file: configPath(ide, home), windows: false }];
+  const win: ConfigTarget = { ide, file: windowsHome ? configPath(ide, windowsHome) : null, windows: true };
+  return ide === "cursor" ? [win, { ide, file: configPath(ide, home), windows: false }] : [win];
+}
+
 /** `C:\Users\tony` as WSL sees it: `/mnt/c/Users/tony`. */
 export function wslPath(winPath: string): string | null {
   const m = /^([A-Za-z]):[\\/](.*)$/.exec(winPath.trim());
@@ -142,20 +161,21 @@ export async function setup(opts: SetupOptions): Promise<string[]> {
   const wsl = opts.wsl === true;
   if (wsl)
     log.push(
-      "WSL found: Cursor and Windsurf get `spatial-views` (absolute node path, for WSL Remote mode) and `spatial-views-win` (`wsl bash -lc`, for a plain Windows folder).",
+      "WSL found: Cursor and Windsurf get `spatial-views` (absolute node path, for WSL Remote mode) and `spatial-views-win` (`wsl bash -lc`, for a plain Windows folder); Cursor also gets `spatial-views` in the WSL-side ~/.cursor/mcp.json.",
     );
 
   for (const ide of opts.ides) {
-    // Claude Code runs where you run it (inside WSL); Cursor and Windsurf keep their config on Windows.
-    const onWindows = wsl && ide !== "claude";
-    const base = onWindows ? opts.windowsHome : home;
-    const entries: Entries = { "spatial-views": mcpEntry(opts.launch, false, opts.env) };
-    if (onWindows) entries["spatial-views-win"] = mcpEntry(opts.launch, true, opts.env);
-    if (!base) {
-      log.push(`skipped  ${ide}: the Windows profile was not found (set SPATIAL_VIEWS_WIN_HOME=C:\\Users\\<you>), add by hand: ${JSON.stringify({ mcpServers: entries })}`);
-      continue;
+    // Claude Code runs where you run it (inside WSL); Cursor and Windsurf keep their config on Windows,
+    // and Cursor in WSL Remote mode also reads the WSL-side ~/.cursor/mcp.json.
+    for (const t of configTargets(ide, home, opts.windowsHome, wsl)) {
+      const entries: Entries = { "spatial-views": mcpEntry(opts.launch, false, opts.env) };
+      if (t.windows) entries["spatial-views-win"] = mcpEntry(opts.launch, true, opts.env);
+      if (!t.file) {
+        log.push(`skipped  ${ide}: the Windows profile was not found (set SPATIAL_VIEWS_WIN_HOME=C:\\Users\\<you>), add by hand: ${JSON.stringify({ mcpServers: entries })}`);
+        continue;
+      }
+      await mergeEntries(t.file, entries, o, log);
     }
-    await mergeEntries(configPath(ide, base), entries, o, log);
   }
 
   if (opts.ides.includes("claude") && opts.skillsDir) {

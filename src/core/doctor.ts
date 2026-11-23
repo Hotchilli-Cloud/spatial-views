@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { commandLine } from "./launch.js";
-import { configPath, type Ide, type McpEntry } from "./setup.js";
+import { configTargets, type Ide, type McpEntry } from "./setup.js";
 import { VERSION } from "./version.js";
 
 /**
@@ -39,10 +39,9 @@ export interface DoctorOptions {
 /** Every spatial-views entry in the IDE configs that exist. */
 export async function findTargets(o: DoctorOptions): Promise<DoctorTarget[]> {
   const out: DoctorTarget[] = [];
-  for (const ide of o.ides) {
-    const base = o.wsl && ide !== "claude" ? o.windowsHome : o.home;
-    if (!base) continue;
-    const file = configPath(ide, base);
+  for (const t of o.ides.flatMap((ide) => configTargets(ide, o.home, o.windowsHome, o.wsl === true))) {
+    const { ide, file } = t;
+    if (!file) continue;
     let data: { mcpServers?: Record<string, McpEntry> };
     try {
       data = JSON.parse(await readFile(file, "utf8"));

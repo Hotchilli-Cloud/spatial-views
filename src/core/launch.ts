@@ -48,3 +48,11 @@ export function resolveLaunch(i: LaunchInput): Launch {
 export function commandLine(command: string, args: readonly string[]): string {
   return [command, ...args].map((a) => (/[\s"]/.test(a) ? JSON.stringify(a) : a)).join(" ");
 }
+
+/** Why the canvas could not listen, and what to do about it. */
+export function portError(port: number, err: { code?: string; message: string }): string {
+  if (err.code === "EADDRINUSE")
+    return `port ${port} is in use: Spatial Views (or something else) is already running there. Open http://127.0.0.1:${port}, or start on another port: spatial-views --port ${port + 1}`;
+  if (err.code === "EACCES") return `port ${port} is not allowed here: start on another port: spatial-views --port ${port >= 1024 ? port + 1 : 4317}`;
+  return `Spatial Views could not start on port ${port}: ${err.message}`;
+}

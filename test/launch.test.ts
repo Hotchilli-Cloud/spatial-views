@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveLaunch, viaNpx } from "../src/core/launch.js";
+import { portError, resolveLaunch, viaNpx } from "../src/core/launch.js";
 import { isAnyAbs, nativeAbs, repoPath, samePath } from "../src/core/paths.js";
 import { localPath } from "../src/core/project.js";
 
@@ -63,5 +63,18 @@ describe("both spellings of a Windows path", () => {
     if (process.platform === "win32") return;
     expect(repoPath("/mnt/c/git/api", "c:\\git\\api\\src\\a.ts")).toBe("src/a.ts");
     expect(() => repoPath("/mnt/c/git/api", "c:\\git\\web\\a.ts")).toThrow(/outside/);
+  });
+});
+
+describe("the port-in-use message", () => {
+  it("says the port is taken and gives the next one to try", () => {
+    const m = portError(4317, { code: "EADDRINUSE", message: "listen EADDRINUSE: address already in use 127.0.0.1:4317" });
+    expect(m).toMatch(/port 4317 is in use/);
+    expect(m).toMatch(/http:\/\/127\.0\.0\.1:4317/);
+    expect(m).toMatch(/--port 4318/);
+  });
+  it("other errors keep the system message", () => {
+    expect(portError(80, { code: "EACCES", message: "x" })).toMatch(/not allowed[\s\S]*--port 4317/);
+    expect(portError(4317, { message: "boom" })).toMatch(/could not start on port 4317: boom/);
   });
 });

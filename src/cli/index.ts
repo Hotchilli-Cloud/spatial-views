@@ -9,7 +9,7 @@ import { createApiHandler } from "../core/api.js";
 import { homeDir, prepareHome, Session } from "../core/home.js";
 import { homedir } from "node:os";
 import { doctor } from "../core/doctor.js";
-import { resolveLaunch } from "../core/launch.js";
+import { portError, resolveLaunch } from "../core/launch.js";
 import { findWindowsHome, IDES, setup, type Ide } from "../core/setup.js";
 import { FolderStore } from "../core/storage/folder.js";
 import { ProjectEvents } from "../core/storage/events.js";
@@ -175,8 +175,8 @@ function runApp(port: number, session: Session, label: string, storage: Storage)
       res.writeHead(404).end("not found");
     }
   });
-  server.on("error", (err) => {
-    console.error(`Spatial Views could not start on port ${port}: ${err.message}`);
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    console.error(portError(port, err));
     exitNow(1);
   });
   server.listen(port, "127.0.0.1", () => {
@@ -196,10 +196,19 @@ const launch = resolved.argv;
 delete process.env.NODE_CHANNEL_FD;
 delete process.env.NODE_CHANNEL_SERIALIZATION_MODE;
 
+/** The commands; anything else as the first word is an error, not the canvas. */
+const COMMANDS = ["setup", "doctor", "mcp", "init", "schema", "skills", "toolbox", "migrate"];
+
 /** Run the command. "stay" means it serves (canvas, MCP) and ends itself; else exit when done. */
 async function main(): Promise<"stay" | void> {
   // Move an old ~/.spatial-views to ~/SpatialViews, and make the toolboxes folder (README, example) on first run.
-  const usesHome = !["--help", "-h", "--version"].some((f) => args.includes(f)) && !["init", "setup", "skills", "schema"].includes(args[0] ?? "");
+  const cmd = args[0] && !args[0].startsWith("-") ? args[0] : undefined;
+  if (cmd && !COMMANDS.includes(cmd)) {
+    console.error(`spatial-views: unknown command "${cmd}". Commands: ${COMMANDS.join(", ")}. See spatial-views --help`);
+    process.exitCode = 2;
+    return;
+  }
+  const usesHome = !["--help", "-h", "--version"].some((f) => args.includes(f)) && !["init", "setup", "doctor", "skills", "schema"].includes(cmd ?? "");
   if (usesHome) await prepareHome();
   if (args.includes("--help") || args.includes("-h")) {
     console.log(HELP);

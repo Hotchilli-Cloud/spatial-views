@@ -69,4 +69,19 @@ describe("spatial-views doctor", () => {
     expect(bad.lines.join("\n")).toMatch(/FAIL +claude spatial-views[\s\S]*fix:/);
     expect((await doctor({ ides: ["windsurf"], home })).ok).toBe(false);
   });
+
+  it("in WSL, checks Cursor's Windows-profile config and the WSL-side ~/.cursor/mcp.json", async () => {
+    const home = join(dir, "wsl-home");
+    const win = join(dir, "wsl-win");
+    for (const base of [home, win]) {
+      await mkdir(join(base, ".cursor"), { recursive: true });
+      await writeFile(join(base, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { "spatial-views": { command: process.execPath, args: [fake] } } }));
+    }
+    const r = await doctor({ ides: ["cursor"], home, windowsHome: win, wsl: true });
+    expect(r.ok).toBe(true);
+    expect(r.lines).toEqual([
+      expect.stringContaining(join(win, ".cursor", "mcp.json")),
+      expect.stringContaining(join(home, ".cursor", "mcp.json")),
+    ]);
+  });
 });
