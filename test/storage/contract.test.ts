@@ -161,6 +161,19 @@ for (const b of BACKENDS) {
       }
     });
 
+    it("streams a doc event to the canvas when a doc is written (the Docs panel updates live)", async () => {
+      const ws = await new Session({ home: ctx.home, storage: store }).create("Docs live");
+      const events = new ProjectEvents(store, ws.slug, ws.spatial.localDir, 100);
+      await events.whenReady();
+      try {
+        const seen = until((fn) => events.subscribe(fn), (s) => s.some((e) => e.type === "doc"));
+        await ws.spatial.docs.write("specs/prd/checkout.md", "# Checkout\n");
+        expect(await seen).toContainEqual(expect.objectContaining({ type: "doc", removed: false }));
+      } finally {
+        events.close();
+      }
+    });
+
     it("runs a project end to end: create, save, stage, approve", async () => {
       const home = new Home(ctx.home, store);
       const session = new Session({ home: home.dir, storage: store });

@@ -17,6 +17,7 @@ const EVENT: Partial<Record<Kind, SpatialEvent["type"]>> = {
   pins: "pins",
   approval: "approval",
   settings: "settings",
+  doc: "doc",
 };
 
 /**

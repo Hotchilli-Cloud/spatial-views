@@ -8,7 +8,7 @@ test.afterEach(() => writeFixture(process.env.SV_UI_ROOT!));
 test.describe("docs and pins", () => {
   test("the Docs panel lists OpenSpec specs, changes and archive, and docs/", async ({ page }) => {
     await reset(page);
-    await page.getByRole("button", { name: "Docs", exact: true }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Docs" }).click();
     const panel = page.getByTestId("sv-docs-panel");
     await expect(panel.locator("h3")).toHaveText(["OpenSpec specs", "OpenSpec changes", "Archived changes", "docs/"]);
     await expect(panel.locator("section").nth(0).getByRole("button")).toHaveText(["auth", "orders"]);
@@ -18,7 +18,7 @@ test.describe("docs and pins", () => {
 
   test("a change shows its proposal, tasks and delta specs, with ADDED, MODIFIED and REMOVED marked", async ({ page }) => {
     await reset(page);
-    await page.getByRole("button", { name: "Docs", exact: true }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Docs" }).click();
     await page.getByTestId("sv-docs-panel").getByRole("button", { name: /add-2fa/ }).click();
     const change = page.getByTestId("sv-change");
     await expect(change.locator("h1").first()).toHaveText("Add 2FA");
@@ -52,7 +52,7 @@ test.describe("docs and pins", () => {
   test("import an existing folder: it renders as-is beside the canvas", async ({ page }) => {
     writeRepoFile("notes/runbook.md", "# Runbook\n\n```mermaid\ngraph TD\n  a[Alert] --> b[Page]\n```\n");
     await reset(page);
-    await page.getByRole("button", { name: "Docs", exact: true }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Docs" }).click();
     const panel = page.getByTestId("sv-docs-panel");
     await panel.getByLabel("Folder to import").fill("notes");
     await panel.getByRole("button", { name: "Import" }).click();

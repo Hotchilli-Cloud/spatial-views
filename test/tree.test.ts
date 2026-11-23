@@ -92,6 +92,58 @@ describe("the Project panel's tree", () => {
     expect((await call("GET", "/api/views/checkout-flow")).body.name).toBe("Checkout flow");
   });
 
+  it("deleting a Diagram removes the links to it from other Views' modules", async () => {
+    await call("POST", "/api/tree/new-view", { name: "Payments" });
+    const parent = { id: "overview", name: "Overview", type: "high-level", modules: [{ id: "m1", name: "API", x: 0, y: 0, linked_view_id: "payments" }, { id: "m2", name: "Web", x: 200, y: 0 }], connections: [] };
+    expect((await call("PUT", "/api/views/overview", parent)).status).toBe(200);
+    expect((await tree()).items.find((i: { ref: string }) => i.ref === "overview").links).toEqual(["payments"]);
+    await call("POST", "/api/views/payments/delete", {});
+    const after = (await call("GET", "/api/views/overview")).body;
+    expect(after.modules.map((m: { linked_view_id?: string }) => m.linked_view_id)).toEqual([undefined, undefined]);
+    expect(after.modules.map((m: { name: string }) => m.name)).toEqual(["API", "Web"]);
+  });
+
+  it("nests folders: a folder in a folder, moved out again, never inside itself", async () => {
+    const t = await tree();
+    const put = (folders: unknown[]) => call("PUT", "/api/tree/folders", { folders });
+    let saved = (await put([...t.folders, { name: "Payments", parent: "docs" }])).body;
+    expect(saved.find((f: { id: string }) => f.id === "payments")).toEqual({ id: "payments", name: "Payments", parent: "docs" });
+    saved = (await put([...saved, { name: "Refunds", parent: "payments" }])).body;
+    expect((await tree()).folders.find((f: { id: string }) => f.id === "refunds").parent).toBe("payments");
+    // A doc goes in a nested folder like any other.
+    const doc = (await call("POST", "/api/tree/new-doc", { type: "plain", title: "Refund rules", folder: "refunds" })).body;
+    expect((await tree()).items.find((i: { ref: string }) => i.ref === doc.ref).folder).toBe("refunds");
+    // Not inside itself or its own child, and not in a folder that isn't there.
+    const move = (id: string, parent: string | undefined) => saved.map((f: { id: string }) => (f.id === id ? { ...f, parent } : f));
+    expect((await put(move("payments", "refunds"))).status).toBe(400);
+    expect((await put(move("payments", "payments"))).status).toBe(400);
+    expect((await put(move("payments", "nowhere"))).status).toBe(400);
+    // A folder can't be dropped while a folder sits in it.
+    expect((await put(saved.filter((f: { id: string }) => f.id !== "payments"))).status).toBe(400);
+    // Back to the top.
+    saved = (await put(move("payments", undefined))).body;
+    expect(saved.find((f: { id: string }) => f.id === "payments")).toEqual({ id: "payments", name: "Payments" });
+  });
+
+  it("a View lists the Views its modules link to and its type (the Diagrams panel's tree)", async () => {
+    const hl = (await tree()).items.find((i: { ref: string }) => i.ref === "high-level");
+    expect(hl).toMatchObject({ kind: "view", view_type: "high-level", links: ["api-internals"] });
+  });
+
+  it("lists only the docs of the project's spec format", async () => {
+    await h.write("openspec/specs/caching/spec.md", "# Caching\n");
+    await call("POST", "/api/tree/new-doc", { type: "prd", title: "Checkout" });
+    await call("POST", "/api/tree/new-doc", { type: "plain", title: "Notes" });
+    const refs = async () => (await tree()).items.filter((i: { kind: string }) => i.kind === "doc").map((i: { ref: string }) => i.ref);
+    // Spatial Views Spec: PRDs, MDDs and Gaps, no OpenSpec specs or changes.
+    expect(await refs()).toEqual(expect.arrayContaining(["specs/prd/checkout.md", "docs/notes.md"]));
+    expect(await refs()).not.toContain("openspec/specs/caching/spec.md");
+    // OpenSpec: its Specs and Changes, no PRDs, MDDs or Gaps; plain docs stay.
+    await call("PUT", "/api/settings", { spec_format: "openspec" });
+    expect(await refs()).toEqual(expect.arrayContaining(["openspec/specs/caching/spec.md", "docs/notes.md"]));
+    expect(await refs()).not.toContain("specs/prd/checkout.md");
+  });
+
   it("a doc's name is its first heading, else its file name", () => {
     expect(docTitle("docs/a.md", "intro\n# Title here\n")).toBe("Title here");
     expect(docTitle("docs/plain-notes.md", "no heading")).toBe("plain-notes");

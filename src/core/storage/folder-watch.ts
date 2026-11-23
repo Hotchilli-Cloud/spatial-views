@@ -5,10 +5,10 @@ import { projectToolboxDir, userToolboxDir } from "../types.js";
 
 /**
  * What changed in `.spatial/`: a View, Gap or approval file (by id), the pin
- * map, the settings, or an open_view request from MCP (`.spatial-local/open.json`).
+ * map, the settings, a doc (by its versions folder), or an open_view request from MCP (`.spatial-local/open.json`).
  */
 export type SpatialEvent = {
-  type: "view" | "gap" | "pins" | "open" | "approval" | "settings" | "project" | "toolbox" | "report" | "types";
+  type: "view" | "gap" | "pins" | "open" | "approval" | "settings" | "project" | "toolbox" | "report" | "types" | "doc";
   id: string;
   removed: boolean;
 };
