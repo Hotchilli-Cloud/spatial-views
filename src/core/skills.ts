@@ -5,12 +5,12 @@ import { experimental } from "./flags.js";
 
 /**
  * The Skills (draw-system, gap-from-view, build-gap, and the M1 audit Skills
- * pre-audit, update-state, post-audit) are written once as
+ * pre-audit, update-state, post-audit, and check-ui) are written once as
  * Claude Code skills (skills/claude/<name>/SKILL.md). The Cursor rules and the
  * Windsurf rules file are made from them, so the three never drift.
  */
 
-export const SKILL_NAMES = ["draw-system", "gap-from-view", "build-gap", "pre-audit", "update-state", "post-audit"] as const;
+export const SKILL_NAMES = ["draw-system", "gap-from-view", "build-gap", "pre-audit", "update-state", "post-audit", "check-ui"] as const;
 export type SkillName = (typeof SKILL_NAMES)[number];
 
 /** The Skills about Gaps: shipped only with SPATIAL_VIEWS_EXPERIMENTAL=1. */
@@ -91,9 +91,11 @@ export function windsurfRules(skills: readonly Skill[]): string {
   const desc = gaps
     ? "Spatial Views: draw the system as Views (draw-system), scope a change as a Gap (gap-from-view), " +
       "build a Gap from get_context (build-gap), and audit a project of repos and docs (pre-audit, " +
-      "update-state, post-audit). Use for architecture, Gaps, OpenSpec changes, get_context and audits."
+      "update-state, post-audit), and check a built page against its View or spec (check-ui). Use for architecture, " +
+      "Gaps, OpenSpec changes, get_context, audits and UI checks."
     : "Spatial Views: draw the system as Views (draw-system) and audit a project of repos and docs (pre-audit, " +
-      "update-state, post-audit). Use for architecture diagrams, the docs pinned to them, and audits.";
+      "update-state, post-audit), and check a built page against its View or spec (check-ui). Use for architecture " +
+      "diagrams, the docs pinned to them, audits and UI checks.";
   // Each skill's headings move down one level, under the file's own title.
   const parts = skills.map((s) => s.body.replace(/^(#{1,5}) /gm, "$1# "));
   return `---\ntrigger: model_decision\ndescription: ${JSON.stringify(desc)}\n---\n\n# Spatial Views skills\n\n${NO_TOOLS}\n\nUse the \`spatial-views\` MCP tools. Pick the skill that fits:\n\n${skills

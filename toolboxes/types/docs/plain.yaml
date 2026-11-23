@@ -1,0 +1,7 @@
+name: Plain doc
+description: A plain doc.
+icon: file-text
+folder: docs
+title: "New doc"
+template: |
+  # {{title}}

@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
-import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -23,8 +22,8 @@ import { createGap, listGaps, resolveGap, updateGap } from "../core/gaps.js";
 import { linkModule, slugId, unlinkModule } from "../core/links.js";
 import { resolveChangePath } from "../core/openspec.js";
 import { absPath, repoPath } from "../core/paths.js";
-import { outcome, Staging, summarizeApproval } from "../core/approvals.js";
-import { resolveDocPath } from "../core/project.js";
+import { approvalState, outcome, Staging, summarizeApproval, type Approval } from "../core/approvals.js";
+import { docExists, resolveDocPath } from "../core/project.js";
 import { resolveModule, resolveView } from "../core/resolve.js";
 import {
   GapStateSchema,
@@ -41,6 +40,23 @@ import { viewToXml } from "../core/xml.js";
 import { PROJECT_TOOL_NAMES, registerProjectTools } from "./project-tools.js";
 import { parseSkill, skillNames, skillText } from "../core/skills.js";
 import { experimental } from "../core/flags.js";
+import { afterAiChange, layoutView, typeLayout } from "../core/layout.js";
+import {
+  checkProperties,
+  ColorTokenSchema,
+  createToolbox,
+  createType,
+  DocEntrySchema,
+  findType,
+  IconSchema,
+  leanType,
+  loadToolbox,
+  PropertyDefSchema,
+  TIER_MAX,
+  TypeEntrySchema,
+  userToolboxDir,
+} from "../core/types.js";
+import { createDoc } from "../core/newdoc.js";
 
 /**
  * The Skills, served as MCP prompts, so a global install needs no per-repo
@@ -74,7 +90,7 @@ export interface ServerOptions {
   root?: string;
   /** One global install (`npx spatial-views setup`): no project is active until use_project. */
   global?: boolean;
-  /** The home folder (default: SPATIAL_VIEWS_HOME or ~/.spatial-views). */
+  /** The home folder (default: SPATIAL_VIEWS_HOME or ~/SpatialViews). */
   home?: string;
   /** Share a session (and so the active project) with someone else, such as the canvas. */
   session?: Session;
@@ -95,6 +111,12 @@ export const TOOL_NAMES = [
   "remove",
   "link_module",
   "unlink_module",
+  "layout_view",
+  "list_toolboxes",
+  "list_types",
+  "create_type",
+  "create_toolbox",
+  "create_doc",
   "create_gap",
   "list_gaps",
   "update_gap",
@@ -103,6 +125,10 @@ export const TOOL_NAMES = [
   "get_context",
   "add_file_pointer",
   "import_docs",
+  "list_versions",
+  "get_version",
+  "restore_version",
+  "name_version",
   "set_lanes",
   "assign_lane",
   "add_message",
@@ -137,6 +163,12 @@ const Ref = {
   module: z.string().describe("module id or name"),
   in_view: z.string().optional().describe("the View the module is in, when its name is not unique"),
   format: z.enum(["xml", "json"]).optional().describe("xml (default) or json"),
+  layout: z
+    .enum(["auto", "keep"])
+    .optional()
+    .describe(
+      "auto (default): a View the AI drew is laid out again (layered, orthogonal); on a View a person has arranged, only modules added without x/y are placed and nothing else moves. keep: move nothing",
+    ),
 };
 
 /**
@@ -151,7 +183,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   const server = new McpServer({ name: "spatial-views", version: VERSION });
   const exp = opts.experimental ?? experimental();
   // The tool being run, and the Approval it wrote to (if any).
-  const call = new AsyncLocalStorage<{ tool: string; approval?: string }>();
+  const call = new AsyncLocalStorage<{ tool: string; approval?: Approval }>();
   // One Staging per project: this session's writes in a project wait in that project's Approvals.
   const stagings = new Map<string, { staging: Staging; ws: Workspace }>();
   /** The active project, with its writes going through this session's Staging for it. */
@@ -160,15 +192,15 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     let hit = stagings.get(live.spatial.dataDir);
     if (!hit || hit.ws.slug !== live.slug) {
       const staging = new Staging(
-        live.spatial.dataDir,
+        live.spatial,
         () => server.server.getClientVersion()?.name || "AI",
         () => call.getStore()?.tool,
       );
       staging.onWrite = (p) => {
         const ctx = call.getStore();
-        if (ctx) ctx.approval = p.id;
+        if (ctx) ctx.approval = p;
       };
-      hit = { staging, ws: new Workspace(live.kind, live.slug, live.spatial.withStage(staging)) };
+      hit = { staging, ws: new Workspace(live.kind, live.slug, live.spatial.withStage(staging, () => server.server.getClientVersion()?.name || "AI")) };
       stagings.set(live.spatial.dataDir, hit);
     }
     return hit.ws;
@@ -176,6 +208,9 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   /** The active project's data (staged); refuses with "pick a project" until one is in use. */
   const sp = () => ws().spatial;
   const staging = () => stagings.get(ws().spatial.dataDir)!.staging;
+  /** The toolboxes: built-in, the user's (in this session's home folder), the project's. */
+  const toolboxes = () => loadToolbox(sp().dataDir, { user: userToolboxDir(session.home.dir) });
+  const loadTypes = async () => (await toolboxes()).types;
 
   // Every tool runs with its name in `call`; a reply to a staged write says so.
   const register = server.registerTool.bind(server);
@@ -184,17 +219,26 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     !exp && EXPERIMENTAL_TOOLS.includes(name)
       ? undefined
       : register(name, config as never, (async (...a: unknown[]) => {
-      const ctx = { tool: name } as { tool: string; approval?: string };
+      const ctx = { tool: name } as { tool: string; approval?: Approval };
       const res = (await call.run(ctx, () => cb(...a))) as { content?: { type: string; text: string }[]; isError?: boolean };
       if (ctx.approval && !res?.isError && Array.isArray(res?.content))
-        res.content.push({ type: "text", text: `(pending in Approvals as ${ctx.approval}: not live until a person approves it; get_approval for the outcome)` });
+        res.content.push({
+          type: "text",
+          text: `(pending in Approvals as ${ctx.approval.id}: not live until a person approves it; ${approvalState(ctx.approval)}; get_approval for the outcome)`,
+        });
       return res;
     }) as never)) as typeof server.registerTool;
 
   /** Load a View by ref, change it, save it. */
-  const editView = async (ref: string, change: (v: View) => View) => {
+  const editView = async (ref: string, change: (v: View) => View, layout?: "auto" | "keep", fresh?: Set<string>) => {
     const v = resolveView(await sp().views.listViews(), ref);
-    return sp().views.save(change(v));
+    const next = change(v);
+    return sp().views.save(await afterAiChange(next, layout, fresh, typeLayout(next, await loadTypes())));
+  };
+  /** A module type by id or name, and its property values checked against it. */
+  const typed = async (type: string | undefined, properties: Record<string, string | number | boolean> | undefined) => {
+    const t = type ? findType(await loadTypes(), type) : undefined;
+    return { type: t?.id, properties: properties ? checkProperties(t, properties) : undefined, def: t };
   };
 
   // ---- Read and show ------------------------------------------------------
@@ -252,9 +296,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         id: z.string().optional().describe("a file-safe id; made from the name if left out"),
         from_module: z.string().optional().describe("a module to link to the new View"),
         in_view: Ref.in_view,
+        layout: Ref.layout,
       },
     },
-    async ({ name, type, kind, id, from_module, in_view }) =>
+    async ({ name, type, kind, id, from_module, in_view, layout }) =>
       guard(async () => {
         const all = await sp().views.listViews();
         const newId = id ?? slugId(name, all.map((v) => v.id));
@@ -265,6 +310,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
           name,
           type: type ?? "sub-view",
           ...(kind === "sequence" ? { kind, messages: [] } : {}),
+          // A View the AI draws is laid out as it grows, until a person moves something.
+          ...(kind !== "sequence" && layout !== "keep" ? { auto_layout: true } : {}),
           modules: [],
           connections: [],
         });
@@ -279,7 +326,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   server.registerTool(
     "add_module",
     {
-      description: "Add a module to a View. Without x/y it goes in the next free slot.",
+      description:
+        "Add a module to a View. Leave out x/y and it is placed by the layout (layout: auto), or in the next free slot (layout: keep).",
       inputSchema: {
         view: Ref.view,
         name: z.string().min(1),
@@ -287,16 +335,33 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         description: z.string().optional(),
         x: z.number().optional(),
         y: z.number().optional(),
+        type: z.string().optional().describe("a module type id or name from list_types (Service, Frontend, API, Database, ...)"),
+        properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe("values for the type's properties"),
+        layout: Ref.layout,
       },
     },
-    async ({ view, ...input }) =>
+    async ({ view, layout, type, properties, ...rest }) =>
       guard(async () => {
+        const t = await typed(type, properties);
+        const input = { ...rest, ...(t.type ? { type: t.type } : {}), ...(t.properties ? { properties: t.properties } : {}) };
         let added = "";
-        const v = await editView(view, (cur) => {
-          const r = addModule(cur, input);
-          added = `${r.module.name} (${r.module.id})`;
-          return r.view;
-        });
+        const fresh = new Set<string>();
+        const v = await editView(
+          view,
+          (cur) => {
+            const r = addModule(cur, input);
+            added = `${r.module.name} (${r.module.id})`;
+            if (input.x === undefined && input.y === undefined) {
+              fresh.add(r.module.id);
+              return r.view;
+            }
+            // Placed on purpose: the View's positions are no longer the layout's to change.
+            const { auto_layout: _auto, ...placed } = r.view;
+            return placed;
+          },
+          layout,
+          fresh,
+        );
         return text(`added ${added} to ${v.id}`);
       }),
   );
@@ -310,16 +375,21 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         from: z.string().describe("module id or name"),
         to: z.string().describe("module id or name"),
         label: z.string().optional(),
+        layout: Ref.layout,
       },
     },
-    async ({ view, from, to, label }) =>
+    async ({ view, from, to, label, layout }) =>
       guard(async () => {
         let id = "";
-        const v = await editView(view, (cur) => {
-          const r = connect(cur, from, to, label);
-          id = r.connection.id;
-          return r.view;
-        });
+        const v = await editView(
+          view,
+          (cur) => {
+            const r = connect(cur, from, to, label);
+            id = r.connection.id;
+            return r.view;
+          },
+          layout,
+        );
         return text(`connected ${from} -> ${to} on ${v.id} (${id})`);
       }),
   );
@@ -327,13 +397,14 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   server.registerTool(
     "move_module",
     {
-      description: "Move a module to x, y on its View.",
+      description: "Move a module to x, y on its View. The View is then no longer re-laid out automatically (only what you add is placed).",
       inputSchema: { module: Ref.module, in_view: Ref.in_view, x: z.number(), y: z.number() },
     },
     async ({ module, in_view, x, y }) =>
       guard(async () => {
         const hit = resolveModule(await sp().views.listViews(), module, in_view);
-        await sp().views.save(moveModule(hit.view, hit.module.id, x, y));
+        const { auto_layout: _auto, ...placed } = moveModule(hit.view, hit.module.id, x, y);
+        await sp().views.save(placed);
         return text(`moved ${hit.module.name} to ${Math.round(x)}, ${Math.round(y)}`);
       }),
   );
@@ -341,18 +412,36 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   server.registerTool(
     "update_module",
     {
-      description: "Rename a module or set its description (an empty description clears it).",
+      description:
+        "Rename a module, set its description (empty clears it), its type (empty clears it) or its properties " +
+        "(merged into the ones it has; an empty string clears one).",
       inputSchema: {
         module: Ref.module,
         in_view: Ref.in_view,
         name: z.string().optional(),
         description: z.string().optional(),
+        type: z.string().optional().describe("a module type id or name from list_types"),
+        properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
       },
     },
-    async ({ module, in_view, name, description }) =>
+    async ({ module, in_view, name, description, type, properties }) =>
       guard(async () => {
         const hit = resolveModule(await sp().views.listViews(), module, in_view);
-        await sp().views.save(updateModule(hit.view, hit.module.id, { name, description }));
+        const t = await typed(type || (type === undefined ? hit.module.type : undefined), undefined);
+        let props: Record<string, string | number | boolean> | null | undefined;
+        if (properties) {
+          const merged = { ...(hit.module.properties ?? {}), ...properties };
+          for (const [k, v] of Object.entries(merged)) if (v === "") delete merged[k];
+          props = checkProperties(t.def, merged);
+        }
+        await sp().views.save(
+          updateModule(hit.view, hit.module.id, {
+            name,
+            description,
+            ...(type !== undefined ? { type: type ? t.type! : null } : {}),
+            ...(props !== undefined ? { properties: props } : {}),
+          }),
+        );
         return text(`updated ${hit.module.id} on ${hit.view.id}`);
       }),
   );
@@ -441,6 +530,171 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         const hit = resolveModule(await sp().views.listViews(), module, in_view);
         await sp().views.save(addFilePointer(hit.view, hit.module.id, rel));
         return text(`${rel} is on ${hit.module.name} (${hit.view.id})`);
+      }),
+  );
+
+  server.registerTool(
+    "list_toolboxes",
+    {
+      description:
+        "List the toolboxes (one icon each on the canvas's right-hand bar): Software, Cloud, AWS, Azure, Docs and " +
+        "any of the user's (~/SpatialViews/toolboxes) or the project's (<project>/toolboxes). Each has its id, name, " +
+        "icon, where it came from (built-in, user, project), its files, whether Settings has it on, and its type ids. " +
+        "errors lists problems in toolbox files, by file and line.",
+    },
+    async () =>
+      guard(async () => {
+        const tb = await toolboxes();
+        return json({
+          toolboxes: tb.toolboxes.map(({ types, docs, icon_svg: _svg, ...t }) => ({ ...t, types: types.map((x) => x.id), docs: docs.map((x) => x.id) })),
+          errors: tb.errors,
+        });
+      }),
+  );
+
+  server.registerTool(
+    "list_types",
+    {
+      description:
+        "List the module types (id, name, icon, colour, default size, tier (its row, top to bottom) or side, properties with name, type, default, options) " +
+        "and doc types (id, name, icon, folder, markdown template), each with its toolbox. Use a module type's id in " +
+        "add_module, a doc type's in create_doc. toolbox narrows it to one toolbox (e.g. aws).",
+      inputSchema: { toolbox: z.string().optional().describe("a toolbox id from list_toolboxes") },
+    },
+    async ({ toolbox }) =>
+      guard(async () => {
+        const tb = await toolboxes();
+        if (toolbox && !tb.toolboxes.some((t) => t.id === toolbox))
+          throw new UserError(`no toolbox ${toolbox} (have: ${tb.toolboxes.map((t) => t.id).join(", ")})`);
+        const pick = <T extends { toolbox: string; icon_svg?: string }>(xs: T[]) => xs.filter((x) => !toolbox || x.toolbox === toolbox).map(leanType);
+        return json({ types: pick(tb.types), docs: pick(tb.docs) });
+      }),
+  );
+
+  server.registerTool(
+    "create_type",
+    {
+      description:
+        "Make a type for the user, or change one by id, in a toolbox. It is written to the project's " +
+        "toolboxes/<toolbox>.yaml (a built-in toolbox id such as aws or software extends that toolbox; a new id makes a " +
+        "new toolbox). kind module (default): used by add_module. kind doc: a markdown template ({{title}}, {{module}}, " +
+        "{{view}}, {{date}}), used by create_doc. Start a new type's id with its toolbox's id (gcp-run). It shows on " +
+        "the canvas's bar and in list_types at once.",
+      inputSchema: {
+        toolbox: z.string().optional().describe("the toolbox id (default: custom for a module type, docs for a doc type)"),
+        kind: z.enum(["module", "doc"]).optional(),
+        name: z.string().min(1),
+        id: z.string().optional().describe("lower-case id; made from the name if left out"),
+        description: z.string().optional(),
+        icon: IconSchema.optional(),
+        color: ColorTokenSchema.optional(),
+        size: z.object({ w: z.number(), h: z.number() }).optional().describe("module types only"),
+        tier: z
+          .number()
+          .int()
+          .min(0)
+          .max(TIER_MAX)
+          .optional()
+          .describe("module types only: its row, top to bottom: 0 users, 1 frontend, 2 gateway, 3 API, 4 service, 5 worker or queue, 6 data"),
+        side: z.enum(["right"]).optional().describe("module types only: right, drawn in the column right of the rest, like an external"),
+        properties: z.array(PropertyDefSchema).optional().describe("module types only"),
+        template: z.string().optional().describe("doc types only: the new doc's markdown"),
+        folder: z.string().optional().describe("doc types only: where new docs go (default docs)"),
+        title: z.string().optional().describe("doc types only: the default title, e.g. '{{module}} {{type}}'"),
+        scope: z.enum(["project", "user"]).optional().describe("project (default): this project's toolboxes. user: every project's"),
+      },
+    },
+    async ({ kind, scope, template, folder, title, size, tier, side, properties, ...input }) =>
+      guard(async () => {
+        if (kind === "doc" && (size || properties || tier !== undefined || side))
+          throw new UserError("size, tier, side and properties are for module types; a doc type has a template");
+        if (kind !== "doc" && (template || folder || title)) throw new UserError("template, folder and title are for doc types (kind: doc)");
+        const extra = kind === "doc" ? { template, folder, title } : { size, tier, side, properties };
+        const made = await createType(sp().dataDir, { ...input, ...extra } as never, {
+          kind: kind ?? "module",
+          ...(scope === "user" ? { dir: userToolboxDir(session.home.dir) } : {}),
+        });
+        return json(made);
+      }),
+  );
+
+  server.registerTool(
+    "create_toolbox",
+    {
+      description:
+        "Make a new toolbox for the user (a new icon on the canvas's bar), with its module types and doc types, in " +
+        "the project's toolboxes/<id>.yaml (scope user: ~/SpatialViews/toolboxes). Types are as in create_type, each " +
+        "with an id (start it with the toolbox id). To add types to a toolbox that already exists, use create_type.",
+      inputSchema: {
+        name: z.string().min(1),
+        id: z.string().optional().describe("lower-case id; made from the name if left out"),
+        icon: IconSchema.optional(),
+        description: z.string().optional(),
+        order: z.number().optional().describe("place on the bar, lower first (Software 10, Cloud 20, AWS 30, Azure 40, Docs 90; default 100)"),
+        types: z.array(TypeEntrySchema).optional(),
+        docs: z.array(DocEntrySchema).optional(),
+        scope: z.enum(["project", "user"]).optional(),
+      },
+    },
+    async ({ scope, ...input }) =>
+      guard(async () => {
+        const made = await createToolbox(sp().dataDir, input, scope === "user" ? { dir: userToolboxDir(session.home.dir) } : {});
+        const tb = (await toolboxes()).toolboxes.find((t) => t.id === made.id);
+        return json({ ...made, types: tb?.types.map((t) => t.id) ?? [], docs: tb?.docs.map((t) => t.id) ?? [] });
+      }),
+  );
+
+  server.registerTool(
+    "create_doc",
+    {
+      description:
+        "Make a doc from a doc type's template (list_types: PRD, SDD, MDD, Feature doc, ADR, Runbook, Plain doc) " +
+        "and pin it to a module (module + view) or a View (view alone). It goes in the type's folder (docs/ by " +
+        "default), named from the title; an existing file is never overwritten. The same as dropping a doc type " +
+        "from the Toolbox onto a module. Returns the path and the pin.",
+      inputSchema: {
+        type: z.string().min(1).describe("a doc type id or name from list_types"),
+        title: z.string().optional().describe("default: the module's name and the type, e.g. 'Payments PRD'"),
+        view: Ref.view.optional().describe("the View to pin to (or the module's View)"),
+        module: z.string().optional().describe("module id or name to pin to"),
+        path: z.string().optional().describe("the repo path, e.g. docs/payments/prd.md (default: <folder>/<title>.md)"),
+      },
+    },
+    async ({ type, title, view, module, path }) =>
+      guard(async () => {
+        const all = await sp().views.listViews();
+        const hit = module ? resolveModule(all, module, view) : null;
+        const v = hit?.view ?? (view ? resolveView(all, view) : undefined);
+        const made = await createDoc(sp(), {
+          dirs: { user: userToolboxDir(session.home.dir) },
+          type,
+          ...(title ? { title } : {}),
+          ...(path ? { path } : {}),
+          ...(v ? { view: v } : {}),
+          ...(hit ? { module: hit.module } : {}),
+        });
+        return json({ path: made.path, type: made.type.id, title: made.title, ...(made.pin ? { pin: made.pin } : {}) });
+      }),
+  );
+
+  server.registerTool(
+    "layout_view",
+    {
+      description:
+        "Lay out a whole View again, as an architect draws it: top down, one row per module type's tier (users, " +
+        "frontend, gateway, API, services side by side, workers and queues, data at the bottom), externals in a " +
+        "column on the right, even spacing, connections leaving from the bottom and entering from the top " +
+        "(direction: right for left to right). It moves every module, including ones a person placed, so use it only when a person " +
+        "asks to tidy the View. To add to a View, use add_module and connect (layout: auto places only what you add).",
+      inputSchema: { view: Ref.view, direction: z.enum(["right", "down"]).optional() },
+    },
+    async ({ view, direction }) =>
+      guard(async () => {
+        const v = resolveView(await sp().views.listViews(), view);
+        if (v.kind === "sequence") throw new UserError(`${v.id} is a sequence View: its participants are laid out left to right already`);
+        const hints = typeLayout(v, await loadTypes());
+        const laid = await sp().views.save({ ...(await layoutView(v, { ...hints, ...(direction ? { direction } : {}) })), auto_layout: true });
+        return text(`laid out ${laid.modules.length} modules on ${laid.id}`);
       }),
   );
 
@@ -606,8 +860,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       guard(async () => {
         const doc = await resolveDocPath(sp(), path);
         const rel = doc.rel;
-        const real = doc.source ? doc.abs : (await resolveDocPath(sp(), await resolveChangePath(sp().root, rel))).abs;
-        if (!unpin && !(await stat(real).catch(() => null))) throw new UserError(`${rel} does not exist`);
+        const real = doc.source || doc.report ? doc : await resolveDocPath(sp(), await resolveChangePath(sp().root, rel));
+        if (!unpin && !(await docExists(sp(), real))) throw new UserError(`${rel} does not exist`);
         const all = await sp().views.listViews();
         let pin: Pin;
         let label: string;
@@ -691,15 +945,103 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     async ({ path, draft_views }) => guard(async () => json(await importDocs(sp(), path, draft_views === true))),
   );
 
+  // ---- Versions ---------------------------------------------------------------
+
+  const Target = {
+    view: z.string().optional().describe("View id or name (this, or doc)"),
+    doc: z.string().optional().describe("a doc's path in the project (this, or view)"),
+  };
+  /** The View or doc a version tool is about: exactly one of them. */
+  const target = async (a: { view?: string; doc?: string }) => {
+    sp(); // "pick a project" comes first
+    if (!!a.view === !!a.doc) throw new UserError("pass view or doc (one of them)");
+    if (a.view) return { kind: "view" as const, id: resolveView(await sp().views.listViews(), a.view).id };
+    return { kind: "doc" as const, id: sp().docs.rel(a.doc!) };
+  };
+
+  server.registerTool(
+    "list_versions",
+    {
+      description:
+        "Every saved version of a View or doc, newest first: n, when, by (human, or the AI client), its name " +
+        "and a one-line summary (modules added, changed, removed). Every save writes one; nothing is deleted.",
+      inputSchema: Target,
+    },
+    async (a) =>
+      guard(async () => {
+        const t = await target(a);
+        return json(t.kind === "view" ? await sp().views.versions.history(t.id) : await sp().docs.history.history(t.id));
+      }),
+  );
+
+  server.registerTool(
+    "get_version",
+    {
+      description: "Read one version of a View (XML by default, or format=json) or doc (its markdown). Read only: the live one does not change.",
+      inputSchema: { ...Target, n: z.number().int().positive(), format: Ref.format },
+    },
+    async ({ n, format, ...a }) =>
+      guard(async () => {
+        const t = await target(a);
+        if (t.kind === "doc") {
+          const v = await sp().docs.history.get(t.id, n);
+          return format === "json" ? json(v) : text(v.data);
+        }
+        const v = await sp().views.versions.get(t.id, n);
+        if (format === "json") return json(v);
+        return text(viewToXml(v.data, (await sp().views.listViews()).map(summarize)));
+      }),
+  );
+
+  server.registerTool(
+    "restore_version",
+    {
+      description:
+        "Restore a View or doc to version n: it is written as a NEW version (\"restored from v12\"); nothing " +
+        "is deleted. With AI changes needing approval it waits in Approvals like any other write.",
+      inputSchema: { ...Target, n: z.number().int().positive(), note: z.string().optional() },
+    },
+    async ({ n, note, ...a }) =>
+      guard(async () => {
+        const t = await target(a);
+        if (t.kind === "view") {
+          const v = await sp().views.restore(t.id, n, note ? { note } : {});
+          return text(`restored ${v.name} (${v.id}) from v${n}`);
+        }
+        await sp().docs.restore(t.id, n, note ? { note } : {});
+        return text(`restored ${t.id} from v${n}`);
+      }),
+  );
+
+  server.registerTool(
+    "name_version",
+    {
+      description:
+        "Name a version (\"before pre-audit\") so it is easy to find and never pruned. Without n: snapshot the " +
+        "View or doc as it is now (saved as a new version if none holds it), e.g. before a big change. " +
+        "An empty name clears it.",
+      inputSchema: { ...Target, name: z.string(), n: z.number().int().positive().optional() },
+    },
+    async ({ name, n, ...a }) =>
+      guard(async () => {
+        const t = await target(a);
+        const by = server.server.getClientVersion()?.name || "AI";
+        const v = t.kind === "view" ? await sp().views.nameVersion(t.id, name, n, by) : await sp().docs.nameVersion(t.id, name, n, by);
+        const { data: _d, ...head } = v;
+        return json(head);
+      }),
+  );
+
   // ---- Approvals (M1) ---------------------------------------------------------
 
   server.registerTool(
     "list_approvals",
     {
       description:
-        "List Approvals, newest first: one item per agent run (MCP session), e.g. \"Cursor: 2 new Views, " +
-        "1 amended Doc\", with its status (pending, approved, denied) and the changed Views and docs. " +
-        "Every write lands in Approvals at once; there is nothing to send.",
+        "List Approvals, newest first: one draft per View or Doc, e.g. \"#12 Cursor: amended View Checkout\", " +
+        "with its status (pending, approved, denied), its number of revisions and the changed Views and docs. " +
+        "Every write to approved content lands in Approvals at once (a write to a file with a pending " +
+        "Approval amends that one); there is nothing to send.",
       inputSchema: { status: z.enum(["pending", "approved", "denied"]).optional() },
     },
     async ({ status }) =>
@@ -710,9 +1052,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     "get_approval",
     {
       description:
-        "Read an Approval and its outcome (pending, approved, approved in part, denied), the reviewer's " +
-        "note, and each change (target, ref, op, decision). Without id: this session's latest. " +
-        "full: true adds each change's before and after.",
+        "Read an Approval: its state in words (\"amended pending approval #12 (3 revisions, from v4)\"), its " +
+        "outcome (pending, approved, approved in part, denied), the reviewer's note, its base version, its " +
+        "revisions (at, by, summary) and each change (target, ref, op, decision). Without id: the one this " +
+        "session last wrote to. full: true adds each change's before (the base) and after (the head).",
       inputSchema: { id: z.string().optional(), full: z.boolean().optional() },
     },
     async ({ id, full }) =>
@@ -721,8 +1064,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         if (!pid) throw new UserError("this session has no Approval yet; pass id (see list_approvals)");
         const p = await staging().store.get(pid);
         const changes = p.changes.map(({ before, after, ...c }) => (full ? { ...c, before, after } : c));
-        const { changes: _c, ...head } = p;
-        return json({ ...head, outcome: outcome(p), changes });
+        const { changes: _c, ...rest } = p;
+        return json({ ...rest, rev: p.revisions.length, state: approvalState(p), outcome: outcome(p), changes });
       }),
   );
 

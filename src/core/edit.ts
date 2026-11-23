@@ -25,7 +25,15 @@ function nextSlot(view: View): { x: number; y: number } {
 
 export function addModule(
   view: View,
-  input: { name: string; id?: string; x?: number; y?: number; description?: string },
+  input: {
+    name: string;
+    id?: string;
+    x?: number;
+    y?: number;
+    description?: string;
+    type?: string;
+    properties?: Record<string, string | number | boolean>;
+  },
 ): { view: View; module: Module } {
   const name = input.name.trim();
   if (!name) throw new UserError("a module needs a name");
@@ -38,6 +46,8 @@ export function addModule(
     x: input.x ?? slot.x,
     y: input.y ?? slot.y,
     ...(input.description ? { description: input.description } : {}),
+    ...(input.type ? { type: input.type } : {}),
+    ...(input.properties && Object.keys(input.properties).length ? { properties: input.properties } : {}),
   };
   return { view: { ...view, modules: [...view.modules, module] }, module };
 }
@@ -66,7 +76,20 @@ export function moveModule(view: View, ref: string, x: number, y: number): View 
   return withModule(view, ref, (m) => ({ ...m, x: Math.round(x), y: Math.round(y) }));
 }
 
-export function updateModule(view: View, ref: string, patch: { name?: string; description?: string }): View {
+/** A name not yet used on the View: "Database", then "Database 2", "Database 3". */
+export function uniqueName(view: View, base: string): string {
+  const names = new Set(view.modules.map((m) => m.name.toLowerCase()));
+  if (!names.has(base.toLowerCase())) return base;
+  let n = 2;
+  while (names.has(`${base} ${n}`.toLowerCase())) n++;
+  return `${base} ${n}`;
+}
+
+export function updateModule(
+  view: View,
+  ref: string,
+  patch: { name?: string; description?: string; type?: string | null; properties?: Record<string, string | number | boolean> | null },
+): View {
   return withModule(view, ref, (m) => {
     const next = { ...m };
     if (patch.name !== undefined) {
@@ -76,6 +99,14 @@ export function updateModule(view: View, ref: string, patch: { name?: string; de
     if (patch.description !== undefined) {
       if (patch.description) next.description = patch.description;
       else delete next.description;
+    }
+    if (patch.type !== undefined) {
+      if (patch.type) next.type = patch.type;
+      else delete next.type;
+    }
+    if (patch.properties !== undefined) {
+      if (patch.properties && Object.keys(patch.properties).length) next.properties = patch.properties;
+      else delete next.properties;
     }
     return next;
   });

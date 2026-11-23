@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TypeEntrySchema, ToolboxFileSchema } from "./types.js";
 
 /**
  * The data in `.spatial/`, one JSON file per View and per Gap, plus pins.json.
@@ -21,13 +22,22 @@ export const ModuleSchema = z.object({
   files: z.array(z.string().min(1)).optional(),
   /** The swim lane (a lane id on this View) the module sits in: who owns the work. */
   lane: z.string().min(1).optional(),
+  /** Its module type (types/<id>.yaml): the icon, colour, size and properties schema. */
+  type: z.string().min(1).optional(),
+  /** Its property values, by the type's property names. */
+  properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
 });
+
+/** A point on the canvas (a bend in a connection). */
+export const PointSchema = z.object({ x: z.number(), y: z.number() });
 
 export const ConnectionSchema = z.object({
   id: z.string().min(1),
   from: z.string().min(1),
   to: z.string().min(1),
   label: z.string().optional(),
+  /** Bend points a person placed, in order from `from` to `to`. Left out: routed automatically (orthogonal). */
+  bends: z.array(PointSchema).optional(),
 });
 
 /** A Feature: a named group of modules on one View (made with the lasso). */
@@ -70,6 +80,8 @@ export const ViewSchema = z.object({
   modules: z.array(ModuleSchema).default([]),
   connections: z.array(ConnectionSchema).default([]),
   features: z.array(FeatureSchema).optional(),
+  /** The positions are still the auto-layout's: the AI may lay the View out again. Cleared once a person moves anything. */
+  auto_layout: z.boolean().optional(),
   /** A View drafted by import (from a Mermaid flowchart), not yet reviewed. */
   draft: z.boolean().optional(),
   /** Where a drafted View came from: `<path>#<n>` (the n-th Mermaid block). */
@@ -144,7 +156,7 @@ export const AuditSchema = z.object({
 
 export const ProjectSchema = z.object({
   name: z.string().min(1),
-  /** The folder name under `~/.spatial-views/projects/` (home projects). */
+  /** The folder name under `~/SpatialViews/projects/` (home projects). */
   slug: z.string().optional(),
   created: z.string(),
   /** The View the project always opens on (set by create_project and pre-audit; default system-overview). */
@@ -182,24 +194,46 @@ export const ApprovalChangeSchema = z.object({
   decision: DecisionSchema.optional(),
 });
 
+/** One amendment the AI made to a pending draft. */
+export const RevisionSchema = z.object({
+  /** 1, 2, 3, ... in order. */
+  n: z.number().int().positive(),
+  at: z.string(),
+  /** Who made it (the MCP client's name). */
+  by: z.string().min(1),
+  /** What it changed, e.g. "1 module added; 1 connection added". */
+  summary: z.string(),
+  /** The MCP tool that made it. */
+  tool: z.string().optional(),
+});
+
 /**
- * `<data>/approvals/<id>.json`: one agent run's (MCP session's) changes,
- * pending for a person and never live until approved. No send step: each
- * write lands here at once.
+ * `<data>/approvals/<id>.json`: a draft of one View or Doc (or a Gap, or the
+ * pin map), pending for a person and never live until approved. No send
+ * step: each AI write lands here at once, and a write to a file that already
+ * has a pending Approval folds into it as a new revision. Its one change
+ * holds the base (`before`: the live content, at `base_version`) and the head
+ * (`after`: the latest draft). Older Approvals may hold several changes.
  */
 export const ApprovalSchema = z.object({
   id: Id,
-  /** Generated from the changes, e.g. "Cursor: 2 new Views, 1 amended Doc". */
+  /** People's number for it in the project: #12. */
+  n: z.number().int().positive().optional(),
+  /** Generated from the changes, e.g. "Cursor: amended View Checkout". */
   title: z.string().min(1),
   /** The IDE that made it (the MCP client's name: claude-code, cursor, ...). */
   author: z.string().min(1),
   created: z.string(),
   status: ApprovalStatusSchema.default("pending"),
-  /** The agent run (MCP server session) it belongs to. */
+  /** The agent run (MCP server session) that last amended it. */
   session: z.string().optional(),
   decided: z.string().optional(),
   /** A note from the reviewer, read back by get_approval. */
   note: z.string().optional(),
+  /** The version of the live content the draft starts from (Views and Docs; null: none yet). */
+  base_version: z.number().int().positive().nullable().optional(),
+  /** Each amendment, oldest first. Approve names the one it saw (rev = their count). */
+  revisions: z.array(RevisionSchema).default([]),
   changes: z.array(ApprovalChangeSchema).default([]),
 });
 
@@ -209,6 +243,27 @@ export const SettingsSchema = z.object({
   ai_changes: z.enum(["approval", "direct"]).default("approval"),
   /** The canvas opens the View the AI is changing and shows the change as it happens. */
   follow: z.boolean().default(true),
+  /** Toolbox ids turned off for this project (they leave the canvas's bar; modules of their types still draw). */
+  disabled_toolboxes: z.array(z.string()).default([]),
+  /** How many unnamed versions each View and Doc keeps (the newest; named ones always stay). Unset or null: all of them. */
+  keep_versions: z.number().int().positive().nullable().optional(),
+  /**
+   * How the project writes its specs. spatial-views (default): PRD, MDD and Gap
+   * docs from the doc-type templates. openspec: openspec/specs and
+   * openspec/changes in the OpenSpec layout; new docs are OpenSpec changes.
+   */
+  spec_format: z.enum(["spatial-views", "openspec"]).default("spatial-views"),
+  /**
+   * The Project panel's folders (Specs, Docs, Diagrams, Logic, Software, Cloud
+   * by default; people add and rename them) and where each doc ("doc:<path>")
+   * or View ("view:<id>") was put. Anything not placed goes in its default folder.
+   */
+  tree: z
+    .object({
+      folders: z.array(z.object({ id: z.string().min(1), name: z.string().min(1).max(60) })).optional(),
+      place: z.record(z.string(), z.string()).optional(),
+    })
+    .optional(),
 });
 
 export type ChangeTarget = z.infer<typeof ChangeTargetSchema>;
@@ -216,6 +271,7 @@ export type Decision = z.infer<typeof DecisionSchema>;
 export type ApprovalStatus = z.infer<typeof ApprovalStatusSchema>;
 export type ApprovalChange = z.infer<typeof ApprovalChangeSchema>;
 export type Approval = z.infer<typeof ApprovalSchema>;
+export type Revision = z.infer<typeof RevisionSchema>;
 export type Settings = z.infer<typeof SettingsSchema>;
 
 export type SourceKind = z.infer<typeof SourceKindSchema>;
@@ -231,6 +287,7 @@ export type MessageKind = z.infer<typeof MessageKindSchema>;
 export type Message = z.infer<typeof MessageSchema>;
 export type Module = z.infer<typeof ModuleSchema>;
 export type Connection = z.infer<typeof ConnectionSchema>;
+export type Point = z.infer<typeof PointSchema>;
 export type Feature = z.infer<typeof FeatureSchema>;
 export type View = z.infer<typeof ViewSchema>;
 export type GapState = z.infer<typeof GapStateSchema>;
@@ -270,8 +327,10 @@ export function jsonSchemas(): Record<string, object> {
     view: one("view", "Spatial Views: a View (.spatial/views/<id>.json)", ViewSchema),
     gap: one("gap", "Spatial Views: a Gap (.spatial/gaps/<id>.json)", GapSchema),
     pins: one("pins", "Spatial Views: the pin map (.spatial/pins.json)", PinsFileSchema),
-    project: one("project", "Spatial Views: a project and its sources (~/.spatial-views/projects/<slug>/project.json)", ProjectSchema),
-    approval: one("approval", "Spatial Views: an Approval: one agent run's pending AI changes (<data>/approvals/<id>.json)", ApprovalSchema),
+    project: one("project", "Spatial Views: a project and its sources (~/SpatialViews/projects/<slug>/project.json)", ProjectSchema),
+    approval: one("approval", "Spatial Views: an Approval: a pending AI draft of one View or Doc, with its revisions (<data>/approvals/<id>.json)", ApprovalSchema),
     settings: one("settings", "Spatial Views: a project's settings (<data>/settings.json)", SettingsSchema),
+    toolbox: one("toolbox", "Spatial Views: a toolbox (toolboxes/<id>.yaml): its module types and doc types", ToolboxFileSchema),
+    type: one("type", "Spatial Views: a module type, as written in a toolbox's types list", TypeEntrySchema),
   };
 }

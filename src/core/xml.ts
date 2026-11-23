@@ -44,7 +44,7 @@ export function viewToXml(view: View, all: readonly ViewSummary[] = [], indent =
   for (const m of view.modules) {
     const outs = view.connections.filter((c) => c.from === m.id);
     const tag = seq ? "Participant" : "Module";
-    const open = `${i}  <${tag}${attr("Id", m.id)}${attr("Name", m.name)}${attr("Lane", m.lane ? (laneName.get(m.lane) ?? m.lane) : undefined)}${linkAttrs(m, all)}`;
+    const open = `${i}  <${tag}${attr("Id", m.id)}${attr("Name", m.name)}${attr("Type", m.type)}${attr("Lane", m.lane ? (laneName.get(m.lane) ?? m.lane) : undefined)}${linkAttrs(m, all)}`;
     const body: string[] = [];
     if (m.description) body.push(`${i}    <Description>${esc(m.description)}</Description>`);
     for (const f of m.files ?? []) body.push(`${i}    <File${attr("Path", f)}/>`);

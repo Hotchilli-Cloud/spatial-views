@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Hotchilli-Cloud/spatial-views/main/schema/type.schema.json",
+  "title": "Spatial Views: a module type, as written in a toolbox's types list",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+      "description": "unique across toolboxes; prefix it with the toolbox id (aws-ec2, gcp-run)"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "icon": {
+      "type": "string",
+      "pattern": "^(lucide:[a-z0-9]+(-[a-z0-9]+)*|\\.\\/([A-Za-z0-9_ -]+\\/)*[A-Za-z0-9_ .-]+\\.svg|[a-z0-9]+(-[a-z0-9]+)*)$",
+      "description": "lucide:<name> (https://lucide.dev/icons), or ./icons/<file>.svg relative to this YAML file"
+    },
+    "color": {
+      "type": "string",
+      "enum": [
+        "slate",
+        "gray",
+        "blue",
+        "indigo",
+        "violet",
+        "pink",
+        "red",
+        "orange",
+        "amber",
+        "green",
+        "teal",
+        "cyan"
+      ]
+    },
+    "size": {
+      "type": "object",
+      "properties": {
+        "w": {
+          "type": "number",
+          "minimum": 60,
+          "maximum": 600
+        },
+        "h": {
+          "type": "number",
+          "minimum": 28,
+          "maximum": 400
+        }
+      },
+      "required": [
+        "w",
+        "h"
+      ],
+      "additionalProperties": false
+    },
+    "tier": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "right"
+      ]
+    },
+    "properties": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "default": "string",
+            "type": "string",
+            "enum": [
+              "string",
+              "text",
+              "number",
+              "boolean",
+              "enum",
+              "url"
+            ]
+          },
+          "default": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "additionalProperties": false
+}

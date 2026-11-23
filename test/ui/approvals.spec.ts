@@ -224,6 +224,60 @@ test.describe("Approvals", () => {
     expect(await (await page.request.get("/api/views/high-level")).json()).toEqual(was);
   });
 
+  test("a draft: one diff from base to head, its revisions, and a stale approve says reload", async ({ page }) => {
+    await reset(page);
+    const base = (await (await page.request.get("/api/views/high-level")).json()) as V;
+    const at = new Date().toISOString();
+    /** The draft as the MCP server writes it: one change (base to head), a revision per AI write. */
+    const draft = (names: string[]) => {
+      const head: V = structuredClone(base);
+      names.forEach((name, i) => head.modules.push({ id: name.toLowerCase(), name, x: 780, y: i * 100 }));
+      return {
+        id: "a_draft",
+        n: 7,
+        title: "Claude Code: amended View High Level",
+        author: "claude-code",
+        created: at,
+        status: "pending",
+        base_version: 1,
+        revisions: names.map((_, i) => ({ n: i + 1, at, by: "claude-code", summary: "1 module added", tool: "add_module" })),
+        changes: [{ id: "c1", target: "view", ref: "high-level", op: "update", before: base, after: head, tools: names.map(() => "add_module"), at }],
+      };
+    };
+    writeRepoFile(".spatial/approvals/a_draft.json", JSON.stringify(draft(["Queue", "Worker"]), null, 2));
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Approvals/ }).click();
+    await expect(page.getByRole("heading", { name: "#7 Claude Code: amended View High Level" })).toBeVisible();
+    await expect(page.getByTestId("sv-review").locator(".sv-review-head")).toContainText("from v1 · 2 revisions");
+    // One diff, decided as a whole.
+    await expect(page.getByTestId("sv-change")).toHaveCount(1);
+    await expect(page.getByTestId("sv-diff-after").locator('.sv-module[data-diff="added"]')).toHaveCount(2);
+    // The revisions, folded away until asked for.
+    const revs = page.getByTestId("sv-revisions");
+    await expect(revs.getByTestId("sv-revision").first()).toBeHidden();
+    await revs.locator("summary").click();
+    await expect(revs.getByTestId("sv-revision")).toHaveCount(2);
+    await shot(page, "approvals-draft");
+
+    // The AI amends it while the person has it open.
+    writeRepoFile(".spatial/approvals/a_draft.json", JSON.stringify(draft(["Queue", "Worker", "Cache"]), null, 2));
+    await expect(page.getByTestId("sv-approval-stale")).toHaveText(/Updated since you opened it: reload diff/, { timeout: 5000 });
+    // Still the head that was shown.
+    await expect(page.getByTestId("sv-diff-after").locator('.sv-module[data-diff="added"]')).toHaveCount(2);
+    await shot(page, "approvals-draft-stale");
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByTestId("sv-approval-status")).toHaveText("pending");
+    expect(((await (await page.request.get("/api/views/high-level")).json()) as V).modules.map((m) => m.name)).not.toContain("Queue");
+
+    await page.getByTestId("sv-approval-reload").click();
+    await expect(page.getByTestId("sv-approval-stale")).toHaveCount(0);
+    await expect(page.getByTestId("sv-diff-after").locator('.sv-module[data-diff="added"]')).toHaveCount(3);
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByTestId("sv-approval-status")).toHaveText("approved");
+    const live = (await (await page.request.get("/api/views/high-level")).json()) as V;
+    expect(live.modules.map((m) => m.name)).toEqual([...base.modules.map((m) => m.name), "Queue", "Worker", "Cache"]);
+  });
+
   test("follow mode: the canvas shows the AI's change as it happens, with a toast", async ({ page }) => {
     await reset(page);
     await writeApproval(page, "a_follow");

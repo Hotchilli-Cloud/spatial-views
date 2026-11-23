@@ -1,0 +1,95 @@
+# yaml-language-server: $schema=../schema/toolbox.schema.json
+# The Cloud toolbox: infrastructure, vendor-neutral. For one vendor's names, use the AWS or Azure toolbox.
+name: Cloud
+order: 20
+icon: lucide:cloud
+description: Vendor-neutral infrastructure - compute, storage, networking and operations.
+types:
+  - id: compute
+    name: Compute
+    description: A virtual machine or server.
+    icon: lucide:cpu
+    color: orange
+    properties:
+      - { name: size, type: string, label: Instance size }
+      - { name: os, type: enum, label: OS, options: [Linux, Windows], default: Linux }
+      - { name: count, type: number, default: 1 }
+  - id: container
+    name: Container
+    description: A containerised workload on a cluster or a container service.
+    icon: lucide:container
+    color: blue
+    properties:
+      - { name: image, type: string }
+      - { name: replicas, type: number, default: 2 }
+  - id: function
+    name: Function
+    description: Serverless code run on an event.
+    icon: lucide:square-function
+    color: orange
+    properties:
+      - { name: runtime, type: string }
+      - { name: trigger, type: string }
+      - { name: timeout, type: number, label: Timeout (s), default: 30 }
+  - id: object-storage
+    name: Object storage
+    description: Buckets of files and blobs.
+    icon: lucide:archive
+    color: green
+    properties:
+      - { name: bucket, type: string }
+      - { name: public, type: boolean, default: false }
+  - id: block-storage
+    name: Block storage
+    description: Disks attached to compute.
+    icon: lucide:hard-drive
+    color: green
+    properties:
+      - { name: size_gb, type: number, label: Size (GB), default: 100 }
+      - { name: encrypted, type: boolean, default: true }
+  - id: load-balancer
+    name: Load balancer
+    description: Spreads traffic across instances.
+    icon: lucide:scale
+    color: violet
+    properties:
+      - { name: layer, type: enum, options: [L4, L7], default: L7 }
+      - { name: public, type: boolean, default: true }
+  - id: cdn
+    name: CDN
+    description: Caches content close to people.
+    icon: lucide:earth
+    color: violet
+    properties:
+      - { name: origin, type: string }
+  - id: dns
+    name: DNS
+    description: Names to addresses.
+    icon: lucide:signpost
+    color: violet
+    properties:
+      - { name: zone, type: string }
+  - id: network
+    name: VPC/Network
+    description: A private network, its subnets and its rules.
+    icon: lucide:network
+    color: slate
+    size: { w: 180, h: 48 }
+    properties:
+      - { name: cidr, type: string, label: CIDR, default: 10.0.0.0/16 }
+      - { name: region, type: string }
+  - id: secrets
+    name: Secrets
+    description: Keys, passwords and certificates, kept safe.
+    icon: lucide:key-round
+    color: red
+    properties:
+      - { name: rotation, type: string, label: Rotation }
+  - id: monitoring
+    name: Monitoring
+    description: Logs, metrics, traces and alerts.
+    icon: lucide:activity
+    color: pink
+    properties:
+      - { name: tool, type: string }
+      - { name: alerts, type: text }

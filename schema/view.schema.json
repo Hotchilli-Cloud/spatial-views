@@ -123,6 +123,23 @@
           "lane": {
             "type": "string",
             "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "properties": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
           }
         },
         "required": [
@@ -151,6 +168,24 @@
           },
           "label": {
             "type": "string"
+          },
+          "bends": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ]
+            }
           }
         },
         "required": [
@@ -187,6 +222,9 @@
           "name"
         ]
       }
+    },
+    "auto_layout": {
+      "type": "boolean"
     },
     "draft": {
       "type": "boolean"

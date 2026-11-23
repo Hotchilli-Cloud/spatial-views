@@ -1,0 +1,9 @@
+{
+  "name": "platform-products",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": { "start": "node src/server.js" },
+  "dependencies": { "pg": "^8.13.0", "amqplib": "^0.10.4" }
+}

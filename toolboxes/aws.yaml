@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=../schema/toolbox.schema.json
+# The AWS toolbox. Icons are lucide; the official AWS icons are not bundled (their terms limit
+# redistribution). To use them, download them yourself and point each type at the SVG:
+# see "Use the official AWS or Azure icons" in the README.
+name: AWS
+order: 30
+icon: lucide:cloud-cog
+description: Amazon Web Services.
+types:
+  - { id: aws-ec2, name: EC2, description: "Virtual servers.", icon: "lucide:cpu", color: orange,
+      properties: [{ name: instance_type, type: string, label: Instance type, default: t3.medium }, { name: count, type: number, default: 1 }] }
+  - { id: aws-lambda, name: Lambda, description: "Functions run on events.", icon: "lucide:square-function", color: orange,
+      properties: [{ name: runtime, type: enum, options: [nodejs22.x, python3.13, java21, dotnet8, go (provided.al2023), Other], default: nodejs22.x }, { name: memory, type: number, label: Memory (MB), default: 512 }] }
+  - { id: aws-ecs, name: ECS, description: "Containers on Elastic Container Service.", icon: "lucide:container", color: orange,
+      properties: [{ name: launch_type, type: enum, label: Launch type, options: [Fargate, EC2], default: Fargate }, { name: desired_count, type: number, label: Tasks, default: 2 }] }
+  - { id: aws-eks, name: EKS, description: "Managed Kubernetes.", icon: "lucide:ship", color: orange,
+      properties: [{ name: version, type: string, label: Kubernetes version }, { name: node_groups, type: text, label: Node groups }] }
+  - { id: aws-s3, name: S3, description: "Object storage in buckets.", icon: "lucide:archive", color: green,
+      properties: [{ name: bucket, type: string }, { name: versioning, type: boolean, default: false }] }
+  - { id: aws-rds, name: RDS, description: "Managed relational databases.", icon: "lucide:database", color: blue,
+      properties: [{ name: engine, type: enum, options: [PostgreSQL, MySQL, MariaDB, Aurora PostgreSQL, Aurora MySQL, SQL Server, Oracle], default: PostgreSQL }, { name: multi_az, type: boolean, label: Multi-AZ, default: true }] }
+  - { id: aws-dynamodb, name: DynamoDB, description: "Key-value and document tables.", icon: "lucide:table", color: blue,
+      properties: [{ name: table, type: string }, { name: billing, type: enum, options: [On-demand, Provisioned], default: On-demand }] }
+  - { id: aws-sqs, name: SQS, description: "Message queues.", icon: "lucide:list-ordered", color: pink,
+      properties: [{ name: fifo, type: boolean, label: FIFO, default: false }, { name: dlq, type: string, label: Dead-letter queue }] }
+  - { id: aws-sns, name: SNS, description: "Pub/sub topics and notifications.", icon: "lucide:bell", color: pink,
+      properties: [{ name: topic, type: string }] }
+  - { id: aws-eventbridge, name: EventBridge, description: "Event buses, rules and schedules.", icon: "lucide:workflow", color: pink,
+      properties: [{ name: bus, type: string, default: default }, { name: rules, type: text }] }
+  - { id: aws-api-gateway, name: API Gateway, description: "Managed HTTP, REST and WebSocket APIs.", icon: "lucide:door-open", color: violet,
+      properties: [{ name: kind, type: enum, options: [HTTP, REST, WebSocket], default: HTTP }, { name: stage, type: string, default: prod }] }
+  - { id: aws-cloudfront, name: CloudFront, description: "The CDN.", icon: "lucide:earth", color: violet,
+      properties: [{ name: origin, type: string }] }
+  - { id: aws-route53, name: Route 53, description: "DNS and health checks.", icon: "lucide:signpost", color: violet,
+      properties: [{ name: zone, type: string, label: Hosted zone }] }
+  - { id: aws-cognito, name: Cognito, description: "User pools and sign-in.", icon: "lucide:shield-check", color: red,
+      properties: [{ name: user_pool, type: string, label: User pool }, { name: mfa, type: boolean, label: MFA, default: false }] }
+  - { id: aws-iam, name: IAM, description: "Roles, policies and permissions.", icon: "lucide:key-round", color: red,
+      properties: [{ name: role, type: string }, { name: policies, type: text }] }
+  - { id: aws-cloudwatch, name: CloudWatch, description: "Logs, metrics and alarms.", icon: "lucide:activity", color: pink,
+      properties: [{ name: alarms, type: text }] }
+  - { id: aws-vpc, name: VPC, description: "A virtual private cloud and its subnets.", icon: "lucide:network", color: violet,
+      properties: [{ name: cidr, type: string, label: CIDR, default: 10.0.0.0/16 }, { name: region, type: string, default: eu-west-2 }] }

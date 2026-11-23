@@ -60,7 +60,7 @@ describe("project tools", () => {
 
   it("a 0.1.0 repo with no project.json reads as a single-repo project; add_source writes .spatial/project.json", async () => {
     const name = h.root.split(/[\\/]/).pop()!;
-    expect(await h.data("get_project")).toMatchObject({ name, kind: "repo", sources: [], audits: [] });
+    expect(await h.data("get_project")).toMatchObject({ name, kind: "repo", sources: [], audits: [], spec_format: "spatial-views" });
     expect(await exists(join(h.root, ".spatial/project.json"))).toBe(false);
     await h.call("add_source", { path: join(outside, "docs") });
     const p = ProjectSchema.parse(JSON.parse(await readFile(join(h.root, ".spatial/project.json"), "utf8")));

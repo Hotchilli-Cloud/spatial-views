@@ -48,6 +48,11 @@
   --sv-lifeline: #a3a9b1;
   --sv-dep: #6a717b;
   --sv-edge: #aab0b8;
+  /* A module's outline: darker than the lines, readable on the canvas. */
+  --sv-module-border: #94a3b8;
+  /* The selected module's ring: pastel blue. */
+  --sv-select-ring: #93c5fd;
+  --sv-select-glow: rgb(147 197 253 / 0.45);
   --sv-grid: #d5d9de;
 
   --sv-toast-bg: #2b3036;
@@ -95,6 +100,9 @@
   --sv-lifeline: #59616b;
   --sv-dep: #98a0aa;
   --sv-edge: #5c646e;
+  --sv-module-border: #64748b;
+  --sv-select-ring: #93c5fd;
+  --sv-select-glow: rgb(147 197 253 / 0.3);
   --sv-grid: #2f343a;
 
   --sv-toast-bg: #e4e7eb;
@@ -180,6 +188,20 @@ body,
   padding: 2px 4px;
   font-weight: 500;
 }
+.sv-crumb button.sv-crumb-current {
+  color: inherit;
+  border-radius: 4px;
+}
+.sv-crumb button.sv-crumb-current::after {
+  content: "▾";
+  margin-left: 4px;
+  font-size: 10px;
+  opacity: 0.5;
+}
+.sv-crumb button.sv-crumb-current:hover,
+.sv-crumb button.sv-crumb-current[aria-expanded="true"] {
+  background: var(--sv-line);
+}
 .sv-crumb-sep {
   display: inline-flex;
   color: var(--sv-text-faint);
@@ -198,7 +220,18 @@ body,
   max-height: none;
   fill: none;
 }
+/* The body (or the Approvals review) and the icon bar on its right */
+.sv-main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.sv-main > :not(.sv-rbar) {
+  flex: 1;
+  min-width: 0;
+}
 .sv-body {
+  position: relative;
   flex: 1;
   display: flex;
   min-height: 0;
@@ -221,12 +254,24 @@ body,
 .sv-module {
   position: relative;
   min-width: 120px;
-  padding: 10px 14px;
-  border: 1px solid var(--sv-border-strong);
+  padding: 10px 14px 10px 18px;
+  border: 1.5px solid var(--sv-module-border);
   border-radius: 8px;
   background: var(--sv-surface);
   font-size: 14px;
   text-align: center;
+}
+/* The colour band down the left edge: the module type's colour token (slate with no type). */
+.sv-module::before {
+  content: "";
+  position: absolute;
+  top: -1.5px;
+  bottom: -1.5px;
+  left: -1.5px;
+  width: 5px;
+  border-radius: 8px 0 0 8px;
+  background: var(--tone, #64748b);
+  pointer-events: none;
 }
 .sv-link {
   position: absolute;
@@ -441,8 +486,8 @@ body,
 /* Modules: selection, Gap highlight, badges */
 .react-flow__node.selected .sv-module,
 .sv-module.is-selected {
-  border-color: var(--sv-accent-strong);
-  box-shadow: 0 0 0 2px var(--sv-accent-ring);
+  border-color: var(--sv-select-ring);
+  box-shadow: 0 0 0 3px var(--sv-select-glow);
 }
 /* A Gap's or Feature's modules: pastel blue, never gold */
 .sv-module.is-highlight {
@@ -1185,6 +1230,46 @@ body,
   color: var(--sv-text);
   border-radius: 6px;
 }
+.sv-stale {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--sv-amended-border, #c2410c);
+  background: var(--sv-amended-fill, #ffedd5);
+  color: var(--sv-diff-ink);
+  border-radius: 6px;
+}
+.sv-stale-reload {
+  font: inherit;
+  font-weight: 600;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.sv-approval-n {
+  color: var(--sv-muted, #64748b);
+  font-weight: 500;
+}
+.sv-revisions {
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+.sv-revisions summary {
+  cursor: pointer;
+  color: var(--sv-muted, #64748b);
+}
+.sv-revisions ol {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+.sv-revisions li {
+  margin: 2px 0;
+}
+.sv-revision-by {
+  font-weight: 600;
+}
 .sv-change {
   border: 1px solid var(--sv-border);
   border-radius: 8px;
@@ -1328,6 +1413,15 @@ body,
   padding: 0;
   margin: 0 0 12px;
 }
+.sv-settings .sv-settings-url {
+  width: 100%;
+  margin: 4px 0;
+}
+.sv-settings-note {
+  font-size: 12px;
+  opacity: 0.75;
+  margin: 4px 0;
+}
 .sv-settings legend {
   font-weight: 600;
   font-size: 13px;
@@ -1335,6 +1429,7 @@ body,
 }
 .sv-lane-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   font-size: 14px;
@@ -1348,10 +1443,22 @@ body,
 }
 .sv-settings label {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   font-size: 14px;
   margin: 4px 0;
+}
+.sv-settings-src {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--sv-text-soft);
+}
+.sv-settings-error {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--sv-danger);
+  overflow-wrap: anywhere;
 }
 
 /* Settings */
@@ -1381,4 +1488,877 @@ body,
 .sv-segment.is-on {
   background: var(--sv-accent-fill);
   color: var(--sv-accent-text);
+}
+/* Orthogonal edges: one solid line, one label, bends and segment grips when selected */
+.react-flow__edge .react-flow__edge-path {
+  stroke: var(--sv-edge, #64748b);
+  stroke-width: 1.5;
+}
+.react-flow__edge.selected .react-flow__edge-path,
+.react-flow__edge:focus .react-flow__edge-path {
+  stroke: #2563eb;
+  stroke-width: 2;
+}
+.sv-edge-label {
+  position: absolute;
+  padding: 1px 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  background: #fff;
+  color: #334155;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Cut short: hover for the whole label. */
+.sv-edge-label[title] {
+  pointer-events: auto;
+  cursor: default;
+}
+.sv-edge-label.is-selected {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.sv-edge-label-added {
+  border-color: var(--sv-added-border);
+}
+.sv-edge-label-amended {
+  border-color: var(--sv-amended-border);
+}
+.sv-edge-label-deleted {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+/* Above the selected edge (React Flow lifts it to z-index 1000). */
+.sv-bend,
+.sv-seg-grip {
+  z-index: 1001;
+}
+.sv-bend {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid #2563eb;
+  border-radius: 2px;
+  background: #fff;
+  cursor: move;
+  pointer-events: all;
+}
+.sv-seg-grip {
+  position: absolute;
+  border-radius: 3px;
+  background: #2563eb;
+  opacity: 0.55;
+  pointer-events: all;
+}
+.sv-seg-grip.is-h {
+  width: 18px;
+  height: 6px;
+  cursor: ns-resize;
+}
+.sv-seg-grip.is-v {
+  width: 6px;
+  height: 18px;
+  cursor: ew-resize;
+}
+.sv-seg-grip:hover {
+  opacity: 1;
+}
+
+/* Handles on all four sides: shown on hover, for drawing a connection */
+.sv-module .react-flow__handle.sv-handle {
+  width: 8px;
+  height: 8px;
+  min-width: 0;
+  min-height: 0;
+  border: 1.5px solid #fff;
+  background: #94a3b8;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.sv-module .react-flow__handle.sv-handle-target {
+  pointer-events: none;
+  visibility: hidden;
+}
+.react-flow__node:hover .sv-module .react-flow__handle.sv-handle:not(.sv-handle-target),
+.react-flow__node.selected .sv-module .react-flow__handle.sv-handle:not(.sv-handle-target),
+.react-flow.sv-connecting .sv-module .react-flow__handle.sv-handle:not(.sv-handle-target) {
+  opacity: 1;
+}
+[data-theme="dark"] .sv-edge-label,
+[data-theme="dark"] .sv-bend {
+  background: var(--sv-surface);
+  border-color: #475569;
+  color: var(--sv-text);
+}
+
+/* Colour tokens for module types (types/*.yaml color): accent, tint, border */
+.sv-tone-slate { --tone: #475569; --tone-bg: #f1f5f9; --tone-border: #cbd5e1; }
+.sv-tone-gray { --tone: #4b5563; --tone-bg: #f3f4f6; --tone-border: #d1d5db; }
+.sv-tone-blue { --tone: #2563eb; --tone-bg: #eff6ff; --tone-border: #bfdbfe; }
+.sv-tone-indigo { --tone: #4f46e5; --tone-bg: #eef2ff; --tone-border: #c7d2fe; }
+.sv-tone-violet { --tone: #7c3aed; --tone-bg: #f5f3ff; --tone-border: #ddd6fe; }
+.sv-tone-pink { --tone: #db2777; --tone-bg: #fdf2f8; --tone-border: #fbcfe8; }
+.sv-tone-red { --tone: #dc2626; --tone-bg: #fef2f2; --tone-border: #fecaca; }
+.sv-tone-orange { --tone: #ea580c; --tone-bg: #fff7ed; --tone-border: #fed7aa; }
+.sv-tone-amber { --tone: #b45309; --tone-bg: #fffbeb; --tone-border: #fde68a; }
+.sv-tone-green { --tone: #16a34a; --tone-bg: #f0fdf4; --tone-border: #bbf7d0; }
+.sv-tone-teal { --tone: #0d9488; --tone-bg: #f0fdfa; --tone-border: #99f6e4; }
+.sv-tone-cyan { --tone: #0891b2; --tone-bg: #ecfeff; --tone-border: #a5f3fc; }
+[data-theme="dark"] [class*="sv-tone-"] {
+  --tone-bg: color-mix(in srgb, var(--tone) 18%, #0f172a);
+  --tone-border: color-mix(in srgb, var(--tone) 45%, #334155);
+}
+[data-theme="dark"] .sv-tone-slate,
+[data-theme="dark"] .sv-tone-gray {
+  --tone: #94a3b8;
+}
+
+.sv-type-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--tone-bg, #f1f5f9);
+  color: var(--tone, #475569);
+}
+
+/* A module with a type: its icon, then its name, left-aligned */
+.sv-module.sv-typed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 8px 14px;
+  text-align: left;
+  box-sizing: border-box;
+}
+.sv-module.sv-typed .sv-module-name {
+  flex: 1;
+  font-weight: 500;
+}
+
+/* The Toolbox: a slim icon bar on the right of the canvas, one icon per toolbox */
+.sv-toolbar {
+  position: relative;
+  z-index: 6;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 44px;
+  padding: 8px 0;
+  box-sizing: border-box;
+  border-left: 1px solid #e5e7eb;
+  background: #fff;
+}
+.sv-toolbar-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: #4b5563;
+  cursor: pointer;
+}
+.sv-toolbar-btn:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+.sv-toolbar-btn.is-open {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
+}
+.sv-toolbar-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+/* The tooltip: the toolbox's name, to the left of its icon */
+.sv-toolbar-btn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #111827;
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease 0.25s;
+}
+.sv-toolbar-btn:hover::after {
+  opacity: 1;
+}
+.sv-toolbar-btn.is-open::after {
+  display: none;
+}
+/* The flyout: the toolbox's types, beside the bar */
+.sv-flyout {
+  position: absolute;
+  right: calc(100% + 6px);
+  width: 200px;
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+  padding: 8px 6px;
+  box-sizing: border-box;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+.sv-flyout.is-dragging {
+  opacity: 0;
+  pointer-events: none;
+}
+.sv-flyout h3 {
+  margin: 2px 6px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
+.sv-flyout ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sv-tool-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: grab;
+}
+.sv-tool-item:hover {
+  border-color: var(--tone-border);
+  background: var(--tone-bg);
+}
+.sv-tool-item:active {
+  cursor: grabbing;
+}
+/* A type's description, shown when it is clicked */
+.sv-tool-tip {
+  margin: 2px 6px 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: #6b7280;
+}
+/* A module under a doc type being dragged */
+.react-flow__node.sv-drop-target .sv-module {
+  outline: 2px dashed #2563eb;
+  outline-offset: 3px;
+}
+[data-theme="dark"] .sv-toolbar,
+[data-theme="dark"] .sv-flyout {
+  background: var(--sv-surface);
+  border-color: #334155;
+}
+[data-theme="dark"] .sv-toolbar-btn {
+  color: #cbd5e1;
+}
+[data-theme="dark"] .sv-toolbar-btn:hover {
+  background: #334155;
+  color: #f8fafc;
+}
+[data-theme="dark"] .sv-toolbar-btn.is-open {
+  background: #1e3a8a;
+  border-color: #1d4ed8;
+  color: #dbeafe;
+}
+
+/* Alignment guides while dragging */
+.sv-guide {
+  position: absolute;
+  border: 0 dashed #f43f5e;
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* The Properties panel, on the right */
+/* Over the canvas, sliding out from the right, just left of the Toolbox bar (44px) */
+.sv-props {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 44px;
+  z-index: 5;
+  width: 300px;
+  border-left: 1px solid #e5e7eb;
+  background: #fff;
+  box-shadow: -8px 0 24px rgba(15, 23, 42, 0.08);
+  overflow-y: auto;
+  padding: 12px 14px 20px;
+  box-sizing: border-box;
+  font-size: 13px;
+  animation: sv-props-in 0.16s ease-out;
+}
+/* It comes out from behind the Toolbox bar (z-index 6) */
+@keyframes sv-props-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sv-props {
+    animation: none;
+  }
+}
+.sv-props-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sv-props-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-props-sub {
+  margin: 0 0 10px;
+  color: #6b7280;
+}
+.sv-props-section {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+}
+.sv-props-section h3 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
+.sv-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 9px;
+}
+.sv-field > span {
+  font-size: 12px;
+  color: #4b5563;
+}
+.sv-field input,
+.sv-field select,
+.sv-field textarea,
+.sv-props-row input,
+.sv-props-row select {
+  font: inherit;
+  padding: 5px 7px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  min-width: 0;
+}
+.sv-field textarea {
+  resize: vertical;
+}
+.sv-field input:focus,
+.sv-field select:focus,
+.sv-field textarea:focus {
+  outline: 2px solid rgb(37 99 235 / 0.3);
+  border-color: #2563eb;
+}
+.sv-field-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.sv-props-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sv-props-row input,
+.sv-props-row select {
+  flex: 1;
+}
+.sv-props-list {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.sv-props-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+.sv-props-list code,
+.sv-props-list .sv-link-btn {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.sv-link-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: #2563eb;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.sv-props-foot {
+  margin-top: 16px;
+}
+.sv-btn-danger {
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+[data-theme="dark"] .sv-props {
+  background: var(--sv-surface);
+  border-color: #334155;
+}
+[data-theme="dark"] .sv-field input,
+[data-theme="dark"] .sv-field select,
+[data-theme="dark"] .sv-field textarea,
+[data-theme="dark"] .sv-props-row input,
+[data-theme="dark"] .sv-props-row select {
+  background: var(--sv-bg);
+  border-color: #475569;
+}
+[data-theme="dark"] .sv-props-section {
+  border-color: #334155;
+}
+.sv-align {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+/* The save model: human edits are a draft until Save. */
+.sv-save {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 12px;
+}
+/* No layout shift: the header stays the same height with or without Save. */
+.sv-save .sv-btn {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+.sv-save-note {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sv-amended-border);
+}
+.sv-save-note::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sv-conflict {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 8px 12px;
+  border: 2px solid var(--sv-amended-border);
+  border-radius: 8px;
+  background: var(--sv-bg, #fff);
+  font-size: 14px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  width: max-content;
+}
+.sv-conflict .sv-btn {
+  white-space: nowrap;
+}
+
+/* History: a View's versions, newest first. */
+.sv-versions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sv-version {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  border-radius: 6px;
+  padding: 2px 4px;
+}
+.sv-version.is-active {
+  background: var(--sv-amended-fill);
+  box-shadow: inset 2px 0 0 var(--sv-amended-border);
+}
+.sv-version-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 4px;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sv-version-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sv-version-sum {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-version-name {
+  width: 140px;
+  margin-top: 6px;
+}
+.sv-version-act {
+  margin-top: 6px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.sv-version:hover .sv-version-act,
+.sv-version-act:focus-visible {
+  opacity: 1;
+}
+
+/* The icon bar on the right (Settings, Properties, Project), collapsible; its panels slide out to its left */
+.sv-rbar {
+  width: 44px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 0;
+  border-left: 1px solid var(--sv-line);
+  background: var(--sv-surface);
+  box-sizing: border-box;
+}
+.sv-rbar.is-collapsed {
+  width: 18px;
+  padding: 8px 0;
+}
+.sv-rbar.is-collapsed .sv-rbar-btn {
+  width: 18px;
+  border-radius: 0;
+}
+.sv-rbar-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: #475569;
+  cursor: pointer;
+}
+.sv-rbar-btn:hover {
+  background: #e2e8f0;
+  color: var(--sv-text);
+}
+.sv-rbar-btn.is-on {
+  background: #dbeafe;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+.sv-rbar-sep {
+  width: 22px;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--sv-line);
+}
+.sv-rbar-fill {
+  flex: 1;
+}
+[data-theme="dark"] .sv-rbar-btn {
+  color: #94a3b8;
+}
+[data-theme="dark"] .sv-rbar-btn:hover {
+  background: #334155;
+  color: var(--sv-text);
+}
+[data-theme="dark"] .sv-rbar-btn.is-on {
+  background: #1e3a8a;
+  border-color: #3b82f6;
+  color: #dbeafe;
+}
+@keyframes sv-slide-out {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+.sv-body > .sv-props:not(.is-closed),
+.sv-project {
+  animation: sv-slide-out 0.16s ease-out;
+}
+
+/* The Project panel: folders of docs and diagrams */
+.sv-project {
+  width: 300px;
+  flex: none;
+  border-left: 1px solid var(--sv-line);
+  background: var(--sv-bg);
+  overflow-y: auto;
+  padding: 12px 10px 20px;
+  box-sizing: border-box;
+  font-size: 13px;
+  color: var(--sv-text);
+}
+.sv-project .sv-props-head h2 {
+  flex: 1;
+}
+.sv-tree-folder {
+  margin-top: 6px;
+}
+.sv-tree-folder-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+}
+.sv-tree-folder-head h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+  cursor: default;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-tree-twist {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #64748b;
+  cursor: pointer;
+}
+.sv-tree-twist svg {
+  transition: transform 0.12s;
+}
+.sv-tree-twist.is-open svg {
+  transform: rotate(90deg);
+}
+.sv-count-muted {
+  color: #94a3b8;
+  font-size: 12px;
+  min-width: 12px;
+  text-align: right;
+}
+.sv-tree-add,
+.sv-tree-more {
+  opacity: 0;
+}
+.sv-tree-folder-head:hover .sv-tree-add,
+.sv-tree-item:hover .sv-tree-more,
+.sv-tree-add:focus-visible,
+.sv-tree-more:focus-visible {
+  opacity: 1;
+}
+.sv-tree-items {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 18px;
+}
+.sv-tree-item {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+.sv-tree-item:hover {
+  background: #f1f5f9;
+}
+.sv-tree-item.is-active {
+  background: #eff6ff;
+}
+.sv-tree-item.is-active .sv-tree-open {
+  color: #1d4ed8;
+}
+.sv-tree-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sv-tree-open > span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-tree-open svg {
+  flex: none;
+  color: #64748b;
+}
+.sv-tree-type {
+  flex: none;
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid var(--sv-line);
+  border-radius: 4px;
+  color: #64748b;
+  font-size: 11px;
+}
+.sv-tree-item.is-deleted .sv-tree-open {
+  color: #64748b;
+  cursor: default;
+}
+.sv-tree-input {
+  flex: 1;
+  min-width: 0;
+  margin: 2px 0;
+  padding: 3px 6px;
+  border: 1px solid #93c5fd;
+  border-radius: 4px;
+  font: inherit;
+  background: var(--sv-bg);
+  color: var(--sv-text);
+}
+.sv-tree-new-folder {
+  padding-left: 24px;
+}
+[data-theme="dark"] .sv-tree-item:hover {
+  background: #1e293b;
+}
+[data-theme="dark"] .sv-tree-item.is-active {
+  background: #1e3a8a;
+}
+[data-theme="dark"] .sv-tree-item.is-active .sv-tree-open {
+  color: #dbeafe;
+}
+
+/* A project doc open beside the canvas: markdown and its preview */
+.sv-doc-editor {
+  width: 46%;
+  min-width: 380px;
+  max-width: 900px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--sv-line);
+  background: var(--sv-bg);
+  color: var(--sv-text);
+}
+.sv-doc-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--sv-line);
+}
+.sv-doc-editor-head h2 {
+  margin: 0;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-doc-editor-head .sv-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-doc-editor-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.sv-doc-source {
+  resize: none;
+  border: 0;
+  border-right: 1px solid var(--sv-line);
+  padding: 14px;
+  font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--sv-surface);
+  color: var(--sv-text);
+  outline: none;
+}
+.sv-doc-preview {
+  overflow: auto;
+  padding: 4px 18px 18px;
+}
+/* OpenSpec: a change's files under its id */
+.sv-tree-group {
+  padding: 6px 6px 2px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+.sv-settings .sv-settings-row select {
+  margin-left: auto;
+}
+.sv-tree-item.is-grouped {
+  margin-left: 12px;
 }

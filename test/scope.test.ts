@@ -24,6 +24,13 @@ const ARGS: Record<string, Record<string, unknown>> = {
   remove: { view: "x" },
   link_module: { module: "x", view: "y" },
   unlink_module: { module: "x" },
+  layout_view: { view: "x" },
+  get_version: { view: "x", n: 1 },
+  restore_version: { view: "x", n: 1 },
+  name_version: { view: "x", name: "x" },
+  create_type: { name: "x" },
+  create_toolbox: { name: "x" },
+  create_doc: { type: "prd" },
   add_file_pointer: { module: "x", path: "/etc/passwd" },
   set_lanes: { view: "x", lanes: [] },
   assign_lane: { module: "x", lane: "" },
@@ -209,9 +216,9 @@ describe("projects", () => {
     expect((await g.call("create_project", { name: "shop" })).isError).toBe(true);
   });
 
-  it("the home folder is SPATIAL_VIEWS_HOME, else ~/.spatial-views", () => {
+  it("the home folder is SPATIAL_VIEWS_HOME, else ~/SpatialViews", () => {
     expect(homeDir({ SPATIAL_VIEWS_HOME: "/tmp/svh" })).toBe("/tmp/svh");
-    expect(homeDir({})).toMatch(/[\\/]\.spatial-views$/);
+    expect(homeDir({})).toMatch(/[\\/]SpatialViews$/);
   });
 
   it("a single-repo project (init, 0.1.0 .spatial/) still works, and refuses paths outside the repo", async () => {

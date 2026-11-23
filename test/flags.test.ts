@@ -40,7 +40,7 @@ describe("the experimental flag", () => {
   });
 
   it("without it, the Skills have no Gap Skills, no work split and no drift Gaps, and their steps run 1, 2, 3", async () => {
-    expect(skillNames(false)).toEqual(["draw-system", "pre-audit", "update-state", "post-audit"]);
+    expect(skillNames(false)).toEqual(["draw-system", "pre-audit", "update-state", "post-audit", "check-ui"]);
     const off = Object.fromEntries((await readSkills(skillsDir, false)).map((s) => [s.name, s]));
     for (const s of Object.values(off)) {
       for (const t of ["set_lanes", "assign_lane", "create_gap", "update_gap", "list_gaps", "<!--", "description_experimental"])
@@ -51,13 +51,16 @@ describe("the experimental flag", () => {
       const nums = [...steps.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
       expect(nums, s.name).toEqual(nums.map((_, i) => i + 1));
     }
-    expect(off["pre-audit"]!.body).toContain("Report drift only");
+    // pre-audit draws the System Overview, the Sub Views, and pins the docs: nothing else.
+    const pre = off["pre-audit"]!.body;
+    for (const t of ["`update_module`", "`create_view`", "Sub View", "`pin`", "`record_audit`", "`list_types`"]) expect(pre, t).toContain(t);
+    for (const t of ["save_report", "suggest_sources", "add_message", "onboarding", "kind: \"sequence\""]) expect(pre, t).not.toContain(t);
     // With the flag, the full Skills come back as written.
     const on = Object.fromEntries((await readSkills(skillsDir, true)).map((s) => [s.name, s]));
     expect(on["pre-audit"]!.body).toContain("`set_lanes`");
     expect(on["pre-audit"]!.description).toContain("swim lanes");
     expect(on["post-audit"]!.body).toContain("`create_gap`");
-    expect(on["pre-audit"]!.body).not.toContain("Report drift only");
+    expect(on["pre-audit"]!.body).toContain("`suggest_sources`");
   });
 
   it("keeps a plain Skill as it is", () => {
@@ -95,13 +98,14 @@ describe("an audit that changed nothing makes no Approval", () => {
     expect((await h.data("list_approvals", {})).length).toBe(0);
   });
 
-  it("a report after real changes waits in the same Approval as them", async () => {
+  it("after real changes, the changes wait in an Approval; the new report goes straight to reports/", async () => {
     h = await harness({ approvals: true, experimental: false });
     await h.call("add_module", { view: "High Level", name: "Queue" });
     const r = await h.call("save_report", { name: "changes-2026-11-22", markdown: "# Changes\n" });
-    expect(r.text).toContain("pending in Approvals");
+    expect(r.isError).toBe(false);
+    expect(await readFile(join(h.spatial.dataDir, "reports", "changes-2026-11-22.md"), "utf8")).toContain("# Changes");
+    // The View's change waits, and so does the report's pin on that approved View (one draft each).
     const list = await new ApprovalStore(h.spatial.dataDir).list();
-    expect(list).toHaveLength(1);
-    expect(list[0]!.changes.map((c) => c.target).sort()).toEqual(["doc", "pins", "view"]);
+    expect(list.map((p) => p.changes.map((c) => c.target)).flat().sort()).toEqual(["pins", "view"]);
   });
 });

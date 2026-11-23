@@ -1,6 +1,12 @@
+import { loadToolbox, loadTypes, userToolboxDir } from "./types.js";
+import { ensureHome } from "./home.js";
+import { openFolder as systemOpenFolder } from "./open-folder.js";
+import { createDoc } from "./newdoc.js";
+import { layoutView, typeLayout } from "./layout.js";
 import { flags } from "./flags.js";
+import { folderId, newDoc, newView, placeItem, projectTree, renameDoc, restoreItem, saveFolders } from "./tree.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { z, ZodError } from "zod";
 import { trailTo } from "./context.js";
 import { docSources, draftViewFromDoc, importDocs, mermaidBlocks, walkMarkdown } from "./docs.js";
@@ -16,19 +22,36 @@ import {
   readSettings,
   summarizeApproval,
   writeSettings,
+  StaleError,
 } from "./approvals.js";
-import { resolveDocPath } from "./project.js";
+import { docExists, readDoc, resolveDocPath } from "./project.js";
 import { DecisionSchema, GapStateSchema, PinSchema, SettingsSchema, ViewSchema } from "./schema.js";
 import { Session } from "./home.js";
 import { NoProjectError } from "./scope.js";
+import { readStorageConfig, storageInfo, StorageKindSchema, writeStorageConfig, type StorageKind } from "./storage/config.js";
 import { NotFoundError, Spatial } from "./storage.js";
-import type { SpatialEvent, ViewWatcher } from "./watch.js";
+import { readOpen } from "./storage/local.js";
+import type { EventSourceLike } from "./storage/events.js";
+import type { SpatialEvent } from "./watch.js";
 
+/** A project's live changes (ProjectEvents, or a ViewWatcher over its folder). */
+export type Watcher = Pick<EventSourceLike, "subscribe" | "close">;
 /** Makes the watcher for a project's data, when the canvas switches project. */
-export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
+export type WatcherFactory = (spatial: Spatial) => Watcher;
+
+/** Settings → Storage: where the choice is saved, and which backend is running now. */
+export interface StorageApi {
+  /** The home folder (its config.json holds the choice). Without it, the storage routes answer 404. */
+  home?: string;
+  env?: NodeJS.ProcessEnv;
+  /** The backend this process opened. */
+  running?: StorageKind;
+}
 
 /**
  * The canvas's local HTTP API over the active project (127.0.0.1 only):
+ *   GET  /api/storage            {kind, from, where, url_set, running}: the saved choice (never the URL)
+ *   PUT  /api/storage            {kind: folder | postgres, url?}: save it (used from the next start)
  *   GET  /api/projects           {projects, active}: every project, and the active one's slug
  *   POST /api/projects           create a project ({name}) and switch to it
  *   POST /api/projects/use       switch project ({project}: slug or name)
@@ -37,6 +60,16 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *   GET  /api/views/:id          one View (JSON)
  *   PUT  /api/views/:id          save a View
  *   GET  /api/home               {view_id}: the View the project always opens on (root_view_id, else System Overview)
+ *   GET  /api/toolbox            the toolboxes: {toolboxes: [{id, name, icon, enabled, types, docs}], types, docs, errors}
+ *   POST /api/toolbox/open-folder open the user's toolboxes folder (~/SpatialViews/toolboxes) in the file manager: {dir}
+ *   POST /api/docs/new           a doc from a doc type's template, pinned ({type, view_id, module_id?, title?})
+ *   GET  /api/views/:id/versions        the history, newest first ({n, at, by, name?, note?, summary})
+ *   GET  /api/views/:id/versions/:n     one version, with its data (read only)
+ *   POST /api/views/:id/versions/:n/restore   write it as a new version ({note?})
+ *   PUT  /api/views/:id/versions[/:n]   name it ({name}; null clears); no n: snapshot the View as it is now
+ *   /api/doc-versions[/:n][/restore]?path=   the same for a doc
+ *   POST /api/views/:id/layout   Tidy layout: lay the View out ({direction?: right | down, sizes?: {id: {w, h}}, view?, save?});
+ *                                `view` lays out that draft instead of the stored View; `save: false` returns it unsaved
  *   GET  /api/open               the View open_view asked for, with its breadcrumb trail
  *   GET  /api/trail?view=        the breadcrumb trail from the top View down to a View
  *   GET  /api/gaps               every Gap (states follow their OpenSpec change)
@@ -46,15 +79,26 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  *   POST /api/pins               add a pin; POST /api/pins/remove removes one
  *   GET  /api/docs               doc sources, their .md files, and OpenSpec specs and changes
  *   GET  /api/doc?path=          one .md file, with its Mermaid blocks
+ *   GET  /api/project-doc?path=  one of the project's own docs (the Project panel's editor): {path, text}
+ *   PUT  /api/doc?path=          save a doc ({text}); a new version
+ *   POST /api/doc/delete         delete a doc ({path}); kept in its versions, so it can be restored
+ *   POST /api/doc/rename         rename a doc ({path, title}): its first heading
+ *   GET  /api/tree               the Project panel: folders, docs and Views in them, deleted items, doc types
+ *   PUT  /api/tree/folders       the folders, in order ({folders: [{id?, name}]}; no id: a new folder)
+ *   POST /api/tree/place         put a doc or View in a folder ({kind, ref, folder})
+ *   POST /api/tree/new-doc       a doc from a doc type's template ({type, title?, folder?})
+ *   POST /api/tree/new-view      an empty View ({name?, folder?})
+ *   POST /api/tree/restore       restore a deleted doc or View from its newest version ({kind, ref})
+ *   POST /api/views/:id/delete   delete a View; kept in its versions, so it can be restored
  *   GET  /api/openspec/changes/:id   a change: proposal, tasks, design and delta specs
  *   POST /api/import             import a docs folder ({path})
  *   POST /api/draft-view         a draft View from a Mermaid flowchart ({path, index})
- *   GET  /api/settings           {ai_changes: approval | direct, follow}; PUT changes them
+ *   GET  /api/settings           {ai_changes: approval | direct, follow, disabled_toolboxes}; PUT changes them
  *   GET  /api/approvals          approval summaries, newest first
  *   GET  /api/approvals/:id      one approval, every change with its before and after
  *   POST /api/approvals/:id/changes/:cid   {decision: approved | denied | null}
- *   POST /api/approvals/:id/approve        apply every change not denied, atomically ({note})
- *   POST /api/approvals/:id/deny           discard it ({note})
+ *   POST /api/approvals/:id/approve        apply the head, atomically, as a new version ({note, rev}; 409 if amended since rev)
+ *   POST /api/approvals/:id/deny           discard the draft; the live content stays ({note})
  *   GET  /api/events             Server-Sent Events, one per change in the project's data, from
  *                                MCP or anyone: `view`, `gap` and `approval` ({id, removed}),
  *                                `pins`, `settings`, `open_view` (open_view asked to show a View),
@@ -67,14 +111,19 @@ export type WatcherFactory = (spatial: Spatial) => ViewWatcher;
  * Only requests addressed to this machine are answered (a Host check against
  * DNS rebinding), and writes must be JSON (so another site's page can't post here).
  */
-export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher | WatcherFactory) {
+export interface ApiOptions {
+  /** Opens a folder in the file manager (Settings, "Open toolboxes folder"). Default: the system's. */
+  openFolder?: (dir: string) => Promise<void>;
+}
+
+export function createApiHandler(target: Spatial | Session, watch?: Watcher | WatcherFactory, opts: StorageApi & ApiOptions = {}) {
   const session = target instanceof Session ? target : Session.fixed(target);
   // Live events come from the active project's watcher; switching project swaps it.
   const listeners = new Set<(name: string, data: unknown) => void>();
   const emit = (name: string, data: unknown) => listeners.forEach((fn) => fn(name, data));
-  let watcher: ViewWatcher | null = null;
+  let watcher: Watcher | null = null;
   let off: (() => void) | null = null;
-  const attach = (w: ViewWatcher | null) => {
+  const attach = (w: Watcher | null) => {
     off?.();
     watcher = w;
     // `open` is EventSource's own connection event, so open_view requests go out as `open_view`.
@@ -119,8 +168,25 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
     }
     const route = `${req.method} ${path}`;
     try {
+      // ---- Storage (Settings → Storage; works with no project active)
+      if ((route === "GET /api/storage" || route === "PUT /api/storage") && opts.home) {
+        if (route === "PUT /api/storage") {
+          const body = z.object({ kind: StorageKindSchema, url: z.string().optional() }).strict().parse(await readJson(req));
+          await writeStorageConfig(opts.home, body);
+        }
+        const info = storageInfo(await readStorageConfig(opts.home, opts.env ?? process.env));
+        return send(200, { ...info, ...(opts.running ? { running: opts.running } : {}) }), true;
+      }
+
       // ---- Projects (work with no project active)
       if (route === "GET /api/flags") return send(200, flags()), true;
+      // The user's toolboxes folder (~/SpatialViews/toolboxes): made if missing, opened in the file manager.
+      if (route === "POST /api/toolbox/open-folder") {
+        const dir = userToolboxDir(session.home.dir);
+        await ensureHome(session.home.dir);
+        await (opts.openFolder ?? systemOpenFolder)(dir);
+        return send(200, { dir }), true;
+      }
       if (route === "GET /api/projects") {
         const projects = await session.list();
         return send(200, { projects, active: projects.find((p) => p.active)?.slug ?? null }), true;
@@ -139,7 +205,7 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
       // Everything else is the active project's.
       const spatial = session.spatial;
       const store = spatial.views;
-      const approvals = new ApprovalStore(spatial.dataDir);
+      const approvals = new ApprovalStore(spatial);
       if (route === "GET /api/project") return send(200, await session.current.info()), true;
 
       // Where the project opens: always its root View (never the last one saved or opened).
@@ -149,8 +215,7 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
       }
 
       if (route === "GET /api/open") {
-        const raw = await readFile(spatial.openFile, "utf8").catch(() => null);
-        const want = raw ? (JSON.parse(raw) as { view_id?: string; at?: string }) : {};
+        const want = await readOpen(spatial.localDir);
         if (!want.view_id || !(await store.has(want.view_id))) return send(404, { error: "nothing to open" }), true;
         return send(200, { view_id: want.view_id, at: want.at, trail: trailTo(await store.listViews(), want.view_id, (await session.current.landing())?.id) }), true;
       }
@@ -162,10 +227,10 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
       }
 
       // ---- Settings and approvals
-      if (route === "GET /api/settings") return send(200, await readSettings(spatial.dataDir)), true;
+      if (route === "GET /api/settings") return send(200, await readSettings(spatial)), true;
       if (route === "PUT /api/settings") {
         const patch = SettingsSchema.partial().strict().parse(await readJson(req));
-        return send(200, await writeSettings(spatial.dataDir, patch)), true;
+        return send(200, await writeSettings(spatial, patch)), true;
       }
       if (route === "GET /api/approvals") return send(200, (await approvals.list()).map(summarizeApproval)), true;
       const prM = /^(GET|POST) \/api\/approvals\/([^/]+)(?:\/(approve|deny)|\/changes\/([^/]+))?$/.exec(route);
@@ -178,9 +243,15 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
           return send(200, await decideChange(approvals, id, decodeURIComponent(changeId), decision)), true;
         }
         if (method === "POST" && action) {
-          const { note } = z.object({ note: z.string().optional() }).parse(await readJson(req));
-          const p = action === "approve" ? await approveItem(spatial, approvals, id, note) : await denyItem(approvals, id, note);
-          return send(200, p), true;
+          // rev: how many revisions the person saw; approve refuses (409) if the AI amended it since.
+          const { note, rev } = z.object({ note: z.string().optional(), rev: z.number().int().nonnegative().optional() }).parse(await readJson(req));
+          try {
+            const p = action === "approve" ? await approveItem(spatial, approvals, id, note, rev) : await denyItem(approvals, id, note);
+            return send(200, p), true;
+          } catch (err) {
+            if (err instanceof StaleError) return send(409, { error: err.message, stale: true, rev: err.rev }), true;
+            throw err;
+          }
         }
         return send(405, { error: "method not allowed" }), true;
       }
@@ -220,9 +291,8 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
         const doc = await resolveDocPath(spatial, pin.path);
         pin.path = doc.rel;
         if (route.endsWith("/remove")) return send(200, { removed: await spatial.pins.remove(pin) }), true;
-        const real = doc.source ? doc.abs : (await resolveDocPath(spatial, await resolveChangePath(spatial.root, pin.path))).abs;
-        if (!(await stat(real).catch(() => null)))
-          throw new UserError(`${pin.path} does not exist`);
+        const real = doc.source || doc.report ? doc : await resolveDocPath(spatial, await resolveChangePath(spatial.root, pin.path));
+        if (!(await docExists(spatial, real))) throw new UserError(`${pin.path} does not exist`);
         return send(200, { added: await spatial.pins.add(pin) }), true;
       }
 
@@ -247,11 +317,65 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
         const rel = doc.source ? doc.rel : await resolveChangePath(spatial.root, doc.rel);
         if (!rel.toLowerCase().endsWith(".md") || rel.startsWith(".spatial-local/"))
           throw new UserError("only .md docs are served");
-        const text = await readFile(doc.source ? doc.abs : (await resolveDocPath(spatial, rel)).abs, "utf8").catch(() => {
-          throw new NotFoundError(`no doc ${rel}`);
-        });
+        const text = await readDoc(spatial, doc.source || doc.report ? doc : await resolveDocPath(spatial, rel));
+        if (text === null) throw new NotFoundError(`no doc ${rel}`);
         const mermaid = mermaidBlocks(text).map(({ index, title, flowchart }) => ({ index, title, flowchart }));
         return send(200, { path: rel, text, mermaid }), true;
+      }
+      if (route === "GET /api/project-doc") {
+        const path = spatial.docs.rel(url.searchParams.get("path") ?? "");
+        const text = await spatial.docs.liveRead(path);
+        if (text === null) throw new NotFoundError(`no doc ${path}`);
+        return send(200, { path, text }), true;
+      }
+      if (route === "PUT /api/doc") {
+        const { text } = z.object({ text: z.string().max(2_000_000) }).parse(await readJson(req));
+        const path = spatial.docs.rel(url.searchParams.get("path") ?? "");
+        if ((await spatial.docs.liveRead(path)) === null) throw new NotFoundError(`no doc ${path}`);
+        return send(200, { path: await spatial.docs.write(path, text) }), true;
+      }
+      if (route === "POST /api/doc/delete") {
+        const { path: p } = z.object({ path: z.string().min(1) }).parse(await readJson(req));
+        return send(200, { path: await spatial.docs.remove(p) }), true;
+      }
+      if (route === "POST /api/doc/rename") {
+        const b = z.object({ path: z.string().min(1), title: z.string().min(1).max(200) }).parse(await readJson(req));
+        return send(200, { path: await renameDoc(spatial, b.path, b.title) }), true;
+      }
+      // ---- The Project panel
+      if (route === "GET /api/tree") return send(200, await projectTree(spatial)), true;
+      if (route === "PUT /api/tree/folders") {
+        const b = z.object({ folders: z.array(z.object({ id: z.string().min(1).optional(), name: z.string().min(1).max(60) })) }).parse(await readJson(req));
+        const taken = b.folders.flatMap((f) => (f.id ? [{ id: f.id, name: f.name }] : []));
+        const out: { id: string; name: string }[] = [];
+        for (const f of b.folders) {
+          const id = f.id ?? folderId(f.name, [...taken, ...out]);
+          out.push({ id, name: f.name });
+        }
+        return send(200, await saveFolders(spatial, out)), true;
+      }
+      if (route === "POST /api/tree/place") {
+        const b = z.object({ kind: z.enum(["doc", "view"]), ref: z.string().min(1), folder: z.string().min(1) }).parse(await readJson(req));
+        await placeItem(spatial, b.kind, b.kind === "doc" ? spatial.docs.rel(b.ref) : b.ref, b.folder);
+        return send(200, { ok: true }), true;
+      }
+      if (route === "POST /api/tree/new-doc") {
+        const b = z.object({ type: z.string().min(1), title: z.string().max(200).optional(), folder: z.string().optional() }).parse(await readJson(req));
+        return send(201, await newDoc(spatial, b)), true;
+      }
+      if (route === "POST /api/tree/new-view") {
+        const b = z.object({ name: z.string().max(200).optional(), folder: z.string().optional() }).parse(await readJson(req));
+        return send(201, await newView(spatial, b)), true;
+      }
+      if (route === "POST /api/tree/restore") {
+        const b = z.object({ kind: z.enum(["doc", "view"]), ref: z.string().min(1) }).parse(await readJson(req));
+        await restoreItem(spatial, b.kind, b.ref);
+        return send(200, { ok: true }), true;
+      }
+      const delM = /^POST \/api\/views\/([^/]+)\/delete$/.exec(route);
+      if (delM) {
+        await store.delete(decodeURIComponent(delM[1]!));
+        return send(200, { ok: true }), true;
       }
       const chM = /^GET \/api\/openspec\/changes\/([^/]+)$/.exec(route);
       if (chM) {
@@ -268,7 +392,66 @@ export function createApiHandler(target: Spatial | Session, watch?: ViewWatcher 
         return send(200, await draftViewFromDoc(spatial, b.path, b.index)), true;
       }
 
+      // ---- The toolboxes (toolboxes/*.yaml: built-in, user, project)
+      if (route === "GET /api/toolbox") return send(200, await loadToolbox(spatial.dataDir, { user: userToolboxDir(session.home.dir) })), true;
+      if (route === "POST /api/docs/new") {
+        const b = z
+          .object({ type: z.string().min(1), view_id: z.string().optional(), module_id: z.string().optional(), title: z.string().optional() })
+          .parse(await readJson(req));
+        const view = b.view_id ? await spatial.views.get(b.view_id) : undefined;
+        const module = b.module_id ? view?.modules.find((m) => m.id === b.module_id) : undefined;
+        if (b.module_id && !module) throw new NotFoundError(`no module ${b.module_id} on ${b.view_id}`);
+        return send(201, await createDoc(spatial, { dirs: { user: userToolboxDir(session.home.dir) }, type: b.type, ...(b.title ? { title: b.title } : {}), ...(view ? { view } : {}), ...(module ? { module } : {}) })), true;
+      }
+
+      // ---- Versions (Views and Docs): read, name, restore (restore writes a new version)
+      const vm = /^\/api\/(?:views\/([^/]+)\/versions|doc-versions)(?:\/(\d+))?(?:\/(restore))?$/.exec(path);
+      if (vm) {
+        const n = vm[2] ? Number(vm[2]) : undefined;
+        const isView = vm[1] !== undefined;
+        const of = isView ? decodeURIComponent(vm[1]!) : spatial.docs.rel(url.searchParams.get("path") ?? "");
+        if (isView && !(await store.has(of)) && !(await store.versions.latest(of))) throw new NotFoundError(`no View ${of}`);
+        const versions = isView ? store.versions : spatial.docs.history;
+        if (req.method === "GET" && n === undefined && !vm[3]) return send(200, await versions.history(of)), true;
+        if (req.method === "GET" && n !== undefined && !vm[3]) return send(200, await versions.get(of, n)), true;
+        if (req.method === "POST" && n !== undefined && vm[3]) {
+          const { note } = z.object({ note: z.string().optional() }).parse(await readJson(req));
+          if (isView) return send(200, await store.restore(of, n, note ? { note } : {})), true;
+          await spatial.docs.restore(of, n, note ? { note } : {});
+          return send(200, { path: of, restored_from: n }), true;
+        }
+        if (req.method === "PUT" && !vm[3]) {
+          const { name } = z.object({ name: z.string().max(120).nullable() }).parse(await readJson(req));
+          const v = isView ? await store.nameVersion(of, name, n) : await spatial.docs.nameVersion(of, name, n);
+          const { data: _d, ...head } = v;
+          return send(200, head), true;
+        }
+        return send(405, { error: "method not allowed" }), true;
+      }
+
       // ---- Views
+      // Tidy layout (a person asked): lay out the whole View on the server, where ELK runs.
+      const lm = /^POST \/api\/views\/([^/]+)\/layout$/.exec(route);
+      if (lm) {
+        const b = z
+          .object({
+            direction: z.enum(["right", "down"]).optional(),
+            sizes: z.record(z.string(), z.object({ w: z.number().positive(), h: z.number().positive() })).optional(),
+            // The canvas lays out its unsaved draft and keeps the result as a draft too.
+            view: ViewSchema.optional(),
+            save: z.boolean().optional(),
+          })
+          .parse(await readJson(req));
+        const id = decodeURIComponent(lm[1]!);
+        if (b.view && b.view.id !== id) return send(400, { error: "view id does not match the path" }), true;
+        const v = b.view ?? (await store.get(id));
+        if (v.kind === "sequence") return send(400, { error: "a sequence View is laid out already" }), true;
+        // The types give each module its tier (its row) and send externals to the side; measured sizes win.
+        const hints = typeLayout(v, await loadTypes(spatial.dataDir, { user: userToolboxDir(session.home.dir) }));
+        const laid = await layoutView(v, { ...hints, ...(b.direction ? { direction: b.direction } : {}), ...(b.sizes ? { sizes: b.sizes } : {}) });
+        if (b.save === false) return send(200, { ...laid, auto_layout: true }), true;
+        return send(200, await store.save({ ...laid, auto_layout: true })), true;
+      }
       const m = /^\/api\/views(?:\/([^/]+))?$/.exec(path);
       if (!m) return send(404, { error: "not found" }), true;
       const id = m[1] ? decodeURIComponent(m[1]) : undefined;

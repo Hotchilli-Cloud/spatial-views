@@ -6,10 +6,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { globalHarness } from "./mcp-helpers.js";
 
 /**
- * `pre-audit shop examples/shop/api`: only the api is given. suggest_sources
- * on it must find web (a base URL) and worker (a queue name) with their
- * folders, and never the decoys, which sit both next to the shop and, here,
- * right next to the api. Nothing inside a decoy may be read, stat'ed or listed.
+ * `pre-audit platform examples/platform/api`: only the API gateway is given.
+ * suggest_sources on it must find frontend, auth, products and pricing (base
+ * URLs) with their folders, and never the decoys, which sit both next to the
+ * platform and, here, right next to the api. Nothing inside a decoy may be read,
+ * stat'ed or listed.
  */
 
 const touched = vi.hoisted(() => [] as string[]);
@@ -29,6 +30,7 @@ const DECOYS = ["other-billing", "other-notes"];
 let h: Awaited<ReturnType<typeof globalHarness>>;
 let disk: string;
 let shop: string;
+const REPOS = ["frontend", "api", "auth", "products", "pricing"];
 let suggestions: { name: string; evidence: { file: string; line: number; text: string }[]; candidate_paths: string[] }[];
 
 const git = (cwd: string, ...args: string[]) =>
@@ -36,13 +38,13 @@ const git = (cwd: string, ...args: string[]) =>
 
 beforeAll(async () => {
   disk = mkdtempSync(join(tmpdir(), "sv-suggest-"));
-  shop = join(disk, "shop");
-  cpSync(join(EXAMPLES, "shop"), shop, { recursive: true });
+  shop = join(disk, "platform");
+  cpSync(join(EXAMPLES, "platform"), shop, { recursive: true });
   for (const d of DECOYS) {
     cpSync(join(EXAMPLES, d), join(disk, d), { recursive: true });
     cpSync(join(EXAMPLES, d), join(shop, d), { recursive: true });
   }
-  for (const r of ["api", "web", "worker"]) {
+  for (const r of REPOS) {
     git(join(shop, r), "init", "-q");
     git(join(shop, r), "add", ".");
     git(join(shop, r), "commit", "-qm", "initial");
@@ -55,25 +57,24 @@ afterAll(async () => {
   rmSync(disk, { recursive: true, force: true });
 });
 
-describe("pre-audit shop examples/shop/api: suggest_sources", () => {
+describe("pre-audit platform examples/platform/api: suggest_sources", () => {
   it("refuses with no project, and for a folder that is not a source", async () => {
-    expect((await h.call("suggest_sources", { source_id: join(shop, "web") })).text).toBe("pick a project: list_projects, then use_project");
-    await h.data("create_project", { name: "shop" });
+    expect((await h.call("suggest_sources", { source_id: join(shop, "frontend") })).text).toBe("pick a project: list_projects, then use_project");
+    await h.data("create_project", { name: "platform" });
     await h.data("add_source", { path: join(shop, "api") });
-    const r = await h.call("suggest_sources", { source_id: join(shop, "web") });
+    const r = await h.call("suggest_sources", { source_id: join(shop, "frontend") });
     expect(r.isError).toBe(true);
-    expect(r.text).toMatch(/is not a source of shop\. Allowed: api \(/);
+    expect(r.text).toMatch(/is not a source of platform\. Allowed: api \(/);
   });
 
-  it("suggests web (a base URL) and worker (a queue name), with their folders", async () => {
+  it("suggests frontend, auth, products and pricing (base URLs), with their folders", async () => {
     suggestions = await h.data("suggest_sources", { source_id: "api" });
     const withFolder = suggestions.filter((s) => s.candidate_paths.length);
-    expect(withFolder.map((s) => s.name)).toEqual(["web", "worker"]);
+    expect(withFolder.map((s) => s.name).sort()).toEqual(["auth", "frontend", "pricing", "products"]);
     const by = Object.fromEntries(suggestions.map((s) => [s.name, s]));
-    expect(by.web!.candidate_paths).toEqual([join(shop, "web")]);
-    expect(by.worker!.candidate_paths).toEqual([join(shop, "worker")]);
-    expect(by.web!.evidence).toContainEqual({ file: "src/server.js", line: 6, text: 'const WEB_URL = process.env.WEB_URL ?? "http://web:8080";' });
-    expect(by.worker!.evidence).toContainEqual(expect.objectContaining({ file: "src/bus.js", text: expect.stringContaining('"worker.orders"') }));
+    for (const n of ["frontend", "auth", "products", "pricing"]) expect(by[n]!.candidate_paths).toEqual([join(shop, n)]);
+    expect(by.auth!.evidence).toContainEqual({ file: "src/server.js", line: 9, text: 'const AUTH_URL = process.env.AUTH_URL ?? "http://auth:4001";' });
+    expect(by.frontend!.evidence).toContainEqual(expect.objectContaining({ file: "src/server.js", text: expect.stringContaining("http://frontend:8080") }));
   });
 
   it("never suggests a decoy, the api itself, or infrastructure", () => {
@@ -88,7 +89,7 @@ describe("pre-audit shop examples/shop/api: suggest_sources", () => {
 
   it("once added, the suggested folders are sources and are not suggested again", async () => {
     for (const s of suggestions.filter((x) => x.candidate_paths.length)) await h.data("add_source", { path: s.candidate_paths[0] });
-    expect((await h.data("list_sources")).map((s: { id: string }) => s.id)).toEqual(["api", "web", "worker"]);
+    expect((await h.data("list_sources")).map((s: { id: string }) => s.id).sort()).toEqual(["api", "auth", "frontend", "pricing", "products"]);
     const again = await h.data("suggest_sources", { source_id: "api" });
     expect(again.filter((s: { candidate_paths: string[] }) => s.candidate_paths.length)).toEqual([]);
   });

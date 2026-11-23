@@ -10,50 +10,13 @@ You own this space. Build on top of Spatial Views.
 
 ```
 community/
-├── toolbox-modules/    # Custom toolbox items (YAML)
 ├── mcp-tools/          # Custom MCP server extensions (JS)
 └── themes/             # Custom themes (CSS/JSON)
 ```
 
-## Adding Custom Toolbox Modules
+## Toolboxes
 
-Create a YAML file in `toolbox-modules/`:
-
-```yaml
-# community/toolbox-modules/aws-services.yaml
-name: "AWS Services"
-categories:
-  - name: "Compute"
-    modules:
-      - name: "Lambda"
-        techType: "lambda"
-        icon: "Zap"
-        defaultColor: "#ff9900"
-        properties:
-          - name: "runtime"
-            type: "select"
-            options: ["python3.11", "nodejs18.x", "go1.x"]
-          - name: "memory"
-            type: "number"
-            label: "Memory (MB)"
-
-      - name: "ECS Service"
-        techType: "ecs"
-        icon: "Server"
-        defaultColor: "#ff9900"
-
-  - name: "Storage"
-    modules:
-      - name: "S3 Bucket"
-        techType: "s3"
-        icon: "Database"
-        defaultColor: "#569a31"
-
-      - name: "DynamoDB"
-        techType: "dynamodb"
-        icon: "Table"
-        defaultColor: "#4053d6"
-```
+Toolboxes have moved to `toolboxes/*.yaml`. Your own go in `~/SpatialViews/toolboxes/` or a project's `toolboxes/` folder; `npx spatial-views toolbox new <name>` scaffolds one. See the README's "Toolboxes" section, and [CONTRIBUTING.md](../CONTRIBUTING.md#add-a-toolbox) to send one upstream.
 
 ## Adding Custom MCP Tools
 
