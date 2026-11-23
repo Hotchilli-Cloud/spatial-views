@@ -106,13 +106,14 @@ test.describe("Properties panel", () => {
     await reset(page);
     await page.getByTestId("sv-edge-label").click({ force: true }).catch(() => undefined);
     const path = page.locator('.react-flow__edge[data-id="c3"] path.react-flow__edge-path');
-    const mid = await path.evaluate((el: SVGPathElement) => {
-      const p = el.getPointAtLength(el.getTotalLength() / 2);
+    // A quarter of the way along: the label sits mid-segment, so keep clear of it.
+    const at = await path.evaluate((el: SVGPathElement) => {
+      const p = el.getPointAtLength(el.getTotalLength() / 4);
       const m = el.getScreenCTM()!;
       return { x: p.x * m.a + m.e, y: p.y * m.d + m.f };
     });
-    await page.mouse.dblclick(mid.x, mid.y); // a bend
-    await page.mouse.click(mid.x, mid.y);
+    await page.mouse.dblclick(at.x, at.y); // a bend
+    await page.mouse.click(at.x, at.y);
     await expect(panel(page).getByRole("heading", { name: "Connection" })).toBeVisible();
     await expect(panel(page)).toContainText("API Gateway → Orders");
     await page.getByTestId("sv-prop-label").fill("orders API");
