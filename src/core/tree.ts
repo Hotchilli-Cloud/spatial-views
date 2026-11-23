@@ -16,6 +16,8 @@ import { NotFoundError, type Spatial } from "./storage.js";
 export interface TreeFolder {
   id: string;
   name: string;
+  /** The folder it sits in (none, or one no longer listed: at the top). */
+  parent?: string;
   /** OpenSpec's Specs and Changes: they follow openspec/, so they can't be renamed, dropped or added to by hand. */
   fixed?: boolean;
 }
@@ -30,6 +32,10 @@ export interface TreeItem {
   doc_type?: string;
   /** OpenSpec: the change a file belongs to (its proposal, tasks, design and delta specs are listed under it). */
   group?: string;
+  /** A View's Sub Views: the Views its modules link to (the Diagrams panel's tree). */
+  links?: string[];
+  /** A View's type (high-level, sub-view...). */
+  view_type?: string;
 }
 
 export type SpecFormat = Settings["spec_format"];
@@ -99,6 +105,13 @@ function defaultFolder(item: Omit<TreeItem, "folder">, view: View | undefined, f
 /** Docs the Project panel lists: the project's own .md files (not its reports). */
 const listed = (path: string) => !path.startsWith("reports/") && !path.startsWith(".spatial/");
 
+/** Is a doc one the project's spec format lists? OpenSpec specs and changes only in OpenSpec; PRDs, MDDs and Gaps only in Spatial Views Spec. */
+export function inFormat(path: string, format: SpecFormat, types: readonly DocType[]): boolean {
+  const openspec = /^openspec\/(specs|changes)\//.test(path);
+  if (format === "openspec") return openspec || !["prd", "mdd", "gap"].includes(docTypeOf(path, types)?.id ?? "");
+  return !openspec;
+}
+
 export async function projectTree(spatial: Spatial): Promise<ProjectTree> {
   const settings = await readSettings(spatial);
   const format = settings.spec_format;
@@ -115,6 +128,8 @@ export async function projectTree(spatial: Spatial): Promise<ProjectTree> {
   const items: TreeItem[] = [];
   const docs = (await spatial.storage.listIds("doc", spatial.ref.project)).filter(listed);
   for (const path of docs) {
+    // The spec format filters the specs: Spatial Views Spec lists PRDs, MDDs and Gaps, OpenSpec its Specs and Changes.
+    if (!inFormat(path, format, types)) continue;
     // OpenSpec files: specs by capability, a change's files under the change; archived changes are left out.
     if (path.startsWith("openspec/changes/archive/")) continue;
     const at = path.startsWith("openspec/") ? openspecPlace(path) : null;
@@ -134,7 +149,8 @@ export async function projectTree(spatial: Spatial): Promise<ProjectTree> {
   }
   const views = await spatial.views.listViews();
   for (const v of views) {
-    const base = { kind: "view" as const, ref: v.id, name: v.name };
+    const links = [...new Set(v.modules.flatMap((m) => (m.linked_view_id && m.linked_view_id !== v.id ? [m.linked_view_id] : [])))];
+    const base = { kind: "view" as const, ref: v.id, name: v.name, view_type: v.type, ...(links.length ? { links } : {}) };
     items.push({ ...base, folder: where(base, v) });
   }
 
@@ -142,7 +158,7 @@ export async function projectTree(spatial: Spatial): Promise<ProjectTree> {
   const deleted: TreeItem[] = [];
   const liveDocs = new Set(docs);
   for (const path of await spatial.docs.history.objects()) {
-    if (liveDocs.has(path) || !listed(path)) continue;
+    if (liveDocs.has(path) || !listed(path) || !inFormat(path, format, types)) continue;
     const last = await spatial.docs.history.latest(path);
     const base = { kind: "doc" as const, ref: path, name: docTitle(path, last?.data ?? null) };
     deleted.push({ ...base, folder: where(base) });
@@ -176,12 +192,21 @@ export async function saveFolders(spatial: Spatial, all: TreeFolder[]): Promise<
     if (ids.has(f.id)) throw new UserError(`two folders with the id ${f.id}`);
     ids.add(f.id);
   }
+  const byId = new Map(next.map((f) => [f.id, f]));
+  for (const f of next) {
+    if (!f.parent) continue;
+    if (isFixed(f.parent)) throw new UserError("Specs and Changes follow openspec/: they can't hold folders");
+    if (!byId.has(f.parent)) throw new UserError(`${f.name} is in a folder that isn't there: ${f.parent}`);
+    // Never inside itself, however deep.
+    for (let at: string | undefined = f.parent, n = 0; at; at = byId.get(at)?.parent, n++)
+      if (at === f.id || n > next.length) throw new UserError(`${f.name} can't go inside itself`);
+  }
   const tree = await projectTree(spatial);
   const dropped = tree.folders.filter((f) => !f.fixed && !ids.has(f.id));
   for (const f of dropped)
     if (tree.items.some((i) => i.folder === f.id)) throw new UserError(`${f.name} isn't empty: move or delete what's in it first`);
   const s = await readSettings(spatial);
-  const folders = next.map((f) => ({ id: f.id, name: f.name.trim() }));
+  const folders = next.map((f) => ({ id: f.id, name: f.name.trim(), ...(f.parent ? { parent: f.parent } : {}) }));
   await writeSettings(spatial, { tree: { ...s.tree, folders } });
   return folders;
 }

@@ -257,14 +257,22 @@ export class ViewStore extends JsonDir<View> {
 
   /**
    * Delete a View (the Project panel's Delete). It is kept as a version first
-   * (when the newest version isn't it already), so it can be restored.
+   * (when the newest version isn't it already), so it can be restored. Modules
+   * in other Views that link to it lose the link, each as a new version of
+   * its View, in the same write.
    */
   async delete(id: string, by?: string): Promise<void> {
     const cur = await this.liveGet(this.check(id));
     const who = by || this.actor();
+    const linking = (await this.liveAll()).filter((v) => v.id !== id && v.modules.some((m) => m.linked_view_id === id));
     await withVersion(this.ref.storage, async () => {
       const keep = await this.versions.op(id, cur, { by: who, note: "deleted" });
-      return [...(keep ? [keep] : []), { op: "delete", kind: "view", project: this.ref.project, id } as Op];
+      const unlink: Op[] = [];
+      for (const v of linking) {
+        const next = { ...v, modules: v.modules.map((m) => (m.linked_view_id === id ? (({ linked_view_id: _drop, ...rest }) => rest)(m) : m)) };
+        unlink.push(...(await this.ops(v.id, next, undefined, { by: who, note: `link to ${cur.name} removed (deleted)` })));
+      }
+      return [...(keep ? [keep] : []), { op: "delete", kind: "view", project: this.ref.project, id } as Op, ...unlink];
     }, who);
   }
 

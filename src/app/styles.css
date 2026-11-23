@@ -2362,3 +2362,92 @@ body,
 .sv-tree-item.is-grouped {
   margin-left: 12px;
 }
+
+/* Diagrams: the Views as a tree by link; Docs: the search box. */
+.sv-diagram-tree {
+  padding: 0;
+}
+.sv-tree-folder .sv-diagram-tree {
+  padding-left: 8px;
+}
+.sv-tree-twist-gap {
+  flex: none;
+  width: 20px;
+}
+.sv-tree-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--sv-line);
+  border-radius: 6px;
+  color: #64748b;
+}
+.sv-tree-search:focus-within {
+  border-color: #93c5fd;
+}
+.sv-tree-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: var(--sv-text);
+}
+.sv-tree-none {
+  margin: 8px 6px;
+}
+
+/* The trees: folders within folders, keyboard focus, drag and drop. */
+.sv-tree-root {
+  outline: none;
+  min-height: 40px;
+  /* Empty space at the bottom: drop a folder there to move it to the top. */
+  padding-bottom: 28px;
+  border-radius: 6px;
+}
+.sv-tree-root.is-drop {
+  box-shadow: inset 0 0 0 1px #93c5fd;
+}
+.sv-tree-children {
+  padding-left: 18px;
+}
+.sv-tree-children > .sv-tree-items {
+  padding-left: 0;
+}
+.sv-tree-children .sv-tree-folder {
+  margin-top: 0;
+}
+.sv-tree-folder-head {
+  border-radius: 6px;
+  min-width: 0;
+}
+.sv-tree-folder-head h3.is-sub {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: inherit;
+}
+.sv-tree-folder-icon {
+  flex: none;
+  color: #64748b;
+}
+.sv-tree-folder-head.is-drop {
+  background: #dbeafe;
+}
+.sv-tree-folder-head.is-dragging,
+.sv-tree-item[draggable="true"]:active {
+  opacity: 0.6;
+}
+[data-tree-row]:focus {
+  outline: none;
+}
+[data-tree-row]:focus-visible {
+  box-shadow: inset 0 0 0 2px #93c5fd;
+}
+[data-theme="dark"] .sv-tree-folder-head.is-drop {
+  background: #1e3a8a;
+}

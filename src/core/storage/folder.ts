@@ -408,6 +408,8 @@ export class FolderStore implements Storage {
       { type: "settings", dir: dataDir, match: only("settings.json", "settings") },
       { type: "project", dir: dataDir, match: only("project.json", project) },
       { type: "report", dir: join(dataDir, "reports"), match: (f) => (f.endsWith(".md") ? f.slice(0, -3) : null) },
+      // Docs live in the repo, anywhere: every write keeps a version, so a doc's versions folder changes with it.
+      { type: "doc", dir: join(dataDir, "doc-versions"), match: docVersionsId },
     ];
   }
 
@@ -463,5 +465,14 @@ async function lockFile(file: string): Promise<string> {
       else if (n > 400) throw new Error(`${file} is locked by another process`);
       else await new Promise((r) => setTimeout(r, 5 + Math.random() * 10));
     }
+  }
+}
+
+/** A doc's path from its versions folder's name (doc-versions/<encoded path>/). */
+function docVersionsId(name: string): string | null {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return null;
   }
 }

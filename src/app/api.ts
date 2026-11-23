@@ -53,6 +53,7 @@ export interface ChangeDoc extends Omit<ChangeEntry, "progress"> {
 export interface TreeFolder {
   id: string;
   name: string;
+  parent?: string;
   fixed?: boolean;
 }
 export interface TreeItem {
@@ -62,6 +63,9 @@ export interface TreeItem {
   folder: string;
   doc_type?: string;
   group?: string;
+  /** A View's Sub Views (the Views its modules link to), and its type. */
+  links?: string[];
+  view_type?: string;
 }
 export interface ProjectTree {
   spec_format: "spatial-views" | "openspec";
@@ -148,7 +152,7 @@ export const api = {
 
   /** The Project panel: folders, docs and Views, deleted items, and the doc types. */
   tree: () => fetch("/api/tree").then((r) => json<ProjectTree>(r)),
-  saveFolders: (folders: { id?: string; name: string }[]) => send("PUT", "/api/tree/folders", { folders }).then((r) => json<TreeFolder[]>(r)),
+  saveFolders: (folders: { id?: string; name: string; parent?: string }[]) => send("PUT", "/api/tree/folders", { folders }).then((r) => json<TreeFolder[]>(r)),
   place: (kind: "doc" | "view", ref: string, folder: string) => send("POST", "/api/tree/place", { kind, ref, folder }).then((r) => json<{ ok: true }>(r)),
   newTreeDoc: (type: string, folder?: string, title?: string) =>
     send("POST", "/api/tree/new-doc", { type, ...(folder ? { folder } : {}), ...(title ? { title } : {}) }).then((r) => json<TreeItem>(r)),
