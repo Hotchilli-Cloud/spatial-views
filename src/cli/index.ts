@@ -7,6 +7,9 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createServer } from "../mcp/server.js";
 import { createApiHandler } from "../core/api.js";
 import { homeDir, prepareHome, Session } from "../core/home.js";
+import { homedir } from "node:os";
+import { doctor } from "../core/doctor.js";
+import { portError, resolveLaunch } from "../core/launch.js";
 import { findWindowsHome, IDES, setup, type Ide } from "../core/setup.js";
 import { FolderStore } from "../core/storage/folder.js";
 import { ProjectEvents } from "../core/storage/events.js";
@@ -27,6 +30,9 @@ Usage:
                                Claude Code and Windsurf (the WSL form when in WSL), and the Skills
                                to ~/.claude/skills (--cursor / --claude / --windsurf for some;
                                --force replaces; --dry-run shows what it would write)
+  npx spatial-views doctor     start each spatial-views entry in the IDE configs exactly as written,
+                               run MCP initialize and tools/list, and print OK or the fix.
+                               Exits non-zero on any failure (--timeout <seconds>, default 60)
   npx spatial-views            open the canvas on http://127.0.0.1:4317: your projects, or the repo
                                in --dir (or here, when it has .spatial/)
   npx spatial-views mcp        run the MCP server on stdio. --global: no project until use_project
@@ -169,8 +175,8 @@ function runApp(port: number, session: Session, label: string, storage: Storage)
       res.writeHead(404).end("not found");
     }
   });
-  server.on("error", (err) => {
-    console.error(`Spatial Views could not start on port ${port}: ${err.message}`);
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    console.error(portError(port, err));
     exitNow(1);
   });
   server.listen(port, "127.0.0.1", () => {
@@ -183,16 +189,26 @@ const dirAt = args.indexOf("--dir");
 const dirGiven = dirAt >= 0 && !!args[dirAt + 1];
 const root = resolve(dirGiven ? args[dirAt + 1]! : process.cwd());
 const self = fileURLToPath(import.meta.url);
-// Run through npx: write npx into the config. Run from a clone: write this file's path.
-const launch = /[\\/](_npx|node_modules)[\\/]/.test(self) ? ["npx", "-y", "spatial-views"] : ["node", self];
+// What an IDE runs, absolute: cmd /c npx on Windows, else node plus this file or npx-cli.js.
+const resolved = resolveLaunch({ platform: process.platform, execPath: process.execPath, cli: self });
+const launch = resolved.argv;
 // A leaked parent IPC channel (see exitNow) must not reach anything we start.
 delete process.env.NODE_CHANNEL_FD;
 delete process.env.NODE_CHANNEL_SERIALIZATION_MODE;
 
+/** The commands; anything else as the first word is an error, not the canvas. */
+const COMMANDS = ["setup", "doctor", "mcp", "init", "schema", "skills", "toolbox", "migrate"];
+
 /** Run the command. "stay" means it serves (canvas, MCP) and ends itself; else exit when done. */
 async function main(): Promise<"stay" | void> {
   // Move an old ~/.spatial-views to ~/SpatialViews, and make the toolboxes folder (README, example) on first run.
-  const usesHome = !["--help", "-h", "--version"].some((f) => args.includes(f)) && !["init", "setup", "skills", "schema"].includes(args[0] ?? "");
+  const cmd = args[0] && !args[0].startsWith("-") ? args[0] : undefined;
+  if (cmd && !COMMANDS.includes(cmd)) {
+    console.error(`spatial-views: unknown command "${cmd}". Commands: ${COMMANDS.join(", ")}. See spatial-views --help`);
+    process.exitCode = 2;
+    return;
+  }
+  const usesHome = !["--help", "-h", "--version"].some((f) => args.includes(f)) && !["init", "setup", "doctor", "skills", "schema"].includes(cmd ?? "");
   if (usesHome) await prepareHome();
   if (args.includes("--help") || args.includes("-h")) {
     console.log(HELP);
@@ -216,6 +232,7 @@ async function main(): Promise<"stay" | void> {
     const log = await setup({
       launch,
       ides: pick.length ? pick : (IDES as Ide[]),
+      env: resolved.env,
       wsl,
       windowsHome: wsl ? await findWindowsHome() : null,
       skillsDir: fileURLToPath(new URL("../../skills/", import.meta.url)),
@@ -223,6 +240,20 @@ async function main(): Promise<"stay" | void> {
       dryRun: args.includes("--dry-run"),
     });
     console.log(log.join("\n"));
+  } else if (args[0] === "doctor") {
+    const pick = IDES.filter((i) => args.includes(`--${i}`));
+    const wsl = detectWsl();
+    const t = args.indexOf("--timeout");
+    const secs = t >= 0 ? Number(args[t + 1]) : 60;
+    const r = await doctor({
+      ides: pick.length ? pick : IDES,
+      home: homedir(),
+      wsl,
+      windowsHome: wsl ? await findWindowsHome() : null,
+      timeoutMs: (Number.isFinite(secs) && secs > 0 ? secs : 60) * 1000,
+    });
+    console.log(r.lines.join("\n"));
+    process.exitCode = r.ok ? 0 : 1;
   } else if (args[0] === "skills") {
     // For this repo: rebuild skills/cursor and skills/windsurf from skills/claude.
     for (const f of await writeGenerated(fileURLToPath(new URL("../../skills/", import.meta.url)))) console.log(`wrote skills/${f}`);

@@ -12,10 +12,27 @@ It comes from the [Spatial Context paper](https://spatialthinking.ai/spatial-con
 
 ```bash
 npx spatial-views setup  # once: the MCP server for Cursor, Claude Code and Windsurf, globally
+npx spatial-views doctor # check that each editor can start it
 npx spatial-views        # the canvas on http://127.0.0.1:4317
 ```
 
 Install once, then point the AI at a project, not your whole disk. It starts with no projects. A project lists the folders it may read (its sources), and the server reads nothing else. The exact MCP config for each editor is in [docs/install.md](docs/install.md). To try it, use [examples/platform](examples/platform): five repos (Frontend, API, Auth, Products, Pricing) and a PRD and an SDD for each. For a single repo that uses OpenSpec, see [examples/shop-openspec](examples/shop-openspec).
+
+## Install
+
+Node 20 or later. Run `setup` once where Node is, restart the editor, then run `doctor`. It starts each entry exactly as the editor would and prints OK, or what failed and the fix. Every entry uses absolute paths, so run `setup --force` again after you move a clone or change the node version.
+
+**Windows (PowerShell).** `npx spatial-views setup`. It writes `"command": "cmd", "args": ["/c", "npx", "-y", "spatial-views", "mcp", "--global"]`, because an editor can't start a bare `npx` (it is a `.cmd`). From a clone, it writes the absolute `node.exe` and CLI path instead. Projects live in `%USERPROFILE%\SpatialViews`.
+
+**Windows with WSL.** Run `npx spatial-views setup` inside WSL. Cursor and Windsurf get two entries in `%USERPROFILE%\.cursor\mcp.json` (and Windsurf's):
+- `spatial-views` is for **WSL Remote mode** (a WSL folder). The editor starts the server inside WSL, so the entry is the absolute Linux node path. The `wsl` form fails there with `spawn wsl EACCES`.
+- `spatial-views-win` is for a **plain Windows folder** with Node only in WSL. It runs the same command through `wsl bash -lc`.
+
+Cursor also gets `spatial-views` in the WSL-side `~/.cursor/mcp.json`, which it reads in WSL Remote mode. Turn on the one that matches how you open the folder, under Cursor Settings → MCP. Source paths work in either spelling: `c:\git\api` and `/mnt/c/git/api` are the same source. If setup can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\you`. If the repo is not in the default distro, add `"-d", "<distro>"` before `"bash"`.
+
+**macOS.** `npx spatial-views setup`. GUI apps don't get your shell's PATH, so the entry is the absolute node path (Homebrew or nvm, as found from the node you ran) and sets `PATH` to that node's folder.
+
+**Linux.** `npx spatial-views setup`. It writes the same absolute node path form as macOS.
 
 ## Three commands
 
@@ -169,20 +186,7 @@ Gaps, Features, the lasso (Make Gap, Make Feature) and the work-split and drift-
 
 ## Troubleshooting
 
-**Cursor on WSL.** When Cursor on Windows is connected to WSL, it starts MCP servers on the Windows side, so the `spatial-views` tools never show up. Run `npx spatial-views setup` inside WSL: it detects WSL and writes the Windows-side `%USERPROFILE%\.cursor\mcp.json` (and Windsurf's) in this form:
-
-```json
-{
-  "mcpServers": {
-    "spatial-views": {
-      "command": "wsl",
-      "args": ["bash", "-lc", "npx -y spatial-views mcp --global"]
-    }
-  }
-}
-```
-
-If it can't find your Windows profile, set `SPATIAL_VIEWS_WIN_HOME=C:\Users\you` and run it again. Then enable the server under Cursor Settings → MCP. If your repo is not in the default WSL distro, add `"-d", "<distro>"` before `"bash"`. If the tools still do not show up, the agent should stop and say so. It should not write its own MCP client.
+**The tools don't show up.** Run `npx spatial-views doctor`. It exits non-zero on any failure and prints a one-line fix. If the tools still do not show up, the agent should stop and say so. It should not write its own MCP client.
 
 ## Develop
 

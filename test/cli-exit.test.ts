@@ -61,3 +61,26 @@ describe("the CLI exits cleanly", () => {
     }, 30_000);
   }
 });
+
+describe("unknown commands and a busy port", () => {
+  it("an unknown command is an error (exit 2) that names the commands, not the canvas", async () => {
+    const r = await run(["stup"], false);
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/unknown command "stup"/);
+    expect(r.err).toMatch(/setup, doctor/);
+  }, 30_000);
+
+  it("a port in use says so, and the port to try", async () => {
+    const { createServer } = await import("node:net");
+    const busy = createServer();
+    await new Promise<void>((ok) => busy.listen(0, "127.0.0.1", ok));
+    const port = (busy.address() as { port: number }).port;
+    try {
+      const r = await run(["--port", String(port)], false);
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(new RegExp(`port ${port} is in use[\\s\\S]*--port ${port + 1}`));
+    } finally {
+      busy.close();
+    }
+  }, 30_000);
+});
