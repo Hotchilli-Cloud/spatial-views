@@ -44,6 +44,12 @@ After `setup`, in Cursor, Claude Code or Windsurf:
 
 Every Skill starts with `list_projects`, then `use_project`. Sources are only ever read, and the server refuses any path outside them (symlinks and `..` included), saying which sources are allowed. A doc in a source is pinned as `<source_id>:<path>`, for example `docs:prd.md`.
 
+## Projects
+
+A project is a name and its sources: the repos, docs and diagram folders it may read. The AI makes one with `create_project` and `add_source` (`pre-audit` does both), or you make one on the canvas and choose it in the project selector. Opening a project lands on its System Overview.
+
+The bar on the right has Settings, Home (the System Overview), **Diagrams** (the project's Views as a tree), **Docs** (its docs as a tree) and Properties. **Settings → Project → Spec format** picks the docs it uses: Spatial Views Spec (PRD, MDD, Gap and plain docs; the default) or OpenSpec (its specs and changes).
+
 ## How it works
 
 The AI draws the system as Views (System Overview, then Repo and Sub-views), and pins your existing specs and docs to it. You and the AI edit the same picture, live. Double-click a module to drill down; the breadcrumbs take you back up.
@@ -118,16 +124,17 @@ An icon path is relative to the YAML file and stays inside its folder. The SVG i
 
 **Layout.** When the AI draws a View, it is laid out as it grows, as an architect draws it: top down, one row per module type's `tier` (users, frontend, gateway, API, services side by side, workers and queues, data at the bottom), externals in a column on the right, evenly spaced, with orthogonal lines that leave from the bottom and enter from the top (MCP `layout: auto`, the default; `layout: keep` moves nothing). Once you move anything, the positions are yours: the AI then only places the modules it adds. **Tidy layout** (in the canvas controls, or `layout_view` when you ask the AI) lays out the whole View; Ctrl+Z puts it back.
 
+**Saving and versions.** Your edits on the canvas are a local draft until you press Save (Ctrl/Cmd+S) or Discard. AI changes save at once, or wait in Approvals. Every save writes a version of the View or Doc: look at an old one, compare it, name it or restore it from Version history (click the View's name in the breadcrumb).
+
 **Approvals.** Approvals are only for changes to content a person has approved. A new project, or a View or Doc the AI makes (pre-audit drawing a new project, a new Sub View), is written directly with no Approval, and so is every AI change to it until a person approves it (a save on the canvas, or an approved Approval). An audit that changes nothing makes no Approval. By default AI changes to approved content need approval (Settings: "AI changes need approval", or "Apply directly" for the M0 behaviour). Each such MCP write lands at once in **Approvals** as a pending draft of that View or Doc, e.g. "#12 Cursor: amended View Checkout"; there is no send step. A pending Approval is a draft the AI keeps amending: a later write to the same View or Doc, from any agent run, folds into THAT Approval as a new revision instead of opening another. Each holds its base (the last approved version), its head (the latest draft) and its revisions (when, by whom, what changed); the review shows one diff, base to head, with the revisions in a list you can open. If the AI amends it while you have it open, the screen says "Updated since you opened it: reload diff", and Approve, which applies the head you saw as a new version, refuses until you reload. Deny discards the draft and keeps the base. The canvas follows the AI and shows each change as it lands: new in green, amended in amber, deleted in red, faded and struck through. Open an item to see the before and after of each View (side by side or overlaid; click an amber module to see what changed) and each doc as a coloured text diff. Approve or Deny it all at once, or change by change.
 
 Badges on each module show its specs (S), docs (D) and history (H). Click one to read it beside the canvas, with Mermaid diagrams drawn. A Mermaid flowchart in any doc becomes a draft View in one click.
 
 ## Data
 
-Projects live in your `SpatialViews` folder, which is visible and easy to find: `C:\Users\<you>\SpatialViews` on Windows, `/Users/<you>/SpatialViews` on a Mac, `~/SpatialViews` on Linux and WSL. Set `SPATIAL_VIEWS_HOME` to move it. Before 0.3 the home folder was the hidden `~/.spatial-views`: on first run it is moved to `~/SpatialViews` automatically, unless `SPATIAL_VIEWS_HOME` is set or a `~/SpatialViews` folder is already there (then the old folder is left alone and a note says so). The data is plain JSON that diffs cleanly:
+Projects live in your `SpatialViews` folder, which is visible and easy to find: `C:\Users\<you>\SpatialViews` on Windows, `/Users/<you>/SpatialViews` on a Mac, `~/SpatialViews` on Linux and WSL. Set `SPATIAL_VIEWS_HOME` to move it. In earlier builds the home folder was the hidden `~/.spatial-views`: on first run it is moved to `~/SpatialViews` automatically, unless `SPATIAL_VIEWS_HOME` is set or a `~/SpatialViews` folder is already there (then the old folder is left alone and a note says so). The data is plain JSON that diffs cleanly:
 
 - `toolboxes/*.yaml`: your toolboxes, with a `README.md`.
-
 - `projects.json`: the projects.
 - `projects/<slug>/project.json`: the project's sources (repos, docs and diagram folders, Windows or POSIX paths) and its audits.
 - `projects/<slug>/views/<id>.json`: one file per View.
@@ -138,7 +145,7 @@ Projects live in your `SpatialViews` folder, which is visible and easy to find: 
 - `projects/<slug>/approvals/<id>.json`: a pending AI draft of one View or Doc in this project `{id, n, title, author, created, status: pending | approved | denied, base_version, revisions[{n, at, by, summary, tool}], changes[]}`: its one change holds the base (`before`) and the head (`after`).
 - `projects/<slug>/settings.json`: `ai_changes` (`approval` or `direct`), `follow` and `keep_versions` (unset: keep every version).
 - `projects/<slug>/doc-versions/<path>/<n>.json`: every saved version of a doc the tools wrote.
-- `projects/<slug>/toolboxes/<id>.json`: the project's toolboxes.
+- `projects/<slug>/toolboxes/<id>.yaml`: the project's toolboxes.
 
 **One repo on its own.** `npx spatial-views init` in a repo makes it a single-repo project, with its data in the repo's `.spatial/` as in 0.1.0.
 
@@ -146,12 +153,9 @@ JSON Schemas are in [`schema/`](schema). The AI gets XML by default; pass `forma
 
 ## Storage
 
-Storage: folder for one person, Postgres for teams.
+Storage is a folder: the files above in `~/SpatialViews`, with live updates from the file system. There is nothing to set up.
 
-- **Folder** (the default): the files above, with live updates from the file system.
-- **Postgres**: the same objects, one row each, in tables `projects`, `views`, `view_versions`, `gaps`, `docs`, `doc_versions`, `approvals`, `pins`, `settings`, `toolboxes` and `reports` (each with `id`, `project_id`, a `data` jsonb column holding exactly what the file holds, `version`, `updated_at` and `updated_by`). Every canvas and MCP server on the same database stays in sync through `LISTEN`/`NOTIFY`, and a save made from a stale version is refused. The schema is plain SQL in [`migrations/postgres/`](migrations/postgres), applied on connect.
-
-Pick one in Settings → Storage, or with `SPATIAL_VIEWS_STORAGE=postgres` and `SPATIAL_VIEWS_DATABASE_URL`. The environment wins over Settings. The URL is kept in `~/SpatialViews/config.json` (owner-only) and is never logged or shown; the canvas only sees host and database.
+**Optional: Postgres for teams.** It holds the same objects, one row each, in tables `projects`, `views`, `view_versions`, `gaps`, `docs`, `doc_versions`, `approvals`, `pins`, `settings`, `toolboxes` and `reports` (each with `id`, `project_id`, a `data` jsonb column holding exactly what the file holds, `version`, `updated_at` and `updated_by`). Every canvas and MCP server on the same database stays in sync through `LISTEN`/`NOTIFY`, and a save made from a stale version is refused. The schema is plain SQL in [`migrations/postgres/`](migrations/postgres), applied on connect. Pick it in Settings → Storage, or with `SPATIAL_VIEWS_STORAGE=postgres` and `SPATIAL_VIEWS_DATABASE_URL`. The environment wins over Settings. The URL is kept in `~/SpatialViews/config.json` (owner-only) and is never logged or shown; the canvas only sees host and database.
 
 To move your projects, run `npx spatial-views migrate --to postgres` (or `--to folder`). It copies every project and checks the counts and a hash of every object. The source is left untouched, and a project the target already has is never overwritten. A single-repo project (`init`) always stays in its repo's `.spatial/`.
 

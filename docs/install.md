@@ -13,7 +13,7 @@ npx spatial-views        # the canvas on http://127.0.0.1:4317
 
 `setup` adds one `spatial-views` entry to each editor's global MCP config, leaving every other entry as it is, and puts the Skills in `~/.claude/skills/`. It writes nothing into your repos. Options: `--cursor`, `--claude` or `--windsurf` for some editors only; `--force` replaces an existing `spatial-views` entry; `--dry-run` shows what it would write. Restart your editor afterwards.
 
-The server's tools work on the active project only (`list_projects`, then `use_project`). With none in use they answer "pick a project: list_projects, then use_project". The six Skills are also served as MCP prompts, so every editor gets them from the server.
+The server's tools work on the active project only (`list_projects`, then `use_project`). With none in use they answer "pick a project: list_projects, then use_project". The Skills are also served as MCP prompts, so every editor gets them from the server.
 
 Projects and your toolboxes live in `~/SpatialViews/` (`C:\Users\<you>\SpatialViews` on Windows; set `SPATIAL_VIEWS_HOME` to move it). An old `~/.spatial-views` is moved there on first run. Canvas options: `--port <n>` (default 4317). If the port is in use, the message says so and gives the next one to try. An unknown command is an error with the list of commands; run `spatial-views doctor` to check every entry setup wrote.
 
