@@ -1,6 +1,7 @@
 import { lstat, readlink, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { UserError } from "./errors.js";
+import { macReal } from "./paths.js";
 
 /** The refusal when no project is active (PRD §9.1). */
 export const PICK_PROJECT = "pick a project: list_projects, then use_project";
@@ -51,12 +52,22 @@ export function describeRoots(roots: readonly Root[]): string {
 }
 
 /**
+ * `p` relative to a root, when it is written inside it: under the root's real
+ * path or as the root was given (macOS: /var is /private/var). Null otherwise.
+ * Compared as text: `p` itself is not looked at.
+ */
+function relIn(base: string, given: string, p: string): string | null {
+  for (const want of [p, macReal(p)]) for (const from of [base, given]) if (isInside(from, want)) return relative(from, want);
+  return null;
+}
+
+/**
  * Follow `rel` down from `base` one name at a time. A symlink is read (it is
  * inside `base`) and followed only if it points inside `base`; a link out is
  * refused without its target being touched. Names that don't exist yet are
  * kept as written. Returns the real path, or null for a link out.
  */
-async function follow(base: string, rel: string, depth = 0): Promise<string | null> {
+async function follow(base: string, given: string, rel: string, depth = 0): Promise<string | null> {
   if (depth > 40) return null;
   let cur = base;
   const parts = rel.split(/[\\/]+/).filter((x) => x && x !== ".");
@@ -67,8 +78,9 @@ async function follow(base: string, rel: string, depth = 0): Promise<string | nu
     if (!st) return join(next, ...parts.slice(i + 1));
     if (st.isSymbolicLink()) {
       const target = resolve(dirname(next), await readlink(next));
-      if (!isInside(base, target)) return null;
-      const real = await follow(base, relative(base, target), depth + 1);
+      const to = relIn(base, given, target);
+      if (to === null) return null;
+      const real = await follow(base, given, to, depth + 1);
       if (!real) return null;
       cur = real;
     } else cur = next;
@@ -84,10 +96,11 @@ export async function realInside(root: Root, abs: string, allowed: readonly Root
   const base = await realPath(root.abs);
   const refuse = () => new ScopeError(`${abs} is outside the project's sources. Allowed: ${describeRoots(allowed)}`);
   const want = resolve(abs);
-  const from = isInside(base, want) ? base : isInside(resolve(root.abs), want) ? resolve(root.abs) : null;
+  const given = resolve(root.abs);
+  const rel = relIn(base, given, want);
   // Not even written inside the root: refused without looking at it.
-  if (!from) throw refuse();
-  const real = await follow(base, relative(from, want));
+  if (rel === null) throw refuse();
+  const real = await follow(base, given, rel);
   if (!real || !isInside(base, real)) throw refuse();
   return real;
 }
@@ -102,9 +115,10 @@ export async function rootOf(roots: readonly Root[], abs: string): Promise<{ roo
   const want = resolve(abs);
   for (const r of roots) {
     const base = await realPath(r.abs);
-    const from = isInside(base, want) ? base : isInside(resolve(r.abs), want) ? resolve(r.abs) : null;
-    if (!from) continue;
-    const real = await follow(base, relative(from, want));
+    const given = resolve(r.abs);
+    const rel = relIn(base, given, want);
+    if (rel === null) continue;
+    const real = await follow(base, given, rel);
     if (real && isInside(base, real)) return { root: r, rel: relative(base, real).split(/[\\/]/).join("/") || "." };
   }
   return null;

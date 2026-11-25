@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
 import { UserError } from "./errors.js";
 
@@ -26,6 +27,14 @@ export function nativeAbs(p: string, platform: NodeJS.Platform = process.platfor
   return posix.isAbsolute(raw) ? posix.resolve(raw) : null;
 }
 
+/**
+ * macOS keeps /var, /tmp and /etc as links into /private. The real spelling of
+ * such a path, worked out from the text alone (nothing on disk is looked at).
+ */
+export function macReal(p: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === "darwin" && /^\/(?:var|tmp|etc)(?:\/|$)/.test(p) ? `/private${p}` : p;
+}
+
 /** True when `p` is absolute in either spelling (`c:\git\x` or `/mnt/c/git/x`). */
 export function isAnyAbs(p: string): boolean {
   const raw = p.trim();
@@ -34,12 +43,22 @@ export function isAnyAbs(p: string): boolean {
 
 /**
  * The same folder, compared as written: Windows paths ignore case (the file
- * system does), and both spellings of a drive path are equal.
+ * system does), both spellings of a drive path are equal, and so are /var and
+ * /private/var on macOS.
  */
 export function samePath(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
   const na = nativeAbs(a, platform) ?? a;
   const nb = nativeAbs(b, platform) ?? b;
-  return platform === "win32" ? na.toLowerCase() === nb.toLowerCase() : na === nb;
+  return platform === "win32" ? na.toLowerCase() === nb.toLowerCase() : macReal(na, platform) === macReal(nb, platform);
+}
+
+/** The root's real path (the root itself is always in scope). */
+function realRoot(root: string): string {
+  try {
+    return realpathSync.native(root);
+  } catch {
+    return resolve(root);
+  }
 }
 
 /**
@@ -51,9 +70,12 @@ export function repoPath(root: string, p: string): string {
   const raw = p.trim();
   if (!raw) throw new UserError("a path is needed");
   const abs = nativeAbs(raw) ?? resolve(root, raw);
-  const rel = relative(resolve(root), abs);
+  const out = (r: string) => r.startsWith("..") || isAbsolute(r);
+  let rel = relative(resolve(root), abs);
+  // The root may be given through a symlink and the path by its real name.
+  if (out(rel)) rel = relative(realRoot(root), macReal(abs));
   if (rel === "") return ".";
-  if (rel.startsWith("..") || isAbsolute(rel)) throw new UserError(`${p} is outside the repo`);
+  if (out(rel)) throw new UserError(`${p} is outside the repo`);
   return rel.split(sep).join("/");
 }
 

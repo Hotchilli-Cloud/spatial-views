@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir } from "../tmp.js";
 import { join } from "node:path";
 import { Session } from "../../src/core/home.js";
 import { ProjectEvents } from "../../src/core/storage/events.js";
