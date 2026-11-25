@@ -36,7 +36,7 @@ import type { Storage } from "./storage/types.js";
 export const SYSTEM_OVERVIEW = { id: "system-overview", name: "System Overview" } as const;
 
 export const HOME_NAME = "SpatialViews";
-/** The hidden home folder before 0.3; migrateHome moves it to ~/SpatialViews. */
+/** The hidden home folder of earlier builds; migrateHome moves it to ~/SpatialViews. */
 export const LEGACY_HOME_NAME = ".spatial-views";
 
 export function homeDir(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
