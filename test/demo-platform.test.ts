@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { walk } from "./fs-snapshot.js";
 import { globalHarness } from "./mcp-helpers.js";
-import { AREAS, drawPlatform, OVERVIEW, SOURCES } from "./platform-plan.js";
+import { AREAS, drawPlatform, OVERVIEW, SOURCES } from "../src/demo/platform.js";
 
 /**
  * The demo in examples/platform (Direction, 22 Nov 2026), from a global

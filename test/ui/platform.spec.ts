@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { drawPlatform, SOURCES } from "../platform-plan";
+import { drawPlatform, SOURCES } from "../../src/demo/platform";
 
 /**
  * The demo (Direction, 22 Nov 2026): examples/platform, drawn the way pre-audit
