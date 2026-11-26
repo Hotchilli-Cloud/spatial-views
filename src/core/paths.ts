@@ -35,6 +35,13 @@ export function macReal(p: string, platform: NodeJS.Platform = process.platform)
   return platform === "darwin" && /^\/(?:var|tmp|etc)(?:\/|$)/.test(p) ? `/private${p}` : p;
 }
 
+/** True when `p` is a file system root: `/`, a drive (`C:\`, `D:\`) or a share (`\\server\share\`). */
+export function isFsRoot(p: string, platform: NodeJS.Platform = process.platform): boolean {
+  const path = platform === "win32" ? win32 : posix;
+  const r = path.resolve(p);
+  return r === path.parse(r).root;
+}
+
 /** True when `p` is absolute in either spelling (`c:\git\x` or `/mnt/c/git/x`). */
 export function isAnyAbs(p: string): boolean {
   const raw = p.trim();
