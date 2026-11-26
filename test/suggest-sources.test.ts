@@ -3,6 +3,7 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "./tmp.js";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { walk } from "./fs-snapshot.js";
 import { globalHarness } from "./mcp-helpers.js";
 
 /**
@@ -104,6 +105,6 @@ describe("pre-audit platform examples/platform/api: suggest_sources", () => {
 
   it("never wrote to a source", () => {
     expect(git(join(shop, "api"), "status", "--porcelain")).toBe("");
-    expect(execFileSync("find", [disk, "-name", ".spatial*"]).toString()).toBe("");
+    expect(walk(disk).filter((e) => e.path.split("/").pop()!.startsWith(".spatial")).map((e) => e.path)).toEqual([]);
   });
 });

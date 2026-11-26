@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer as createHttp, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -10,6 +9,7 @@ import { homeDir, Session } from "../src/core/home.js";
 import { PICK_PROJECT } from "../src/core/scope.js";
 import { NO_PROJECT_TOOLS } from "../src/mcp/project-tools.js";
 import { TOOL_NAMES } from "../src/mcp/server.js";
+import { snapshot } from "./fs-snapshot.js";
 import { globalHarness, harness } from "./mcp-helpers.js";
 
 /** Valid arguments for every tool, so a refusal is the server's and not the input check's. */
@@ -187,7 +187,7 @@ describe("the project is the boundary", () => {
   });
 
   it("never writes to a source, from create_project to save_report", async () => {
-    const before = execFileSync("find", [disk, "-printf", "%p %s %T@\\n"]).toString();
+    const before = snapshot(disk);
     await ready();
     await g.data("scan_source", { source_id: "api" });
     await g.call("add_file_pointer", { module: "api", in_view: "system-overview", path: "api:src/server.js" });
@@ -195,7 +195,7 @@ describe("the project is the boundary", () => {
     await g.call("save_report", { name: "onboarding", markdown: "# Shop" });
     await g.data("record_audit", { kind: "pre-audit" });
     await g.call("create_gap", { title: "x", view: "system-overview", modules: ["api"], draft: true });
-    expect(execFileSync("find", [disk, "-printf", "%p %s %T@\\n"]).toString()).toBe(before);
+    expect(snapshot(disk)).toEqual(before);
     expect(await readFile(join(g.home, "projects/shop/reports/onboarding.md"), "utf8")).toBe("# Shop\n");
   });
 });

@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync } fro
 import { tmpdir } from "./tmp.js";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { walk } from "./fs-snapshot.js";
 import { globalHarness } from "./mcp-helpers.js";
 import { AREAS, drawPlatform, OVERVIEW, SOURCES } from "./platform-plan.js";
 
@@ -194,14 +195,16 @@ describe("examples/platform, end to end", () => {
 
   it("never touched a decoy folder: no read, no stat, no realpath", () => {
     const real = (p: string) => resolve(p);
-    const hits = touched.filter((p) => DECOYS.some((d) => real(p).startsWith(decoy(d))) || p.includes("billing-link/"));
+    const hits = touched.filter((p) => DECOYS.some((d) => real(p).startsWith(decoy(d))) || p.replace(/\\/g, "/").includes("billing-link/"));
     expect(hits).toEqual([]);
     expect(touched.some((p) => p.startsWith(join(src, "api")))).toBe(true);
   });
 
   it("never wrote to a source", () => {
     for (const r of REPOS) expect(git(join(src, r), "status", "--porcelain"), r).toBe("");
-    expect(execFileSync("find", [src, "-newer", join(src, "api", ".git", "HEAD"), "-type", "f", "-not", "-path", "*/.git/*"]).toString()).toBe("");
-    expect(execFileSync("find", [disk, "-name", ".spatial*"]).toString()).toBe("");
+    const head = walk(join(src, "api", ".git")).find((e) => e.path === "HEAD")!.mtimeMs;
+    const isGit = (p: string) => p.split("/").includes(".git");
+    expect(walk(src).filter((e) => e.type === "file" && !isGit(e.path) && e.mtimeMs > head).map((e) => e.path)).toEqual([]);
+    expect(walk(disk).filter((e) => e.path.split("/").pop()!.startsWith(".spatial")).map((e) => e.path)).toEqual([]);
   });
 });
