@@ -1,5 +1,5 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./tmp.js";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { landingView } from "../src/core/context.js";
