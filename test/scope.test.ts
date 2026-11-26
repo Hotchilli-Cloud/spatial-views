@@ -2,10 +2,11 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { createServer as createHttp, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "./tmp.js";
-import { join, resolve } from "node:path";
+import { join, parse, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiHandler } from "../src/core/api.js";
 import { homeDir, Session } from "../src/core/home.js";
+import { isFsRoot } from "../src/core/paths.js";
 import { PICK_PROJECT } from "../src/core/scope.js";
 import { NO_PROJECT_TOOLS } from "../src/mcp/project-tools.js";
 import { TOOL_NAMES } from "../src/mcp/server.js";
@@ -179,6 +180,25 @@ describe("the project is the boundary", () => {
       const r = await g.call("add_source", { path });
       expect(r.isError, path).toBe(true);
     }
+  });
+
+  it("add_source refuses every drive root, not only the home folder's drive", async () => {
+    await g.data("create_project", { name: "Shop" });
+    // On the Windows runner the work drive (D:\) is not the drive that holds home (C:\).
+    const roots = new Set(["/", parse(process.cwd()).root, parse(g.home).root, parse(tmpdir()).root]);
+    for (const path of roots) {
+      const r = await g.call("add_source", { path });
+      expect(r.isError, path).toBe(true);
+      expect(r.text, path).toMatch(/root of a drive/);
+    }
+  });
+
+  it("a drive root is a root on every OS, whichever drive home is on", () => {
+    for (const p of ["C:\\", "D:\\", "d:/", "\\\\server\\share\\"]) expect(isFsRoot(p, "win32"), p).toBe(true);
+    for (const p of ["D:\\a", "C:\\Users\\me", "\\\\server\\share\\x"]) expect(isFsRoot(p, "win32"), p).toBe(false);
+    expect(isFsRoot("/", "linux")).toBe(true);
+    expect(isFsRoot("/", "darwin")).toBe(true);
+    for (const p of ["/home", "/mnt/d", "/Users/me"]) expect(isFsRoot(p, "linux"), p).toBe(false);
   });
 
   it("import_docs is refused in a home project: docs are read where they are", async () => {
