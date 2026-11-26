@@ -22,6 +22,7 @@ import { jsonSchemas } from "../core/schema.js";
 import { checkToolboxFiles, formatError, loadToolbox, newToolboxFile, projectToolboxDir, userToolboxDir } from "../core/types.js";
 import { UserError } from "../core/errors.js";
 import { detectWsl, init, writeGenerated } from "../core/skills.js";
+import { runDemo } from "../demo/run.js";
 
 const HELP = `spatial-views ${VERSION}
 
@@ -49,6 +50,10 @@ Usage:
                                name the file and line
   npx spatial-views toolbox list
                                the toolboxes in load order: built-in, user, project
+  npx spatial-views demo       the scripted demo, for recording: a throwaway home, the canvas and a
+                               1920x1080 browser window; space for each step (--auto [--delay <ms>]
+                               runs on a timer; --step <n> starts at step n). Needs Playwright's
+                               Chromium: npx playwright install chromium
   npx spatial-views migrate --to postgres|folder
                                copy every project to the other store, then check counts and hashes;
                                the source is left as it was (--home <dir>: the folder side)
@@ -197,7 +202,7 @@ delete process.env.NODE_CHANNEL_FD;
 delete process.env.NODE_CHANNEL_SERIALIZATION_MODE;
 
 /** The commands; anything else as the first word is an error, not the canvas. */
-const COMMANDS = ["setup", "doctor", "mcp", "init", "schema", "skills", "toolbox", "migrate"];
+const COMMANDS = ["setup", "doctor", "mcp", "init", "schema", "skills", "toolbox", "migrate", "demo"];
 
 /** Run the command. "stay" means it serves (canvas, MCP) and ends itself; else exit when done. */
 async function main(): Promise<"stay" | void> {
@@ -208,9 +213,12 @@ async function main(): Promise<"stay" | void> {
     process.exitCode = 2;
     return;
   }
-  const usesHome = !["--help", "-h", "--version"].some((f) => args.includes(f)) && !["init", "setup", "doctor", "skills", "schema"].includes(cmd ?? "");
+  const usesHome = !["--help", "-h", "--version"].some((f) => args.includes(f)) && !["init", "setup", "doctor", "skills", "schema", "demo"].includes(cmd ?? "");
   if (usesHome) await prepareHome();
-  if (args.includes("--help") || args.includes("-h")) {
+  if (cmd === "demo") {
+    // Its own throwaway home folder: never the user's.
+    process.exitCode = await runDemo(args.slice(1), self);
+  } else if (args.includes("--help") || args.includes("-h")) {
     console.log(HELP);
   } else if (args.includes("--version")) {
     console.log(VERSION);

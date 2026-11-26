@@ -11,5 +11,5 @@
     "outDir": "dist",
     "types": ["node"]
   },
-  "include": ["src/cli", "src/mcp", "src/core"]
+  "include": ["src/cli", "src/mcp", "src/core", "src/demo"]
 }
