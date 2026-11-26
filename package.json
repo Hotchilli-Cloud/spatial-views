@@ -17,7 +17,8 @@
     "schema",
     "skills",
     "toolboxes",
-    "migrations"
+    "migrations",
+    "examples/platform"
   ],
   "engines": {
     "node": ">=20"
@@ -47,6 +48,14 @@
     "react-dom": "^19.3.1",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "playwright": ">=1.40"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",

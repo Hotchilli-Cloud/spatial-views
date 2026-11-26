@@ -192,6 +192,37 @@ Gaps, Features, the lasso (Make Gap, Make Feature) and the work-split and drift-
 
 **The tools don't show up.** Run `npx spatial-views doctor`. It exits non-zero on any failure and prints a one-line fix. If the tools still do not show up, the agent should stop and say so. It should not write its own MCP client.
 
+## Recording the demo
+
+`spatial-views demo` plays a fixed script in a 1920x1080 browser window, for screen recording. It makes a throwaway home folder (your `~/SpatialViews` is never touched), starts the canvas on it, spawns this package's own MCP server over stdio as the AI, and drives the window with Playwright as the person: a visible cursor, typing at a person's pace, and a caption for each beat. Everything runs on 127.0.0.1. The steps:
+
+1. An empty start: no projects, then a new project, Platform.
+2. pre-audit (the AI, over MCP) adds the five repos of [examples/platform](examples/platform) and draws the System Overview, module by module, then the connections, then a Sub View per area with its PRD and SDD pinned.
+3. Drill into the API, and back.
+4. A person's edit: drag a module, bend a connection, rename a module, Save.
+5. The AI amends the View over MCP. A person saved it, so the change waits in Approvals: green added, amber amended, red removed. Approve.
+6. The Docs tree: open the API gateway's PRD.
+7. Version history: preview the version from before the AI's change, and restore it.
+
+It needs Playwright's Chromium, once. In a clone of this repo Playwright is a dev dependency; elsewhere install `playwright` next to `spatial-views`.
+
+```bash
+npm install && npm run build
+npx playwright install chromium
+node dist/cli/index.js demo           # or: npx spatial-views demo
+```
+
+| Flag | |
+| --- | --- |
+| *(none)* | wait for the space key before each step: in the browser window, or in the terminal |
+| `--auto` | advance on a timer instead; `--delay <ms>` between steps (default 2500) |
+| `--step <n>` | start at step n, for a retake: the state steps 1 to n-1 leave is set up at once, without animation |
+| `--port <n>` | the canvas port (default: a free one) |
+
+`q` or Ctrl+C in the terminal stops it, and closing the window does too; the throwaway folder is deleted either way.
+
+**OBS.** Add a *Window Capture* of the Chromium window (its title is the page's, Spatial Views): it is an app window with no tabs, address bar or automation bar, and the page is exactly 1920x1080, so set the canvas (Settings → Video) to 1920x1080 and the capture fills it. On a 1920x1080 screen the window's title bar pushes it past the bottom edge; use a larger screen, or *Display Capture* with a crop. The theme is light (a fresh browser profile). Start recording, click into the window, then press space for each step. For a retake of one step, `--step <n>` gets you back there in seconds.
+
 ## Develop
 
 ```bash
