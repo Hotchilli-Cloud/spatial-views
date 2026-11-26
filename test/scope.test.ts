@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { createServer as createHttp, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "./tmp.js";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiHandler } from "../src/core/api.js";
 import { homeDir, Session } from "../src/core/home.js";
@@ -217,7 +217,7 @@ describe("projects", () => {
   });
 
   it("the home folder is SPATIAL_VIEWS_HOME, else ~/SpatialViews", () => {
-    expect(homeDir({ SPATIAL_VIEWS_HOME: "/tmp/svh" })).toBe("/tmp/svh");
+    expect(homeDir({ SPATIAL_VIEWS_HOME: "/tmp/svh" })).toBe(resolve("/tmp/svh"));
     expect(homeDir({})).toMatch(/[\\/]SpatialViews$/);
   });
 
