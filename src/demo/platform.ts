@@ -4,8 +4,9 @@
  * area (3 to 6 typed modules, with file pointers), and each area's PRD and
  * SDD pinned to its module. Nothing else: no lanes, no Gaps, no reports.
  *
- * The end-to-end test (test/demo-platform.test.ts) and the screenshot test
- * (test/ui/platform.spec.ts) both draw it through the MCP tools, as the Skill does.
+ * The end-to-end test (test/demo-platform.test.ts), the screenshot test
+ * (test/ui/platform.spec.ts) and `spatial-views demo` all draw it through the
+ * MCP tools, as the Skill does.
  */
 
 type Conn = [from: string, to: string, label?: string];
@@ -123,25 +124,33 @@ export const OVERVIEW: Conn[] = [
 
 export const SOURCES = ["frontend", "api", "auth", "products", "pricing", "docs"] as const;
 
-type Call = (tool: string, args?: Record<string, unknown>) => Promise<{ isError?: boolean; text?: string } | unknown>;
+export type Call = (tool: string, args?: Record<string, unknown>) => Promise<{ isError?: boolean; text?: string } | unknown>;
 
 /** Run one tool and fail loudly on a tool error. */
-async function must(call: Call, tool: string, args: Record<string, unknown>) {
+export async function must(call: Call, tool: string, args: Record<string, unknown> = {}) {
   const r = (await call(tool, args)) as { isError?: boolean; text?: string };
   if (r && typeof r === "object" && r.isError) throw new Error(`${tool} ${JSON.stringify(args)}: ${r.text}`);
   return r;
 }
+
+/** Called after each module and connection on the System Overview (the demo paces the drawing with it). */
+export type Beat = (kind: "module" | "connection" | "details") => Promise<void>;
 
 /**
  * pre-audit's drawing, after the sources are added: type and name the System
  * Overview's modules and connect them, one Sub View per area, and pin each
  * area's PRD and SDD to its module.
  */
-export async function drawPlatform(call: Call): Promise<void> {
-  for (const a of AREAS)
+export async function drawPlatform(call: Call, beat: Beat = async () => {}): Promise<void> {
+  for (const a of AREAS) {
     await must(call, "update_module", { module: a.id, in_view: "system-overview", name: a.name, type: a.type, description: a.description });
-  for (const [from, to, label] of OVERVIEW)
+    await beat("module");
+  }
+  for (const [from, to, label] of OVERVIEW) {
     await must(call, "connect", { view: "system-overview", from, to, ...(label ? { label } : {}) });
+    await beat("connection");
+  }
+  await beat("details");
   for (const a of AREAS) {
     const view = `${a.id}-view`;
     await must(call, "create_view", { name: a.name, id: view, type: "sub-view", from_module: a.id, in_view: "system-overview" });
