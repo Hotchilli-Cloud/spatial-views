@@ -92,12 +92,19 @@ function run(entry: McpEntry, command: string, o: CheckOptions): Promise<CheckRe
     let settled = false;
     let stderr = "";
     let buf = "";
-    const child = spawn(command, entry.args, {
-      env: { ...process.env, ...(entry.env ?? {}) },
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-      shell: false,
-    });
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(command, entry.args, {
+        env: { ...process.env, ...(entry.env ?? {}) },
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+        shell: false,
+      });
+    } catch (err) {
+      // Windows: a .cmd/.bat without a shell throws EINVAL here instead of emitting "error".
+      const e = err as NodeJS.ErrnoException;
+      return done({ ok: false, error: `could not start ${command}: ${e.code ?? e.message}`, fix: fixFor(entry, e.code, platform) });
+    }
     const finish = (r: CheckResult) => {
       if (settled) return;
       settled = true;

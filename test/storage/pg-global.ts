@@ -14,7 +14,7 @@ import type { TestProject } from "vitest/node";
  */
 
 function bin(name: string): string | null {
-  const fromPath = spawnSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim();
+  const fromPath = spawnSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout?.trim();
   if (fromPath) return fromPath;
   const base = "/usr/lib/postgresql";
   if (!existsSync(base)) return null;

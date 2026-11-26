@@ -61,7 +61,7 @@ describe("the Skills", () => {
 
   it("the Cursor rules and the Windsurf file match skills/claude (run `npm run skills` after a change)", async () => {
     for (const [rel, body] of Object.entries(generated(await readSkills(skillsDir, false))))
-      expect(await readFile(join(skillsDir, rel), "utf8"), `skills/${rel} is stale`).toBe(body);
+      expect((await readFile(join(skillsDir, rel), "utf8")).replace(/\r\n/g, "\n"), `skills/${rel} is stale`).toBe(body);
   });
 });
 
