@@ -2,7 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, join, posix, relative, resolve, sep, win32 } from "node:path";
 import { ProjectSchema, type Audit, type AuditKind, type Project, type Source, type SourceKind } from "./schema.js";
 import { UserError } from "./errors.js";
-import { absPath, isAnyAbs, nativeAbs, repoPath, samePath } from "./paths.js";
+import { absPath, isAnyAbs, isFsRoot, nativeAbs, repoPath, samePath } from "./paths.js";
 import { describeRoots, isInside, realInside, realPath, rootOf, ScopeError, type Root } from "./scope.js";
 import { ConflictError, folderRef, NotFoundError, Spatial, type ProjectRef } from "./storage.js";
 
@@ -197,7 +197,8 @@ export class ProjectStore {
 
   /**
    * Register a folder as a source. It must exist, and must not be the project
-   * itself or inside it. Adding the same path again returns the existing source.
+   * itself or inside it, nor a drive root (`/`, `C:\`, `D:\`) or a folder that
+   * holds the project. Adding the same path again returns the existing source.
    */
   async addSource(
     input: { path: string; kind?: SourceKind; id?: string; name?: string },
@@ -208,6 +209,8 @@ export class ProjectStore {
     const abs = localPath(this.root, input.path);
     if (!(await isDir(abs))) throw new UserError(`${input.path} is not a folder (looked at ${abs})`);
     const real = await realPath(abs);
+    if (isFsRoot(abs) || isFsRoot(real))
+      throw new UserError(`${input.path} is the root of a drive; a source must be a folder inside it`);
     const project = await realPath(this.root);
     if (isInside(project, real))
       throw new UserError(`${input.path} is the project folder or inside it; a source must be outside the project`);
@@ -215,19 +218,29 @@ export class ProjectStore {
       throw new UserError(`${input.path} holds the project's own data; a source must be a folder the project only reads`);
     const kind = input.kind ?? (await detectKind(abs));
     const first = await this.get();
-    const known = first.sources.find((s) => samePath(resolve(this.sourcePath(s)), resolve(abs)));
+    const known = await this.sourceAt(first, abs, real);
     if (known) return { source: known, added: false };
-    return this.change((p) => this.addTo(p, input, abs, kind, now));
+    return this.change((p) => this.addTo(p, input, abs, real, kind, now));
   }
 
-  private addTo(
+  /** The source that is this folder, as written or by its real path. */
+  private async sourceAt(p: Project, abs: string, real: string): Promise<Source | undefined> {
+    for (const s of p.sources) {
+      const at = resolve(this.sourcePath(s));
+      if (samePath(at, resolve(abs)) || samePath(await realPath(at), real)) return s;
+    }
+    return undefined;
+  }
+
+  private async addTo(
     p: Project,
     input: { path: string; kind?: SourceKind; id?: string; name?: string },
     abs: string,
+    real: string,
     kind: SourceKind,
     now: Date,
-  ): { source: Source; added: boolean } {
-    const same = p.sources.find((s) => samePath(resolve(this.sourcePath(s)), resolve(abs)));
+  ): Promise<{ source: Source; added: boolean }> {
+    const same = await this.sourceAt(p, abs, real);
     if (same) return { source: same, added: false };
     let id = input.id ?? slug(lastSegment(input.path));
     if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new UserError(`${id}: an id is letters, digits, - and _`);
@@ -348,7 +361,7 @@ export async function resolveDocPath(
     const base = await realPath(src.abs);
     const abs = resolve(base, rest.replace(/\\/g, "/").replace(/^\/+/, ""));
     if (!isInside(base, abs)) throw new ScopeError(`${path} is outside source ${src.id}. Allowed: ${describeRoots(allowed)}`);
-    const real = await realInside({ id: src.id, abs: base }, abs, allowed);
+    const real = await realInside(src, abs, allowed);
     const rel = relative(base, real).split(/[\\/]/).join("/") || ".";
     return { rel: `${src.id}:${rel}`, abs: real, source: src.id };
   };

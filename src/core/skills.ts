@@ -45,6 +45,8 @@ function renumber(md: string): string {
  * `description_experimental:` in the frontmatter replaces `description:` when the flag is on.
  */
 export function skillText(md: string, exp = experimental()): string {
+  // A Windows checkout may have CRLF line endings: the Skills ship with LF.
+  md = md.replace(/\r\n/g, "\n");
   if (exp) {
     const m = /^description_experimental:\s*(.+)$/m.exec(md);
     let out = md.replace(BLOCK, "$1").replace(DEFAULT, "");
@@ -61,7 +63,7 @@ export interface Skill {
 }
 
 export function parseSkill(md: string): Skill {
-  const m = /^---\n([\s\S]*?)\n---\n+([\s\S]*)$/.exec(md);
+  const m = /^---\n([\s\S]*?)\n---\n+([\s\S]*)$/.exec(md.replace(/\r\n/g, "\n"));
   if (!m) throw new Error("a skill needs --- frontmatter ---");
   const field = (k: string) => new RegExp(`^${k}:\\s*(.+)$`, "m").exec(m[1]!)?.[1]?.trim() ?? "";
   return { name: field("name"), description: field("description"), body: m[2]!.trimEnd() + "\n" };

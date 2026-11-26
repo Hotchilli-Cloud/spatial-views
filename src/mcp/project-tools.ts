@@ -253,14 +253,14 @@ export function registerProjectTools(
         const mine = new Set(real.map((x) => resolve(x)));
         const siblings = (await siblingFolders(parentsOf(real))).filter((x) => !mine.has(resolve(x)));
         const self = p.sources.flatMap((x, i) => [x.id, x.name ?? x.id, basename(real[i]!)]);
-        const abs = real[p.sources.indexOf(s)]!;
+        const abs = real[p.sources.findIndex((x) => x.id === s.id)]!;
         return json(await findRelated(abs, { self, siblings }));
       }),
   );
 
 }
 
-/** The source whose folder is exactly this path (compared as written: no other folder is looked at). */
+/** The source whose folder is exactly this path, as written or by the source's real path (no other folder is looked at). */
 async function sourceByPath(w: Workspace, path: string): Promise<Source | undefined> {
   const p = await w.project.get();
   let want: string;
@@ -269,5 +269,9 @@ async function sourceByPath(w: Workspace, path: string): Promise<Source | undefi
   } catch {
     return undefined;
   }
-  return p.sources.find((s) => s.path === path.trim() || samePath(resolve(w.project.sourcePath(s)), want));
+  for (const s of p.sources) {
+    const at = resolve(w.project.sourcePath(s));
+    if (s.path === path.trim() || samePath(at, want) || samePath(await realPath(at), want)) return s;
+  }
+  return undefined;
 }

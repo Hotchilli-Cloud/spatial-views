@@ -1,15 +1,16 @@
-import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer as createHttp, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { tmpdir } from "./tmp.js";
+import { join, parse, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiHandler } from "../src/core/api.js";
 import { homeDir, Session } from "../src/core/home.js";
+import { isFsRoot } from "../src/core/paths.js";
 import { PICK_PROJECT } from "../src/core/scope.js";
 import { NO_PROJECT_TOOLS } from "../src/mcp/project-tools.js";
 import { TOOL_NAMES } from "../src/mcp/server.js";
+import { snapshot } from "./fs-snapshot.js";
 import { globalHarness, harness } from "./mcp-helpers.js";
 
 /** Valid arguments for every tool, so a refusal is the server's and not the input check's. */
@@ -181,13 +182,32 @@ describe("the project is the boundary", () => {
     }
   });
 
+  it("add_source refuses every drive root, not only the home folder's drive", async () => {
+    await g.data("create_project", { name: "Shop" });
+    // On the Windows runner the work drive (D:\) is not the drive that holds home (C:\).
+    const roots = new Set(["/", parse(process.cwd()).root, parse(g.home).root, parse(tmpdir()).root]);
+    for (const path of roots) {
+      const r = await g.call("add_source", { path });
+      expect(r.isError, path).toBe(true);
+      expect(r.text, path).toMatch(/root of a drive/);
+    }
+  });
+
+  it("a drive root is a root on every OS, whichever drive home is on", () => {
+    for (const p of ["C:\\", "D:\\", "d:/", "\\\\server\\share\\"]) expect(isFsRoot(p, "win32"), p).toBe(true);
+    for (const p of ["D:\\a", "C:\\Users\\me", "\\\\server\\share\\x"]) expect(isFsRoot(p, "win32"), p).toBe(false);
+    expect(isFsRoot("/", "linux")).toBe(true);
+    expect(isFsRoot("/", "darwin")).toBe(true);
+    for (const p of ["/home", "/mnt/d", "/Users/me"]) expect(isFsRoot(p, "linux"), p).toBe(false);
+  });
+
   it("import_docs is refused in a home project: docs are read where they are", async () => {
     await ready();
     expect((await g.call("import_docs", { path: docs })).text).toMatch(/scan_source the docs source/);
   });
 
   it("never writes to a source, from create_project to save_report", async () => {
-    const before = execFileSync("find", [disk, "-printf", "%p %s %T@\\n"]).toString();
+    const before = snapshot(disk);
     await ready();
     await g.data("scan_source", { source_id: "api" });
     await g.call("add_file_pointer", { module: "api", in_view: "system-overview", path: "api:src/server.js" });
@@ -195,7 +215,7 @@ describe("the project is the boundary", () => {
     await g.call("save_report", { name: "onboarding", markdown: "# Shop" });
     await g.data("record_audit", { kind: "pre-audit" });
     await g.call("create_gap", { title: "x", view: "system-overview", modules: ["api"], draft: true });
-    expect(execFileSync("find", [disk, "-printf", "%p %s %T@\\n"]).toString()).toBe(before);
+    expect(snapshot(disk)).toEqual(before);
     expect(await readFile(join(g.home, "projects/shop/reports/onboarding.md"), "utf8")).toBe("# Shop\n");
   });
 });
@@ -217,7 +237,7 @@ describe("projects", () => {
   });
 
   it("the home folder is SPATIAL_VIEWS_HOME, else ~/SpatialViews", () => {
-    expect(homeDir({ SPATIAL_VIEWS_HOME: "/tmp/svh" })).toBe("/tmp/svh");
+    expect(homeDir({ SPATIAL_VIEWS_HOME: "/tmp/svh" })).toBe(resolve("/tmp/svh"));
     expect(homeDir({})).toMatch(/[\\/]SpatialViews$/);
   });
 
