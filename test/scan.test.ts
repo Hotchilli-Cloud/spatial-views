@@ -1,10 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./tmp.js";
 import { dirname, join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseDrawio, parseSequence, scanSource } from "../src/core/scan.js";
+import { walk } from "./fs-snapshot.js";
 import { harness, type Harness } from "./mcp-helpers.js";
 
 let base: string;
@@ -172,14 +172,16 @@ describe("scan_source tool", () => {
     await h.call("create_project", { name: "shop" });
     await h.call("add_source", { path: abs });
     await h.call("add_source", { path: join(base, "worker") });
-    const before = execFileSync("find", [base, "-type", "f", "-newer", join(base, "api/big.js")]).toString();
+    const since = walk(base).find((e) => e.path === "api/big.js")!.mtimeMs;
+    const newer = () => walk(base).filter((e) => e.type === "file" && e.mtimeMs > since).map((e) => e.path);
+    const before = newer();
     const r = await h.data("scan_source", { source_id: "api" });
     expect(r.source).toMatchObject({ id: "api", kind: "repo" });
     expect(r.cross_repo_calls.find((c: { url: string }) => c.url.includes("worker")).target).toBe("worker");
     expect(r.miro_csv).toBeUndefined();
     const w = await h.data("scan_source", { source_id: "worker" });
     expect(w.queues).toEqual([{ name: "order.created", op: "consume", file: "index.js", line: 1 }]);
-    expect(execFileSync("find", [base, "-type", "f", "-newer", join(base, "api/big.js")]).toString()).toBe(before);
+    expect(newer()).toEqual(before);
     expect((await h.call("scan_source", { source_id: "nope" })).isError).toBe(true);
   });
 });

@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # setup and doctor in a fresh home (HOME on macOS and Linux, USERPROFILE on Windows).
+      - name: setup in a temp HOME
+        shell: bash
+        env:
+          HOME: ${{ runner.temp }}/sv-home
+          USERPROFILE: ${{ runner.temp }}/sv-home
+          SPATIAL_VIEWS_HOME: ${{ runner.temp }}/sv-home/SpatialViews
+        run: |
+          mkdir -p "$HOME"
+          node dist/cli/index.js setup
+      - name: doctor
+        shell: bash
+        env:
+          HOME: ${{ runner.temp }}/sv-home
+          USERPROFILE: ${{ runner.temp }}/sv-home
+          SPATIAL_VIEWS_HOME: ${{ runner.temp }}/sv-home/SpatialViews
+        run: node dist/cli/index.js doctor
