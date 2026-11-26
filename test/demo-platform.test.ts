@@ -35,6 +35,8 @@ vi.mock("node:fs", async (importOriginal) => {
   for (const n of names) {
     const fn = (real as Record<string, any>)[n];
     wrapped[n] = (p: unknown, ...rest: unknown[]) => (touched.push(String(p)), fn(p, ...rest));
+    // realpathSync.native (what test/tmp.ts uses) is traced too.
+    if (fn.native) (wrapped[n] as any).native = (p: unknown, ...rest: unknown[]) => (touched.push(String(p)), fn.native(p, ...rest));
   }
   return { ...real, ...wrapped, default: { ...real, ...wrapped } };
 });
