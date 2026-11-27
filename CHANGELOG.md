@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (release candidate, 27 Nov 2026)
 
 Install once, point the AI at a project, draw its system, review AI changes as a picture, and check the build against the spec.
 

@@ -1,6 +1,6 @@
 {
   "name": "spatial-views",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Spatial Views: the picture for spec-driven development. A React Flow canvas and an MCP server for Cursor and Claude Code.",
   "license": "MIT",
   "author": "NODEMAX LIMITED",
