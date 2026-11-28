@@ -76,11 +76,17 @@ export async function harness(opts: { openspec?: boolean; approvals?: boolean; c
     write,
     close: async () => {
       await client.close();
-      await rm(root, { recursive: true, force: true });
-      await rm(home, { recursive: true, force: true });
+      await rm(root, RM_RETRY);
+      await rm(home, RM_RETRY);
     },
   };
 }
+
+/**
+ * Remove a temp folder, retrying: on Windows a file the server just closed can
+ * still be held for a moment (ENOTEMPTY / EBUSY on rmdir).
+ */
+export const RM_RETRY = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 } as const;
 
 /**
  * The global install: no project active, an empty home folder. Like harness(),
@@ -112,7 +118,7 @@ export async function globalHarness(opts: { approvals?: boolean } = {}): Promise
     data,
     close: async () => {
       await client.close();
-      await rm(home, { recursive: true, force: true });
+      await rm(home, RM_RETRY);
     },
   };
 }
