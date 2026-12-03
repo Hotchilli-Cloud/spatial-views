@@ -4,7 +4,7 @@ import { tmpdir } from "./tmp.js";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { walk } from "./fs-snapshot.js";
-import { globalHarness } from "./mcp-helpers.js";
+import { globalHarness, RM_RETRY } from "./mcp-helpers.js";
 import { AREAS, drawPlatform, OVERVIEW, SOURCES } from "../src/demo/platform.js";
 
 /**
@@ -74,7 +74,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await h.close();
-  rmSync(disk, { recursive: true, force: true });
+  rmSync(disk, RM_RETRY);
 });
 
 const routes = (s: any): string[] => (s.http_routes ?? []).map((r: { method: string; path: string }) => `${r.method} ${r.path}`).sort();
@@ -82,7 +82,8 @@ const queues = (s: any): string[] => [...new Set<string>((s.queues ?? []).map((q
 type Box = { x: number; y: number };
 const overlap = (a: Box, b: Box, w = 170, hh = 48) => Math.abs(a.x - b.x) < w && Math.abs(a.y - b.y) < hh;
 
-describe("examples/platform, end to end", () => {
+// Drawing the platform is slow under load: 5s timed out on windows-latest (CI, 27 Nov 2026) and in full local runs.
+describe("examples/platform, end to end", { timeout: process.platform === "win32" ? 30_000 : 15_000 }, () => {
   it("starts with no projects, and the read tools refuse until one is picked", async () => {
     expect(await h.data("list_projects")).toEqual([]);
     for (const t of ["list_views", "list_sources", "get_project"]) {
