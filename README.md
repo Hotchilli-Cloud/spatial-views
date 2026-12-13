@@ -1,5 +1,7 @@
 # Spatial Views
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25167113.svg)](https://doi.org/10.5281/zenodo.25167113)
+
 **The picture for spec-driven development.**
 
 Specs tell the AI *what* to build. A Spatial View shows *where* it sits in the system and what it touches. Spatial Views is a canvas of your architecture that people and AI edit live. OpenSpec specs and changes and any `.md` doc are pinned to the modules they touch, and the AI reads all of it through MCP.
