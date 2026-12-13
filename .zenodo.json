@@ -1,0 +1,22 @@
+{
+  "title": "Spatial Views: open-source spatial diagrams and docs for people and AI",
+  "upload_type": "software",
+  "description": "Spatial Views is the open-source (MIT) part of Spatial Thinking: hierarchical visual views (diagrams with file pointers, MDDs and docs) that people and AI agents work from as one shared structure. It is the reference implementation of Spatial Context Theory (Turner, 2026, doi:10.5281/zenodo.24613900).",
+  "creators": [
+    { "name": "Turner, Tony", "affiliation": "Spatial Thinking (NodeMax Limited)" }
+  ],
+  "license": "MIT",
+  "keywords": [
+    "Spatial Views",
+    "Spatial Context Theory",
+    "diagrams",
+    "documentation",
+    "AI-assisted development",
+    "Human and AI Collaboration Layer"
+  ],
+  "language": "eng",
+  "related_identifiers": [
+    { "identifier": "10.5281/zenodo.24613900", "relation": "isSupplementTo", "scheme": "doi", "resource_type": "publication-workingpaper" },
+    { "identifier": "https://spatialthinking.ai", "relation": "isDocumentedBy", "resource_type": "other" }
+  ]
+}

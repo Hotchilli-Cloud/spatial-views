@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Spatial Views: open-source spatial diagrams and docs for people and AI"
+type: software
+authors:
+  - family-names: Turner
+    given-names: Tony
+    affiliation: "Spatial Thinking (NodeMax Limited)"
+version: "0.2.0"
+date-released: 2026-12-13
+license: MIT
+url: "https://spatialthinking.ai"
+repository-code: "https://github.com/Hotchilli-Cloud/spatial-views"
+keywords:
+  - Spatial Views
+  - Spatial Context Theory
+  - diagrams
+  - documentation
+  - Human and AI Collaboration Layer
+references:
+  - type: article
+    title: "Spatial Context: Why Visual Views Solve the Documentation Problem in AI Systems"
+    authors:
+      - family-names: Turner
+        given-names: Tony
+    doi: 10.5281/zenodo.24613900
+    year: 2026
